@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2160,6 +2160,31 @@ try {
             Start-Sleep -Seconds 3
         }
         Test-Equal 'dns: metrics reach the backend, each name by target' 'True True' "$([string]($prom -match '(?m)^dns_targets\{')) $([string]($prom -match '(?m)^dns_up\{.*target='))"
+    }
+    # VIGIL_IT_NTP: NTP servers (fixtures/ntp-fixture.py, run on this
+    # machine), separated by spaces, with VIGIL_IT_NTP_DOWN.
+    if (-not $env:VIGIL_IT_NTP) { Write-Host '  SKIP  ntp: set VIGIL_IT_NTP (backends/fixtures/ntp-fixture.py serves them)' }
+    else {
+        $r = Invoke-Vigil pack enable ntp
+        Test-Equal 'ntp: enabled' '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal 'ntp: it says what it needs: the servers' 'True' ([string](($r.Text -replace '\s+', ' ').Contains('NTP_TARGETS=')))
+        Set-Env NTP_TARGETS $env:VIGIL_IT_NTP
+        Set-Env NTP_TIMEOUT 2
+        Test-Equal 'ntp: precheck is happy' '0' ([string](Invoke-Vigil precheck).Code)
+        Test-Equal 'ntp: clock runs' '0' ([string](Invoke-Vigil run ntp_clock).Code)
+        Show-LastRun ntp_clock
+        $nn = @($env:VIGIL_IT_NTP -split '\s+' | Where-Object { $_ }).Count
+        Test-Equal 'ntp: every server counted, those down counted' "$nn $($env:VIGIL_IT_NTP_DOWN)" "$(Get-Printed ntp_clock targets) $(Get-Printed ntp_clock targets_down)"
+        $prom = ''
+        foreach ($i in 1..20) {
+            [void](Invoke-Vigil supervise --once)
+            $pf = Join-Path $root 'metrics\vigil.prom'
+            if (Test-Path -LiteralPath $pf) { $prom = [System.IO.File]::ReadAllText($pf) }
+            if ($prom -match '(?m)^ntp_offset_ms\{') { break }
+            Start-Sleep -Seconds 3
+        }
+        Test-Equal 'ntp: metrics reach the backend, each server by target' 'True True' "$([string]($prom -match '(?m)^ntp_max_offset_ms\{')) $([string]($prom -match '(?m)^ntp_offset_ms\{.*target='))"
     }
 }
 finally {

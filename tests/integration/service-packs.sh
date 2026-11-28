@@ -144,6 +144,9 @@
 #   VIGIL_IT_DNS                         names for the dns pack, separated by
 #                                        spaces, with VIGIL_IT_DNS_FAILED (how
 #                                        many fail) (scripts/run-dns.sh)
+#   VIGIL_IT_NTP                         NTP servers for the ntp pack, separated
+#                                        by spaces, with VIGIL_IT_NTP_DOWN (how
+#                                        many are down) (scripts/run-ntp.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -225,7 +228,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2172,6 +2175,25 @@ else
     check 'dns: every name counted, those failing counted' "$dn ${VIGIL_IT_DNS_FAILED-}" "$(printed dns_names targets) $(printed dns_names targets_failed)"
 fi
 
+# --- ntp --------------------------------------------------------------------
+# NTP servers scripts/run-ntp.sh serves, some down on purpose.
+if [ -z "${VIGIL_IT_NTP-}" ]; then
+    printf '  SKIP  ntp: set VIGIL_IT_NTP (scripts/run-ntp.sh sets it up)\n'
+else
+    check 'ntp: off until enabled' off "$(vigil pack list | awk '$1 == "ntp_clock" { print $2 }')"
+    out=$(vigil pack enable ntp 2>&1)
+    check 'ntp: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'ntp: it says what it needs: the servers' yes "$(printf '%s\n' "$out" | grep -q 'NTP_TARGETS=' && echo yes || echo no)"
+    set_env NTP_TARGETS "$VIGIL_IT_NTP"
+    set_env NTP_TIMEOUT 2
+    check 'ntp: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    vigil run ntp_clock > "$work/out" 2>&1
+    check 'ntp: clock runs' 0 "$?"
+    nn=$(printf '%s\n' $VIGIL_IT_NTP | grep -c .)
+    check 'ntp: every server counted, those down counted' "$nn ${VIGIL_IT_NTP_DOWN-}" "$(printed ntp_clock targets) $(printed ntp_clock targets_down)"
+fi
+
 # --- wireguard --------------------------------------------------------------
 # Where WireGuard runs and this account has the pack's sudoers rule (the hub
 # of scripts/run-wireguard.sh): enabled, precheck, the job, what it read.
@@ -2214,6 +2236,10 @@ fi
 if [ -n "${VIGIL_IT_DNS-}" ]; then
     for _ in $(seq 1 20); do grep -q '^dns_up{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
     check 'dns: metrics reach the backend, each name by target' yes "$(grep -q '^dns_targets{' "$root/metrics/vigil.prom" && grep -q '^dns_up{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
+fi
+if [ -n "${VIGIL_IT_NTP-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^ntp_offset_ms{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'ntp: metrics reach the backend, each server by target' yes "$(grep -q '^ntp_max_offset_ms{' "$root/metrics/vigil.prom" && grep -q '^ntp_offset_ms{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
 fi
 if [ -n "${VIGIL_IT_TLS-}" ]; then
     for _ in $(seq 1 20); do grep -q '^tls_cert_expires_days{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
