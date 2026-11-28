@@ -1,0 +1,313 @@
+== pack-dns-windows
+date     2026-11-28
+host     the HP test machine (Windows 11), as an account that is not an administrator, over SSH
+vigil    543480d (deployed copy)
+servers  run-dns.sh's CoreDNS on the Fedora test machine, held (VIGIL_IT_DNS_HOLD), through an SSH tunnel (127.0.0.1:15353; 15359 not tunnelled, so nothing listens there). A tunnel carries TCP only: every query over TCP (DNS_TCP=1)
+
+# The job under each PowerShell, each name's reading checked; then the pack through Vigil under each:
+
+$ powershell.exe -File packs\dns\windows\names.ps1   (DNS_TARGETS=... DNS_TIMEOUT=3 DNS_TCP=1)
+metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+metric query_ms 315 target=www.test@127.0.0.1:15353_10.0.0.81
+metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+metric query_ms 86 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+metric query_ms 150 target=test/MX@127.0.0.1:15353_mail.test
+metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+metric query_ms 163 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+metric query_ms 120 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+metric query_ms 101 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+metric query_ms 206 target=test/SOA@127.0.0.1:15353_ns.test
+metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+metric query_ms 475 target=test/NS@127.0.0.1:15353
+metric answers 1 target=test/NS@127.0.0.1:15353
+metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+metric query_ms 115 target=www.test@127.0.0.1:15353_10.9.9.9
+metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+metric query_ms 103 target=nope.test@127.0.0.1:15353
+metric answers 0 target=nope.test@127.0.0.1:15353
+metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+metric query_ms 112 target=mail.test/AAAA@127.0.0.1:15353
+metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+metric query_ms 117 target=x.servfail.test@127.0.0.1:15353
+metric answers 0 target=x.servfail.test@127.0.0.1:15353
+metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+metric query_ms 124 target=x.refused.test@127.0.0.1:15353
+metric answers 0 target=x.refused.test@127.0.0.1:15353
+metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+metric up 1 target=example.com reason=ok
+metric query_ms 76 target=example.com
+metric answers 2 target=example.com
+metric targets 18
+metric targets_failed 9
+exit 0
+  PASS  powershell.exe: runs
+  PASS  powershell.exe: every name counted; those failing counted
+  PASS  powershell.exe: www.test@127.0.0.1:15353=10.0.0.81
+  PASS  powershell.exe: www.test/AAAA@127.0.0.1:15353=2001:db8::80
+  PASS  powershell.exe: test/MX@127.0.0.1:15353=mail.test
+  PASS  powershell.exe: alias.test/CNAME@127.0.0.1:15353=www.test
+  PASS  powershell.exe: test/TXT@127.0.0.1:15353=v=spf1-all
+  PASS  powershell.exe: _http._tcp.test/SRV@127.0.0.1:15353=www.test
+  PASS  powershell.exe: test/SOA@127.0.0.1:15353=ns.test
+  PASS  powershell.exe: test/NS@127.0.0.1:15353
+  PASS  powershell.exe: www.test@127.0.0.1:15353=10.9.9.9
+  PASS  powershell.exe: nope.test@127.0.0.1:15353
+  PASS  powershell.exe: mail.test/AAAA@127.0.0.1:15353
+  PASS  powershell.exe: x.servfail.test@127.0.0.1:15353
+  PASS  powershell.exe: x.refused.test@127.0.0.1:15353
+  PASS  powershell.exe: www.test@10.255.255.1:5353
+  PASS  powershell.exe: www.test@127.0.0.1:15359
+  PASS  powershell.exe: www.test@no-such-host.invalid
+  PASS  powershell.exe: www.test/CAA@127.0.0.1:15353
+  PASS  powershell.exe: example.com
+  PASS  powershell.exe: the server that never answers, within DNS_TIMEOUT
+
+$ pwsh.exe -File packs\dns\windows\names.ps1   (DNS_TARGETS=... DNS_TIMEOUT=3 DNS_TCP=1)
+metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+metric query_ms 198 target=www.test@127.0.0.1:15353_10.0.0.81
+metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+metric query_ms 224 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+metric query_ms 246 target=test/MX@127.0.0.1:15353_mail.test
+metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+metric query_ms 183 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+metric query_ms 139 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+metric query_ms 131 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+metric query_ms 138 target=test/SOA@127.0.0.1:15353_ns.test
+metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+metric query_ms 119 target=test/NS@127.0.0.1:15353
+metric answers 1 target=test/NS@127.0.0.1:15353
+metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+metric query_ms 326 target=www.test@127.0.0.1:15353_10.9.9.9
+metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+metric query_ms 150 target=nope.test@127.0.0.1:15353
+metric answers 0 target=nope.test@127.0.0.1:15353
+metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+metric query_ms 290 target=mail.test/AAAA@127.0.0.1:15353
+metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+metric query_ms 164 target=x.servfail.test@127.0.0.1:15353
+metric answers 0 target=x.servfail.test@127.0.0.1:15353
+metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+metric query_ms 149 target=x.refused.test@127.0.0.1:15353
+metric answers 0 target=x.refused.test@127.0.0.1:15353
+metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+metric up 1 target=example.com reason=ok
+metric query_ms 190 target=example.com
+metric answers 2 target=example.com
+metric targets 18
+metric targets_failed 9
+exit 0
+  PASS  pwsh.exe: runs
+  PASS  pwsh.exe: every name counted; those failing counted
+  PASS  pwsh.exe: www.test@127.0.0.1:15353=10.0.0.81
+  PASS  pwsh.exe: www.test/AAAA@127.0.0.1:15353=2001:db8::80
+  PASS  pwsh.exe: test/MX@127.0.0.1:15353=mail.test
+  PASS  pwsh.exe: alias.test/CNAME@127.0.0.1:15353=www.test
+  PASS  pwsh.exe: test/TXT@127.0.0.1:15353=v=spf1-all
+  PASS  pwsh.exe: _http._tcp.test/SRV@127.0.0.1:15353=www.test
+  PASS  pwsh.exe: test/SOA@127.0.0.1:15353=ns.test
+  PASS  pwsh.exe: test/NS@127.0.0.1:15353
+  PASS  pwsh.exe: www.test@127.0.0.1:15353=10.9.9.9
+  PASS  pwsh.exe: nope.test@127.0.0.1:15353
+  PASS  pwsh.exe: mail.test/AAAA@127.0.0.1:15353
+  PASS  pwsh.exe: x.servfail.test@127.0.0.1:15353
+  PASS  pwsh.exe: x.refused.test@127.0.0.1:15353
+  PASS  pwsh.exe: www.test@10.255.255.1:5353
+  PASS  pwsh.exe: www.test@127.0.0.1:15359
+  PASS  pwsh.exe: www.test@no-such-host.invalid
+  PASS  pwsh.exe: www.test/CAA@127.0.0.1:15353
+  PASS  pwsh.exe: example.com
+  PASS  pwsh.exe: the server that never answers, within DNS_TIMEOUT
+
+== powershell.exe tests\integration\Service-Packs.ps1
+PowerShell 5.1.26100.10068
+  PASS  init
+  PASS  the pack is off until enabled
+  PASS  dns: enabled
+        on: dns_names
+        needs the names, separated by spaces, each name[/type][@server[:port]][=value]: env = DNS_TARGETS=www.example.com example.com/MX@10.0.0.53=mail.example.com
+        needs on Linux, dig: bind-utils (Fedora, RHEL), dnsutils (Debian, Ubuntu) or bind-tools (Alpine)
+        settings in vigil.config: DNS_TARGETS= DNS_TIMEOUT=5 DNS_TCP=0
+  PASS  dns: it says what it needs: the names
+  PASS  dns: precheck is happy
+  PASS  dns: names runs
+        metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+        metric query_ms 436 target=www.test@127.0.0.1:15353_10.0.0.81
+        metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+        metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+        metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+        metric query_ms 56 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+        metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+        metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+        metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+        metric query_ms 237 target=test/MX@127.0.0.1:15353_mail.test
+        metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+        metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+        metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+        metric query_ms 174 target=alias.test/CNAME@127.0.0.1:15353_www.test
+        metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+        metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+        metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+        metric query_ms 113 target=test/TXT@127.0.0.1:15353_v_spf1-all
+        metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+        metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+        metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+        metric query_ms 119 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+        metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+        metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+        metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+        metric query_ms 164 target=test/SOA@127.0.0.1:15353_ns.test
+        metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+        metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+        metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+        metric query_ms 102 target=test/NS@127.0.0.1:15353
+        metric answers 1 target=test/NS@127.0.0.1:15353
+        metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+        metric query_ms 115 target=www.test@127.0.0.1:15353_10.9.9.9
+        metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+        metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+        metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+        metric query_ms 132 target=nope.test@127.0.0.1:15353
+        metric answers 0 target=nope.test@127.0.0.1:15353
+        metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+        metric query_ms 194 target=mail.test/AAAA@127.0.0.1:15353
+        metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+        metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+        metric query_ms 123 target=x.servfail.test@127.0.0.1:15353
+        metric answers 0 target=x.servfail.test@127.0.0.1:15353
+        metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+        metric query_ms 110 target=x.refused.test@127.0.0.1:15353
+        metric answers 0 target=x.refused.test@127.0.0.1:15353
+        metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+        metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+        metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+        metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+        metric up 1 target=example.com reason=ok
+        metric query_ms 56 target=example.com
+        metric answers 2 target=example.com
+        metric targets 18
+        metric targets_failed 9
+  PASS  dns: every name counted, those failing counted
+  PASS  dns: metrics reach the backend, each name by target
+8 passed, 0 failed
+
+== pwsh.exe tests\integration\Service-Packs.ps1
+PowerShell 7.6.10
+  PASS  init
+  PASS  the pack is off until enabled
+  PASS  dns: enabled
+        on: dns_names
+        needs the names, separated by spaces, each name[/type][@server[:port]][=value]: env = DNS_TARGETS=www.example.com example.com/MX@10.0.0.53=mail.example.com
+        needs on Linux, dig: bind-utils (Fedora, RHEL), dnsutils (Debian, Ubuntu) or bind-tools (Alpine)
+        settings in vigil.config: DNS_TARGETS= DNS_TIMEOUT=5 DNS_TCP=0
+  PASS  dns: it says what it needs: the names
+  PASS  dns: precheck is happy
+  PASS  dns: names runs
+        metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+        metric query_ms 392 target=www.test@127.0.0.1:15353_10.0.0.81
+        metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+        metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+        metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+        metric query_ms 32 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+        metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+        metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+        metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+        metric query_ms 102 target=test/MX@127.0.0.1:15353_mail.test
+        metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+        metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+        metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+        metric query_ms 99 target=alias.test/CNAME@127.0.0.1:15353_www.test
+        metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+        metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+        metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+        metric query_ms 107 target=test/TXT@127.0.0.1:15353_v_spf1-all
+        metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+        metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+        metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+        metric query_ms 48 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+        metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+        metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+        metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+        metric query_ms 99 target=test/SOA@127.0.0.1:15353_ns.test
+        metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+        metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+        metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+        metric query_ms 135 target=test/NS@127.0.0.1:15353
+        metric answers 1 target=test/NS@127.0.0.1:15353
+        metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+        metric query_ms 103 target=www.test@127.0.0.1:15353_10.9.9.9
+        metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+        metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+        metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+        metric query_ms 111 target=nope.test@127.0.0.1:15353
+        metric answers 0 target=nope.test@127.0.0.1:15353
+        metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+        metric query_ms 103 target=mail.test/AAAA@127.0.0.1:15353
+        metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+        metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+        metric query_ms 127 target=x.servfail.test@127.0.0.1:15353
+        metric answers 0 target=x.servfail.test@127.0.0.1:15353
+        metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+        metric query_ms 108 target=x.refused.test@127.0.0.1:15353
+        metric answers 0 target=x.refused.test@127.0.0.1:15353
+        metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+        metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+        metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+        metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+        metric up 1 target=example.com reason=ok
+        metric query_ms 139 target=example.com
+        metric answers 2 target=example.com
+        metric targets 18
+        metric targets_failed 9
+  PASS  dns: every name counted, those failing counted
+  PASS  dns: metrics reach the backend, each name by target
+8 passed, 0 failed
+
+42 passed, 0 failed

@@ -1,0 +1,56 @@
+metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+metric query_ms 0 target=www.test@127.0.0.1:15353_10.0.0.81
+metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+metric query_ms 0 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+metric query_ms 0 target=test/MX@127.0.0.1:15353_mail.test
+metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+metric query_ms 0 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+metric query_ms 0 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+metric query_ms 0 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+metric query_ms 0 target=test/SOA@127.0.0.1:15353_ns.test
+metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+metric query_ms 0 target=test/NS@127.0.0.1:15353
+metric answers 1 target=test/NS@127.0.0.1:15353
+metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+metric query_ms 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+metric query_ms 0 target=nope.test@127.0.0.1:15353
+metric answers 0 target=nope.test@127.0.0.1:15353
+metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+metric query_ms 0 target=mail.test/AAAA@127.0.0.1:15353
+metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+metric query_ms 0 target=x.servfail.test@127.0.0.1:15353
+metric answers 0 target=x.servfail.test@127.0.0.1:15353
+metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+metric query_ms 0 target=x.refused.test@127.0.0.1:15353
+metric answers 0 target=x.refused.test@127.0.0.1:15353
+metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+metric up 1 target=example.com reason=ok
+metric query_ms 0 target=example.com
+metric answers 2 target=example.com
+metric targets 18
+metric targets_failed 9

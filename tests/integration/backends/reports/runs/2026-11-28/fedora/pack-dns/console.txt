@@ -1,0 +1,263 @@
+== pack-dns
+date     2026-11-28T22:12:23Z
+host     fedora
+os       Fedora Linux 44 (Workstation Edition) (Linux 7.1.5-200.fc44.x86_64 x86_64)
+vigil    543480d (deployed copy)
+command  tests/integration/backends/scripts/run-dns.sh
+bash     5.3.9(1)-release
+git      git version 2.56.1
+curl     curl 8.18.0 (x86_64-redhat-linux-gnu) libcurl/8.18.0 OpenSSL/3.5.9 zlib/1.3.1.zlib-ng brotli/1.2.1 libidn2/2.3.8 libpsl/0.21.5 libssh/0.12.2/openssl/zlib nghttp2/1.68.0 ngtcp2/1.22.1 nghttp3/1.19.0 mit-krb5/1.22.2 OpenLDAP/2.6.16
+openssl  OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+ssh      OpenSSH_10.2p1, OpenSSL 3.5.9 29 Sep 2026
+images   (as compose.dns.yaml pins them)
+         coredns/coredns:${COREDNS_VERSION:-1.14.3}
+
+servers  dns coredns/coredns:1.14.3
+dig      DiG 9.18.51-dev
+bash     5.3.9(1)-release
+zone     test. on 127.0.0.1:15353: www (two A, one AAAA), mail, ns, alias (CNAME), MX, NS, TXT, SOA, SRV; every query under servfail.test fails, under refused.test is refused; 10.255.255.1:5353 never answers; 127.0.0.1:15359 has nothing
+
+# Every name, over udp, as the job prints it.
+
+$ DNS_TARGETS=... DNS_TIMEOUT=3 bash packs/dns/linux/names.sh
+metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+metric query_ms 0 target=www.test@127.0.0.1:15353_10.0.0.81
+metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+metric query_ms 0 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+metric query_ms 0 target=test/MX@127.0.0.1:15353_mail.test
+metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+metric query_ms 0 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+metric query_ms 0 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+metric query_ms 0 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+metric query_ms 0 target=test/SOA@127.0.0.1:15353_ns.test
+metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+metric query_ms 0 target=test/NS@127.0.0.1:15353
+metric answers 1 target=test/NS@127.0.0.1:15353
+metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+metric query_ms 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+metric query_ms 0 target=nope.test@127.0.0.1:15353
+metric answers 0 target=nope.test@127.0.0.1:15353
+metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+metric query_ms 0 target=mail.test/AAAA@127.0.0.1:15353
+metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+metric query_ms 0 target=x.servfail.test@127.0.0.1:15353
+metric answers 0 target=x.servfail.test@127.0.0.1:15353
+metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+metric query_ms 0 target=x.refused.test@127.0.0.1:15353
+metric answers 0 target=x.refused.test@127.0.0.1:15353
+metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+metric up 1 target=example.com reason=ok
+metric query_ms 0 target=example.com
+metric answers 2 target=example.com
+metric targets 18
+metric targets_failed 9
+
+# What it read, over udp.
+  PASS  udp: the job runs
+  PASS  udp: every name counted; those failing counted
+  PASS  udp: www.test@127.0.0.1:15353=10.0.0.81
+  PASS  udp: www.test/AAAA@127.0.0.1:15353=2001:db8::80
+  PASS  udp: test/MX@127.0.0.1:15353=mail.test
+  PASS  udp: alias.test/CNAME@127.0.0.1:15353=www.test
+  PASS  udp: test/TXT@127.0.0.1:15353=v=spf1-all
+  PASS  udp: _http._tcp.test/SRV@127.0.0.1:15353=www.test
+  PASS  udp: test/SOA@127.0.0.1:15353=ns.test
+  PASS  udp: test/NS@127.0.0.1:15353
+  PASS  udp: www.test@127.0.0.1:15353=10.9.9.9
+  PASS  udp: nope.test@127.0.0.1:15353
+  PASS  udp: mail.test/AAAA@127.0.0.1:15353
+  PASS  udp: x.servfail.test@127.0.0.1:15353
+  PASS  udp: x.refused.test@127.0.0.1:15353
+  PASS  udp: www.test@10.255.255.1:5353
+  PASS  udp: www.test@127.0.0.1:15359
+  PASS  udp: www.test@no-such-host.invalid
+  PASS  udp: www.test/CAA@127.0.0.1:15353
+  PASS  udp: example.com
+  PASS  udp: each answer timed
+  PASS  udp: the server that never answers: within DNS_TIMEOUT
+
+# Every name, over tcp, as the job prints it.
+
+$ DNS_TARGETS=... DNS_TIMEOUT=3 DNS_TCP=1 bash packs/dns/linux/names.sh
+metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+metric query_ms 0 target=www.test@127.0.0.1:15353_10.0.0.81
+metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+metric query_ms 0 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+metric query_ms 0 target=test/MX@127.0.0.1:15353_mail.test
+metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+metric query_ms 0 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+metric query_ms 0 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+metric query_ms 0 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+metric query_ms 0 target=test/SOA@127.0.0.1:15353_ns.test
+metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+metric query_ms 0 target=test/NS@127.0.0.1:15353
+metric answers 1 target=test/NS@127.0.0.1:15353
+metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+metric query_ms 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+metric query_ms 0 target=nope.test@127.0.0.1:15353
+metric answers 0 target=nope.test@127.0.0.1:15353
+metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+metric query_ms 0 target=mail.test/AAAA@127.0.0.1:15353
+metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+metric query_ms 0 target=x.servfail.test@127.0.0.1:15353
+metric answers 0 target=x.servfail.test@127.0.0.1:15353
+metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+metric query_ms 0 target=x.refused.test@127.0.0.1:15353
+metric answers 0 target=x.refused.test@127.0.0.1:15353
+metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+metric up 1 target=example.com reason=ok
+metric query_ms 0 target=example.com
+metric answers 2 target=example.com
+metric targets 18
+metric targets_failed 9
+
+# What it read, over tcp.
+  PASS  tcp: the job runs
+  PASS  tcp: every name counted; those failing counted
+  PASS  tcp: www.test@127.0.0.1:15353=10.0.0.81
+  PASS  tcp: www.test/AAAA@127.0.0.1:15353=2001:db8::80
+  PASS  tcp: test/MX@127.0.0.1:15353=mail.test
+  PASS  tcp: alias.test/CNAME@127.0.0.1:15353=www.test
+  PASS  tcp: test/TXT@127.0.0.1:15353=v=spf1-all
+  PASS  tcp: _http._tcp.test/SRV@127.0.0.1:15353=www.test
+  PASS  tcp: test/SOA@127.0.0.1:15353=ns.test
+  PASS  tcp: test/NS@127.0.0.1:15353
+  PASS  tcp: www.test@127.0.0.1:15353=10.9.9.9
+  PASS  tcp: nope.test@127.0.0.1:15353
+  PASS  tcp: mail.test/AAAA@127.0.0.1:15353
+  PASS  tcp: x.servfail.test@127.0.0.1:15353
+  PASS  tcp: x.refused.test@127.0.0.1:15353
+  PASS  tcp: www.test@10.255.255.1:5353
+  PASS  tcp: www.test@127.0.0.1:15359
+  PASS  tcp: www.test@no-such-host.invalid
+  PASS  tcp: www.test/CAA@127.0.0.1:15353
+  PASS  tcp: example.com
+  PASS  tcp: each answer timed
+  PASS  tcp: the server that never answers: within DNS_TIMEOUT
+
+# The zone changes: mail.test moves to 10.0.0.26.
+metric up 1 target=mail.test@127.0.0.1:15353_10.0.0.25 reason=ok
+metric query_ms 0 target=mail.test@127.0.0.1:15353_10.0.0.25
+metric answers 1 target=mail.test@127.0.0.1:15353_10.0.0.25
+metric matches 0 target=mail.test@127.0.0.1:15353_10.0.0.25
+metric up 1 target=mail.test@127.0.0.1:15353_10.0.0.26 reason=ok
+metric query_ms 0 target=mail.test@127.0.0.1:15353_10.0.0.26
+metric answers 1 target=mail.test@127.0.0.1:15353_10.0.0.26
+metric matches 1 target=mail.test@127.0.0.1:15353_10.0.0.26
+metric targets 2
+metric targets_failed 1
+  PASS  the old address no longer matches; the new one does
+  PASS  no names: none counted, the run succeeding
+
+# The pack through Vigil.
+bash 5.3.9(1)-release on Linux
+  PASS  init
+  PASS  the packs are off until enabled
+  SKIP  postgres: set VIGIL_IT_PG_HOST and VIGIL_IT_PG_PASSWORD
+  SKIP  mysql: set VIGIL_IT_MYSQL_HOST and VIGIL_IT_MYSQL_PASSWORD
+  SKIP  redis: set VIGIL_IT_REDIS_HOST and VIGIL_IT_REDIS_PASSWORD
+  SKIP  mssql: set VIGIL_IT_MSSQL_HOST and VIGIL_IT_MSSQL_PASSWORD
+  SKIP  kafka: set VIGIL_IT_KAFKA_BOOTSTRAP, VIGIL_IT_KAFKA_PASSWORD and VIGIL_IT_KAFKA_HOME
+  SKIP  jvm: set VIGIL_IT_JVM_TARGETS and VIGIL_IT_JVM_PASSWORD (scripts/run-jvm.sh sets them up)
+  SKIP  a pack on the probe: set VIGIL_IT_PROBE_PACK (scripts/run-tomcat.sh, run-jetty.sh, run-activemq.sh, run-artemis.sh set it up)
+  SKIP  jenkins: set VIGIL_IT_JENKINS_URL and VIGIL_IT_JENKINS_TOKEN (scripts/run-jenkins.sh sets them up)
+  SKIP  elasticsearch: set VIGIL_IT_ES_URL and VIGIL_IT_ES_PASSWORD (scripts/run-elasticsearch.sh sets them up)
+  SKIP  opensearch: set VIGIL_IT_OS_URL and VIGIL_IT_OS_PASSWORD (scripts/run-opensearch.sh sets them up)
+  SKIP  cockroachdb: set VIGIL_IT_CRDB_URL and VIGIL_IT_CRDB_PASSWORD (scripts/run-cockroachdb.sh sets them up)
+  SKIP  clickhouse: set VIGIL_IT_CLICKHOUSE_URL and VIGIL_IT_CLICKHOUSE_PASSWORD (scripts/run-clickhouse.sh sets them up)
+  SKIP  mongodb: set VIGIL_IT_MONGODB_URL and VIGIL_IT_MONGODB_PASSWORD (scripts/run-mongodb.sh sets them up)
+  SKIP  oracle: set VIGIL_IT_ORACLE_HOST, VIGIL_IT_ORACLE_SERVICE and VIGIL_IT_ORACLE_PASSWORD (scripts/run-oracle.sh sets them up)
+  SKIP  zookeeper: set VIGIL_IT_ZOOKEEPER_SERVERS (scripts/run-zookeeper.sh sets it up)
+  SKIP  rabbitmq: set VIGIL_IT_RABBITMQ_TARGETS (scripts/run-rabbitmq.sh sets it up)
+  SKIP  beam: set VIGIL_IT_BEAM_DIST and VIGIL_IT_BEAM_COOKIE (scripts/run-beam.sh sets them up)
+  SKIP  nginx: set VIGIL_IT_NGINX_URL
+  SKIP  nginx: set VIGIL_IT_WEB_NGINX (scripts/run-web.sh sets it up)
+  SKIP  httpd: set VIGIL_IT_WEB_HTTPD (scripts/run-web.sh sets it up)
+  SKIP  caddy: set VIGIL_IT_WEB_CADDY (scripts/run-web.sh sets it up)
+  SKIP  haproxy: set VIGIL_IT_WEB_HAPROXY (scripts/run-web.sh sets it up)
+  SKIP  phpfpm: set VIGIL_IT_WEB_PHPFPM (scripts/run-web.sh sets it up)
+  SKIP  prometheus: set VIGIL_IT_OBS_PROMETHEUS (scripts/run-obs.sh sets it up)
+  SKIP  alertmanager: set VIGIL_IT_OBS_ALERTMANAGER (scripts/run-obs.sh sets it up)
+  SKIP  grafana: set VIGIL_IT_OBS_GRAFANA (scripts/run-obs.sh sets it up)
+  SKIP  loki: set VIGIL_IT_OBS_LOKI (scripts/run-obs.sh sets it up)
+  SKIP  mimir: set VIGIL_IT_OBS_MIMIR (scripts/run-obs.sh sets it up)
+  SKIP  tempo: set VIGIL_IT_OBS_TEMPO (scripts/run-obs.sh sets it up)
+  SKIP  otelcol: set VIGIL_IT_OBS_OTELCOL (scripts/run-obs.sh sets it up)
+  SKIP  victoriametrics: set VIGIL_IT_OBS_VICTORIAMETRICS (scripts/run-obs.sh sets it up)
+  SKIP  victorialogs: set VIGIL_IT_OBS_VICTORIALOGS (scripts/run-obs.sh sets it up)
+  SKIP  etcd: set VIGIL_IT_OBS_ETCD (scripts/run-obs.sh sets it up)
+  SKIP  openbao: set VIGIL_IT_OBS_OPENBAO (scripts/run-obs.sh sets it up)
+  SKIP  traefik: set VIGIL_IT_OBS_TRAEFIK (scripts/run-obs.sh sets it up)
+  SKIP  nats: set VIGIL_IT_OBS_NATS (scripts/run-obs.sh sets it up)
+  SKIP  docker: set VIGIL_IT_DOCKER (scripts/run-containers.sh docker sets it up)
+  SKIP  podman: set VIGIL_IT_PODMAN (scripts/run-containers.sh podman sets it up)
+  SKIP  sqlite: set VIGIL_IT_SQLITE (scripts/run-sqlite.sh sets it up)
+  SKIP  tls: set VIGIL_IT_TLS (scripts/run-tls.sh sets it up)
+  SKIP  http: set VIGIL_IT_HTTP (scripts/run-http.sh sets it up)
+  SKIP  tcp: set VIGIL_IT_TCP (scripts/run-http.sh sets it up)
+  PASS  dns: off until enabled
+  PASS  dns: enabled
+        on: dns_names
+        needs the names, separated by spaces, each name[/type][@server[:port]][=value]: env = DNS_TARGETS=www.example.com example.com/MX@10.0.0.53=mail.example.com
+        needs on Linux, dig: bind-utils (Fedora, RHEL), dnsutils (Debian, Ubuntu) or bind-tools (Alpine)
+        settings in vigil.config: DNS_TARGETS= DNS_TIMEOUT=5 DNS_TCP=0
+  PASS  dns: it says what it needs: the names
+  PASS  dns: precheck is happy
+  PASS  dns: names runs
+  PASS  dns: every name counted, those failing counted
+  SKIP  wireguard: set VIGIL_IT_WIREGUARD (scripts/run-wireguard.sh runs it in its hub)
+  PASS  dns: metrics reach the backend, each name by target
+9 passed, 0 failed
+hold     the server stays up (127.0.0.1:15353) until /home/vigil-test/dns-hold is deleted
+46 passed, 0 failed
+evidence: reports/runs/2026-11-28/fedora/pack-dns

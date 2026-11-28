@@ -1,0 +1,106 @@
+== pack-dns-macos
+date     2026-11-28
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    543480d (deployed copy)
+servers  run-dns.sh's CoreDNS on the Fedora test machine, held (VIGIL_IT_DNS_HOLD), through an SSH tunnel (127.0.0.1:15353; 15359 not tunnelled, so nothing listens there). A tunnel carries TCP only: every query over TCP (DNS_TCP=1)
+
+bash 3.2.57(1)-release on macOS 12.7.6; DiG 9.10.6
+
+$ DNS_TARGETS=... DNS_TIMEOUT=3 DNS_TCP=1 bash packs/dns/macos/names.sh
+metric up 1 target=www.test@127.0.0.1:15353_10.0.0.81 reason=ok
+metric query_ms 85 target=www.test@127.0.0.1:15353_10.0.0.81
+metric answers 2 target=www.test@127.0.0.1:15353_10.0.0.81
+metric matches 1 target=www.test@127.0.0.1:15353_10.0.0.81
+metric up 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80 reason=ok
+metric query_ms 69 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric answers 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric matches 1 target=www.test/AAAA@127.0.0.1:15353_2001:db8::80
+metric up 1 target=test/MX@127.0.0.1:15353_mail.test reason=ok
+metric query_ms 20 target=test/MX@127.0.0.1:15353_mail.test
+metric answers 1 target=test/MX@127.0.0.1:15353_mail.test
+metric matches 1 target=test/MX@127.0.0.1:15353_mail.test
+metric up 1 target=alias.test/CNAME@127.0.0.1:15353_www.test reason=ok
+metric query_ms 30 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric answers 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric matches 1 target=alias.test/CNAME@127.0.0.1:15353_www.test
+metric up 1 target=test/TXT@127.0.0.1:15353_v_spf1-all reason=ok
+metric query_ms 19 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric answers 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric matches 1 target=test/TXT@127.0.0.1:15353_v_spf1-all
+metric up 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test reason=ok
+metric query_ms 36 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric answers 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric matches 1 target=_http._tcp.test/SRV@127.0.0.1:15353_www.test
+metric up 1 target=test/SOA@127.0.0.1:15353_ns.test reason=ok
+metric query_ms 29 target=test/SOA@127.0.0.1:15353_ns.test
+metric answers 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric matches 1 target=test/SOA@127.0.0.1:15353_ns.test
+metric up 1 target=test/NS@127.0.0.1:15353 reason=ok
+metric query_ms 41 target=test/NS@127.0.0.1:15353
+metric answers 1 target=test/NS@127.0.0.1:15353
+metric up 1 target=www.test@127.0.0.1:15353_10.9.9.9 reason=ok
+metric query_ms 83 target=www.test@127.0.0.1:15353_10.9.9.9
+metric answers 2 target=www.test@127.0.0.1:15353_10.9.9.9
+metric matches 0 target=www.test@127.0.0.1:15353_10.9.9.9
+metric up 0 target=nope.test@127.0.0.1:15353 reason=nxdomain
+metric query_ms 26 target=nope.test@127.0.0.1:15353
+metric answers 0 target=nope.test@127.0.0.1:15353
+metric up 0 target=mail.test/AAAA@127.0.0.1:15353 reason=no_answer
+metric query_ms 25 target=mail.test/AAAA@127.0.0.1:15353
+metric answers 0 target=mail.test/AAAA@127.0.0.1:15353
+metric up 0 target=x.servfail.test@127.0.0.1:15353 reason=servfail
+metric query_ms 31 target=x.servfail.test@127.0.0.1:15353
+metric answers 0 target=x.servfail.test@127.0.0.1:15353
+metric up 0 target=x.refused.test@127.0.0.1:15353 reason=refused
+metric query_ms 68 target=x.refused.test@127.0.0.1:15353
+metric answers 0 target=x.refused.test@127.0.0.1:15353
+metric up 0 target=www.test@10.255.255.1:5353 reason=timeout
+metric up 0 target=www.test@127.0.0.1:15359 reason=unreachable
+metric up 0 target=www.test@no-such-host.invalid reason=unreachable
+metric up 0 target=www.test/CAA@127.0.0.1:15353 reason=bad_target
+metric up 1 target=example.com reason=ok
+metric query_ms 15 target=example.com
+metric answers 2 target=example.com
+metric targets 18
+metric targets_failed 9
+exit 0
+  PASS  runs
+  PASS  every name counted; those failing counted
+  PASS  www.test@127.0.0.1:15353=10.0.0.81
+  PASS  www.test/AAAA@127.0.0.1:15353=2001:db8::80
+  PASS  test/MX@127.0.0.1:15353=mail.test
+  PASS  alias.test/CNAME@127.0.0.1:15353=www.test
+  PASS  test/TXT@127.0.0.1:15353=v=spf1-all
+  PASS  _http._tcp.test/SRV@127.0.0.1:15353=www.test
+  PASS  test/SOA@127.0.0.1:15353=ns.test
+  PASS  test/NS@127.0.0.1:15353
+  PASS  www.test@127.0.0.1:15353=10.9.9.9
+  PASS  nope.test@127.0.0.1:15353
+  PASS  mail.test/AAAA@127.0.0.1:15353
+  PASS  x.servfail.test@127.0.0.1:15353
+  PASS  x.refused.test@127.0.0.1:15353
+  PASS  www.test@10.255.255.1:5353
+  PASS  www.test@127.0.0.1:15359
+  PASS  www.test@no-such-host.invalid
+  PASS  www.test/CAA@127.0.0.1:15353
+  PASS  example.com
+  PASS  the server that never answers: within DNS_TIMEOUT
+
+# The pack through Vigil:
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  dns: off until enabled
+  PASS  dns: enabled
+        on: dns_names
+        needs the names, separated by spaces, each name[/type][@server[:port]][=value]: env = DNS_TARGETS=www.example.com example.com/MX@10.0.0.53=mail.example.com
+        needs on Linux, dig: bind-utils (Fedora, RHEL), dnsutils (Debian, Ubuntu) or bind-tools (Alpine)
+        settings in vigil.config: DNS_TARGETS= DNS_TIMEOUT=5 DNS_TCP=0
+  PASS  dns: it says what it needs: the names
+  PASS  dns: precheck is happy
+  PASS  dns: names runs
+  PASS  dns: every name counted, those failing counted
+  PASS  dns: metrics reach the backend, each name by target
+9 passed, 0 failed
+
+21 passed, 0 failed
