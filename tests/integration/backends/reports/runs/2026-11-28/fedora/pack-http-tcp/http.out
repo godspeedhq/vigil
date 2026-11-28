@@ -1,0 +1,28 @@
+metric up 1 target=http://127.0.0.1:18580/ reason=ok
+metric status_code 200 target=http://127.0.0.1:18580/
+metric response_ms 1 target=http://127.0.0.1:18580/
+metric up 1 target=http://127.0.0.1:18580/moved reason=ok
+metric status_code 301 target=http://127.0.0.1:18580/moved
+metric response_ms 1 target=http://127.0.0.1:18580/moved
+metric up 0 target=http://127.0.0.1:18580/missing reason=http_error
+metric status_code 404 target=http://127.0.0.1:18580/missing
+metric response_ms 1 target=http://127.0.0.1:18580/missing
+metric up 0 target=http://127.0.0.1:18580/broken reason=http_error
+metric status_code 500 target=http://127.0.0.1:18580/broken
+metric response_ms 1 target=http://127.0.0.1:18580/broken
+metric up 0 target=http://127.0.0.1:18580/slow reason=timeout
+metric up 1 target=https://localhost:18581/ reason=ok
+metric status_code 200 target=https://localhost:18581/
+metric response_ms 12 target=https://localhost:18581/
+metric up 0 target=https://127.0.0.1:18581/ reason=tls_failed
+metric up 0 target=http://127.0.0.1:18582/ reason=bad_answer
+metric up 0 target=http://127.0.0.1:18583/ reason=timeout
+metric up 0 target=http://127.0.0.1:18589/ reason=refused
+metric up 0 target=http://no-such-host.invalid/ reason=no_such_host
+metric up 0 target=ftp://127.0.0.1:18580/ reason=bad_target
+metric up 0 target=http://127.0.0.1:18580/login reason=bad_target
+metric up 1 target=http://127.0.0.1:18580/health reason=ok
+metric status_code 200 target=http://127.0.0.1:18580/health
+metric response_ms 1 target=http://127.0.0.1:18580/health
+metric targets 14
+metric targets_down 10

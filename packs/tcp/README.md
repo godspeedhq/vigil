@@ -70,11 +70,21 @@ Starting points, from the same figures the script's header explains; "In our tes
 | --- | --- | --- | --- | --- |
 | `tcp.up` (by `target`) | 1 |  | 0: `reason` says why | `refused` (a port nothing listens on), `timeout` (an address that never answers), `no_such_host`, `unreachable` (an IPv6 address with no route), `bad_target` (`nope`, and a port past 65535) |
 | `tcp.targets_down` | 0 |  | Above 0: one alert for any of the above | 6 of 8 |
-| `tcp.connect_ms` (by `target`) | Its habit | Several times its habit |  | 4 ms on Fedora |
+| `tcp.connect_ms` (by `target`) | Its habit | Several times its habit |  | 3 to 5 ms on Fedora; 1 to 333 ms on Windows, through two SSH tunnels |
 
 ## How it was tested
 
 <!-- tested:start -->
+**Tested** on 2026-11-28 by `tests/integration/backends/scripts/run-http.sh` (which tests the http pack too), against `compose.http.yaml`: **nginx 1.30.8** answering plain HTTP on one port (a 200, a health page, a 301, a 404, a 500, and a page that waits forever on an address that does not answer); HTTPS on another, with a certificate for `localhost` from a CA the run made; a port that answers, but not in HTTP (an SSH greeting); and a port that takes every connection and never answers. Besides: a port nothing listens on, a host that does not exist, an address that never answers, and an IPv6 address with no route to it. Eight targets: the plain HTTP port; the port that takes every connection and never answers (up: it takes the connection); the port nothing listens on; a host that does not exist; `10.255.255.1:9`, an address that never answers; `[2001:db8::1]:80`, an IPv6 address with no route; `nope`; and a port past 65535.
+
+- **On Fedora** (Fedora 44, bash 5.3): each target's reading checked: up for both ports that take the connection, each timed; `refused`, `no_such_host`, `timeout` within `TCP_TIMEOUT`, `unreachable`, and `bad_target` for both that are not `host:port`; no targets, none counted. **35 passed, 0 failed**, with the http pack's; through Vigil (enable, precheck, the job, every target counted, those down counted, the metrics in the backend by target): **17 passed, 0 failed**, with the http pack's ([the console output](../../tests/integration/backends/reports/runs/2026-11-28/fedora/pack-http-tcp/console.txt)).
+- **On Windows**, on the HP test machine (Windows 11) as an account that is not an administrator, the same eight through SSH tunnels, under Windows PowerShell 5.1 and PowerShell 7: each the same as on Fedora: **58 passed, 0 failed**, with the http pack's; through Vigil, **15 passed, 0 failed** under each ([the console output](../../tests/integration/backends/reports/runs/2026-11-28/windows/pack-http-tcp-windows/console.txt)).
+- **On macOS**, on the Intel Mac test machine (macOS 12.7.6, bash 3.2, awk and perl): each as on Fedora: **30 passed, 0 failed**, with the http pack's; through Vigil, **17 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-28/macos/pack-http-tcp-macos/console.txt)).
+
+**What the run taught the pack:**
+
+- **bash's `/dev/tcp` has no time limit for connecting**: an address that never answers held a connection for 75 seconds on the Mac. Each connection now has `TCP_TIMEOUT` seconds.
+- **On macOS, bash 3.2 reports a connection it was stopped in as an error of its own** ("Interrupted system call"), so the first run on the Mac read that address as `failed`. The job now knows when it stopped one, and reads `timeout`.
 <!-- tested:end -->
 
 ---

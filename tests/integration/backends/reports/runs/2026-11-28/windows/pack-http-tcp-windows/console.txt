@@ -1,0 +1,287 @@
+== pack-http-tcp-windows
+date     2026-11-28
+host     the HP test machine (Windows 11), as an account that is not an administrator, over SSH
+vigil    184ed75 (deployed copy)
+servers  run-http.sh's targets on the Fedora test machine, held (VIGIL_IT_HTTP_HOLD), through SSH tunnels (18580 to 18583; 18589 not tunnelled, so nothing listens there). Windows trusts its own CAs only: HTTPS from the run's CA reads tls_failed here
+
+# Each job under each PowerShell, each target's reading checked; then both packs through Vigil under each:
+
+$ powershell.exe -File packs\http\windows\urls.ps1   (HTTP_TARGETS=... HTTP_TIMEOUT=5)
+metric up 1 target=http://127.0.0.1:18580/ reason=ok
+metric status_code 200 target=http://127.0.0.1:18580/
+metric response_ms 316 target=http://127.0.0.1:18580/
+metric up 1 target=http://127.0.0.1:18580/moved reason=ok
+metric status_code 301 target=http://127.0.0.1:18580/moved
+metric response_ms 41 target=http://127.0.0.1:18580/moved
+metric up 0 target=http://127.0.0.1:18580/missing reason=http_error
+metric status_code 404 target=http://127.0.0.1:18580/missing
+metric response_ms 75 target=http://127.0.0.1:18580/missing
+metric up 0 target=http://127.0.0.1:18580/broken reason=http_error
+metric status_code 500 target=http://127.0.0.1:18580/broken
+metric response_ms 60 target=http://127.0.0.1:18580/broken
+metric up 0 target=http://127.0.0.1:18580/slow reason=timeout
+metric up 0 target=https://localhost:18581/ reason=tls_failed
+metric up 0 target=https://127.0.0.1:18581/ reason=tls_failed
+metric up 0 target=http://127.0.0.1:18582/ reason=bad_answer
+metric up 0 target=http://127.0.0.1:18583/ reason=timeout
+metric up 0 target=http://127.0.0.1:18589/ reason=refused
+metric up 0 target=http://no-such-host.invalid/ reason=no_such_host
+metric up 0 target=ftp://127.0.0.1:18580/ reason=bad_target
+metric up 0 target=http://127.0.0.1:18580/login reason=bad_target
+metric up 1 target=http://127.0.0.1:18580/health reason=ok
+metric status_code 200 target=http://127.0.0.1:18580/health
+metric response_ms 49 target=http://127.0.0.1:18580/health
+metric targets 14
+metric targets_down 11
+exit 0
+  PASS  powershell.exe: http: runs
+  PASS  powershell.exe: http: every URL counted; those down counted
+  PASS  powershell.exe: http: http://127.0.0.1:18580/
+  PASS  powershell.exe: http: http://127.0.0.1:18580/moved
+  PASS  powershell.exe: http: http://127.0.0.1:18580/missing
+  PASS  powershell.exe: http: http://127.0.0.1:18580/broken
+  PASS  powershell.exe: http: http://127.0.0.1:18580/slow
+  PASS  powershell.exe: http: https://localhost:18581/
+  PASS  powershell.exe: http: https://127.0.0.1:18581/
+  PASS  powershell.exe: http: http://127.0.0.1:18582/
+  PASS  powershell.exe: http: http://127.0.0.1:18583/
+  PASS  powershell.exe: http: http://127.0.0.1:18589/
+  PASS  powershell.exe: http: http://no-such-host.invalid/
+  PASS  powershell.exe: http: ftp://127.0.0.1:18580/
+  PASS  powershell.exe: http: http://vigil:hunter2-secret@127.0.0.1:18580/login
+  PASS  powershell.exe: http: http://127.0.0.1:18580/health?token=t0ken-secret
+  PASS  powershell.exe: http: no password or token printed
+  PASS  powershell.exe: http: the page that waits and the port that never answers, within HTTP_TIMEOUT each
+
+$ powershell.exe -File packs\tcp\windows\ports.ps1   (TCP_TARGETS=... TCP_TIMEOUT=3)
+metric up 1 target=127.0.0.1:18580 reason=ok
+metric connect_ms 105 target=127.0.0.1:18580
+metric up 1 target=127.0.0.1:18583 reason=ok
+metric connect_ms 1 target=127.0.0.1:18583
+metric up 0 target=127.0.0.1:18589 reason=refused
+metric up 0 target=no-such-host.invalid:80 reason=no_such_host
+metric up 0 target=10.255.255.1:9 reason=timeout
+metric up 0 target=_2001:db8::1_:80 reason=unreachable
+metric up 0 target=nope reason=bad_target
+metric up 0 target=127.0.0.1:99999 reason=bad_target
+metric targets 8
+metric targets_down 6
+exit 0
+  PASS  powershell.exe: tcp: runs
+  PASS  powershell.exe: tcp: every port counted; those down counted
+  PASS  powershell.exe: tcp: 127.0.0.1:18580
+  PASS  powershell.exe: tcp: 127.0.0.1:18583
+  PASS  powershell.exe: tcp: 127.0.0.1:18589
+  PASS  powershell.exe: tcp: no-such-host.invalid:80
+  PASS  powershell.exe: tcp: 10.255.255.1:9
+  PASS  powershell.exe: tcp: [2001:db8::1]:80
+  PASS  powershell.exe: tcp: nope
+  PASS  powershell.exe: tcp: 127.0.0.1:99999
+  PASS  powershell.exe: tcp: a connection is timed
+
+$ pwsh.exe -File packs\http\windows\urls.ps1   (HTTP_TARGETS=... HTTP_TIMEOUT=5)
+metric up 1 target=http://127.0.0.1:18580/ reason=ok
+metric status_code 200 target=http://127.0.0.1:18580/
+metric response_ms 190 target=http://127.0.0.1:18580/
+metric up 1 target=http://127.0.0.1:18580/moved reason=ok
+metric status_code 301 target=http://127.0.0.1:18580/moved
+metric response_ms 49 target=http://127.0.0.1:18580/moved
+metric up 0 target=http://127.0.0.1:18580/missing reason=http_error
+metric status_code 404 target=http://127.0.0.1:18580/missing
+metric response_ms 66 target=http://127.0.0.1:18580/missing
+metric up 0 target=http://127.0.0.1:18580/broken reason=http_error
+metric status_code 500 target=http://127.0.0.1:18580/broken
+metric response_ms 48 target=http://127.0.0.1:18580/broken
+metric up 0 target=http://127.0.0.1:18580/slow reason=timeout
+metric up 0 target=https://localhost:18581/ reason=tls_failed
+metric up 0 target=https://127.0.0.1:18581/ reason=tls_failed
+metric up 0 target=http://127.0.0.1:18582/ reason=bad_answer
+metric up 0 target=http://127.0.0.1:18583/ reason=timeout
+metric up 0 target=http://127.0.0.1:18589/ reason=refused
+metric up 0 target=http://no-such-host.invalid/ reason=no_such_host
+metric up 0 target=ftp://127.0.0.1:18580/ reason=bad_target
+metric up 0 target=http://127.0.0.1:18580/login reason=bad_target
+metric up 1 target=http://127.0.0.1:18580/health reason=ok
+metric status_code 200 target=http://127.0.0.1:18580/health
+metric response_ms 63 target=http://127.0.0.1:18580/health
+metric targets 14
+metric targets_down 11
+exit 0
+  PASS  pwsh.exe: http: runs
+  PASS  pwsh.exe: http: every URL counted; those down counted
+  PASS  pwsh.exe: http: http://127.0.0.1:18580/
+  PASS  pwsh.exe: http: http://127.0.0.1:18580/moved
+  PASS  pwsh.exe: http: http://127.0.0.1:18580/missing
+  PASS  pwsh.exe: http: http://127.0.0.1:18580/broken
+  PASS  pwsh.exe: http: http://127.0.0.1:18580/slow
+  PASS  pwsh.exe: http: https://localhost:18581/
+  PASS  pwsh.exe: http: https://127.0.0.1:18581/
+  PASS  pwsh.exe: http: http://127.0.0.1:18582/
+  PASS  pwsh.exe: http: http://127.0.0.1:18583/
+  PASS  pwsh.exe: http: http://127.0.0.1:18589/
+  PASS  pwsh.exe: http: http://no-such-host.invalid/
+  PASS  pwsh.exe: http: ftp://127.0.0.1:18580/
+  PASS  pwsh.exe: http: http://vigil:hunter2-secret@127.0.0.1:18580/login
+  PASS  pwsh.exe: http: http://127.0.0.1:18580/health?token=t0ken-secret
+  PASS  pwsh.exe: http: no password or token printed
+  PASS  pwsh.exe: http: the page that waits and the port that never answers, within HTTP_TIMEOUT each
+
+$ pwsh.exe -File packs\tcp\windows\ports.ps1   (TCP_TARGETS=... TCP_TIMEOUT=3)
+metric up 1 target=127.0.0.1:18580 reason=ok
+metric connect_ms 333 target=127.0.0.1:18580
+metric up 1 target=127.0.0.1:18583 reason=ok
+metric connect_ms 3 target=127.0.0.1:18583
+metric up 0 target=127.0.0.1:18589 reason=refused
+metric up 0 target=no-such-host.invalid:80 reason=no_such_host
+metric up 0 target=10.255.255.1:9 reason=timeout
+metric up 0 target=_2001:db8::1_:80 reason=unreachable
+metric up 0 target=nope reason=bad_target
+metric up 0 target=127.0.0.1:99999 reason=bad_target
+metric targets 8
+metric targets_down 6
+exit 0
+  PASS  pwsh.exe: tcp: runs
+  PASS  pwsh.exe: tcp: every port counted; those down counted
+  PASS  pwsh.exe: tcp: 127.0.0.1:18580
+  PASS  pwsh.exe: tcp: 127.0.0.1:18583
+  PASS  pwsh.exe: tcp: 127.0.0.1:18589
+  PASS  pwsh.exe: tcp: no-such-host.invalid:80
+  PASS  pwsh.exe: tcp: 10.255.255.1:9
+  PASS  pwsh.exe: tcp: [2001:db8::1]:80
+  PASS  pwsh.exe: tcp: nope
+  PASS  pwsh.exe: tcp: 127.0.0.1:99999
+  PASS  pwsh.exe: tcp: a connection is timed
+
+== powershell.exe tests\integration\Service-Packs.ps1
+PowerShell 5.1.26100.10068
+  PASS  init
+  PASS  the pack is off until enabled
+  PASS  http: enabled
+        on: http_urls
+        needs the URLs, separated by spaces: env = HTTP_TARGETS=https://example.com/ https://shop.example.com/health http://10.0.0.9:8080/
+        needs for HTTPS from a private CA: env = HTTP_CACERT=/etc/ssl/private-ca.pem (on Windows, trust the CA in Windows)
+        needs for a certificate's days to expiry: the tls pack
+        settings in vigil.config: HTTP_TARGETS= HTTP_CACERT= HTTP_TIMEOUT=10
+  PASS  http: it says what it needs: the URLs, and on Windows to trust a private CA in Windows
+  PASS  http: precheck is happy
+  PASS  http: urls runs
+        metric up 1 target=http://127.0.0.1:18580/ reason=ok
+        metric status_code 200 target=http://127.0.0.1:18580/
+        metric response_ms 502 target=http://127.0.0.1:18580/
+        metric up 1 target=http://127.0.0.1:18580/moved reason=ok
+        metric status_code 301 target=http://127.0.0.1:18580/moved
+        metric response_ms 60 target=http://127.0.0.1:18580/moved
+        metric up 0 target=http://127.0.0.1:18580/missing reason=http_error
+        metric status_code 404 target=http://127.0.0.1:18580/missing
+        metric response_ms 97 target=http://127.0.0.1:18580/missing
+        metric up 0 target=http://127.0.0.1:18580/broken reason=http_error
+        metric status_code 500 target=http://127.0.0.1:18580/broken
+        metric response_ms 120 target=http://127.0.0.1:18580/broken
+        metric up 0 target=http://127.0.0.1:18580/slow reason=timeout
+        metric up 0 target=https://localhost:18581/ reason=tls_failed
+        metric up 0 target=https://127.0.0.1:18581/ reason=tls_failed
+        metric up 0 target=http://127.0.0.1:18582/ reason=bad_answer
+        metric up 0 target=http://127.0.0.1:18583/ reason=timeout
+        metric up 0 target=http://127.0.0.1:18589/ reason=refused
+        metric up 0 target=http://no-such-host.invalid/ reason=no_such_host
+        metric up 0 target=ftp://127.0.0.1:18580/ reason=bad_target
+        metric up 0 target=http://127.0.0.1:18580/login reason=bad_target
+        metric up 1 target=http://127.0.0.1:18580/health reason=ok
+        metric status_code 200 target=http://127.0.0.1:18580/health
+        metric response_ms 75 target=http://127.0.0.1:18580/health
+        metric targets 14
+        metric targets_down 11
+  PASS  http: every URL counted, those down counted
+  PASS  http: metrics reach the backend, each URL by name
+  PASS  http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given, and its copy)
+  PASS  tcp: enabled
+        on: tcp_ports
+        needs the targets, host:port separated by spaces: env = TCP_TARGETS=db.example.com:5432 10.0.0.7:6379 [2001:db8::5]:22
+        needs for what answers on a port: the http pack (a URL's status) and the tls pack (a certificate)
+        settings in vigil.config: TCP_TARGETS= TCP_TIMEOUT=5
+  PASS  tcp: it says what it needs: the ports
+  PASS  tcp: precheck is happy
+  PASS  tcp: ports runs
+        metric up 1 target=127.0.0.1:18580 reason=ok
+        metric connect_ms 216 target=127.0.0.1:18580
+        metric up 1 target=127.0.0.1:18583 reason=ok
+        metric connect_ms 2 target=127.0.0.1:18583
+        metric up 0 target=127.0.0.1:18589 reason=refused
+        metric up 0 target=no-such-host.invalid:80 reason=no_such_host
+        metric up 0 target=10.255.255.1:9 reason=timeout
+        metric up 0 target=_2001:db8::1_:80 reason=unreachable
+        metric up 0 target=nope reason=bad_target
+        metric up 0 target=127.0.0.1:99999 reason=bad_target
+        metric targets 8
+        metric targets_down 6
+  PASS  tcp: every port counted, those down counted
+  PASS  tcp: metrics reach the backend, each port by name
+15 passed, 0 failed
+
+== pwsh.exe tests\integration\Service-Packs.ps1
+PowerShell 7.6.10
+  PASS  init
+  PASS  the pack is off until enabled
+  PASS  http: enabled
+        on: http_urls
+        needs the URLs, separated by spaces: env = HTTP_TARGETS=https://example.com/ https://shop.example.com/health http://10.0.0.9:8080/
+        needs for HTTPS from a private CA: env = HTTP_CACERT=/etc/ssl/private-ca.pem (on Windows, trust the CA in Windows)
+        needs for a certificate's days to expiry: the tls pack
+        settings in vigil.config: HTTP_TARGETS= HTTP_CACERT= HTTP_TIMEOUT=10
+  PASS  http: it says what it needs: the URLs, and on Windows to trust a private CA in Windows
+  PASS  http: precheck is happy
+  PASS  http: urls runs
+        metric up 1 target=http://127.0.0.1:18580/ reason=ok
+        metric status_code 200 target=http://127.0.0.1:18580/
+        metric response_ms 246 target=http://127.0.0.1:18580/
+        metric up 1 target=http://127.0.0.1:18580/moved reason=ok
+        metric status_code 301 target=http://127.0.0.1:18580/moved
+        metric response_ms 46 target=http://127.0.0.1:18580/moved
+        metric up 0 target=http://127.0.0.1:18580/missing reason=http_error
+        metric status_code 404 target=http://127.0.0.1:18580/missing
+        metric response_ms 86 target=http://127.0.0.1:18580/missing
+        metric up 0 target=http://127.0.0.1:18580/broken reason=http_error
+        metric status_code 500 target=http://127.0.0.1:18580/broken
+        metric response_ms 41 target=http://127.0.0.1:18580/broken
+        metric up 0 target=http://127.0.0.1:18580/slow reason=timeout
+        metric up 0 target=https://localhost:18581/ reason=tls_failed
+        metric up 0 target=https://127.0.0.1:18581/ reason=tls_failed
+        metric up 0 target=http://127.0.0.1:18582/ reason=bad_answer
+        metric up 0 target=http://127.0.0.1:18583/ reason=timeout
+        metric up 0 target=http://127.0.0.1:18589/ reason=refused
+        metric up 0 target=http://no-such-host.invalid/ reason=no_such_host
+        metric up 0 target=ftp://127.0.0.1:18580/ reason=bad_target
+        metric up 0 target=http://127.0.0.1:18580/login reason=bad_target
+        metric up 1 target=http://127.0.0.1:18580/health reason=ok
+        metric status_code 200 target=http://127.0.0.1:18580/health
+        metric response_ms 292 target=http://127.0.0.1:18580/health
+        metric targets 14
+        metric targets_down 11
+  PASS  http: every URL counted, those down counted
+  PASS  http: metrics reach the backend, each URL by name
+  PASS  http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given, and its copy)
+  PASS  tcp: enabled
+        on: tcp_ports
+        needs the targets, host:port separated by spaces: env = TCP_TARGETS=db.example.com:5432 10.0.0.7:6379 [2001:db8::5]:22
+        needs for what answers on a port: the http pack (a URL's status) and the tls pack (a certificate)
+        settings in vigil.config: TCP_TARGETS= TCP_TIMEOUT=5
+  PASS  tcp: it says what it needs: the ports
+  PASS  tcp: precheck is happy
+  PASS  tcp: ports runs
+        metric up 1 target=127.0.0.1:18580 reason=ok
+        metric connect_ms 103 target=127.0.0.1:18580
+        metric up 1 target=127.0.0.1:18583 reason=ok
+        metric connect_ms 1 target=127.0.0.1:18583
+        metric up 0 target=127.0.0.1:18589 reason=refused
+        metric up 0 target=no-such-host.invalid:80 reason=no_such_host
+        metric up 0 target=10.255.255.1:9 reason=timeout
+        metric up 0 target=_2001:db8::1_:80 reason=unreachable
+        metric up 0 target=nope reason=bad_target
+        metric up 0 target=127.0.0.1:99999 reason=bad_target
+        metric targets 8
+        metric targets_down 6
+  PASS  tcp: every port counted, those down counted
+  PASS  tcp: metrics reach the backend, each port by name
+15 passed, 0 failed
+
+58 passed, 0 failed
