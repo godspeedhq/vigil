@@ -132,6 +132,15 @@
 #                                        spaces, with VIGIL_IT_TLS_CACERT (their
 #                                        CA) and VIGIL_IT_TLS_FAILED (how many
 #                                        fail a check) (scripts/run-tls.sh)
+#   VIGIL_IT_HTTP                        URLs for the http pack, separated by
+#                                        spaces, with VIGIL_IT_HTTP_CACERT (their
+#                                        CA), VIGIL_IT_HTTP_DOWN (how many are
+#                                        down) and VIGIL_IT_HTTP_SECRETS (a
+#                                        password and a token in them, never to
+#                                        be written) (scripts/run-http.sh)
+#   VIGIL_IT_TCP                         ports for the tcp pack, host:port
+#                                        separated by spaces, with
+#                                        VIGIL_IT_TCP_DOWN (scripts/run-http.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -213,7 +222,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2100,6 +2109,46 @@ else
     check 'tls: every target counted, those failing a check counted' "$tn ${VIGIL_IT_TLS_FAILED-}" "$(printed tls_certs targets) $(printed tls_certs targets_failed)"
 fi
 
+# --- http -------------------------------------------------------------------
+# URLs scripts/run-http.sh serves, some down on purpose: enabled, precheck,
+# the job, and what it read.
+if [ -z "${VIGIL_IT_HTTP-}" ]; then
+    printf '  SKIP  http: set VIGIL_IT_HTTP (scripts/run-http.sh sets it up)\n'
+else
+    check 'http: off until enabled' off "$(vigil pack list | awk '$1 == "http_urls" { print $2 }')"
+    out=$(vigil pack enable http 2>&1)
+    check 'http: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'http: it says what it needs: the URLs, a private CA' yes "$(printf '%s\n' "$out" | grep -q 'HTTP_TARGETS=' && printf '%s\n' "$out" | grep -q 'HTTP_CACERT=' && echo yes || echo no)"
+    set_env HTTP_TARGETS "$VIGIL_IT_HTTP"
+    set_env HTTP_CACERT "${VIGIL_IT_HTTP_CACERT-}"
+    set_env HTTP_TIMEOUT 5
+    check 'http: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    vigil run http_urls > "$work/out" 2>&1
+    check 'http: urls runs' 0 "$?"
+    hn=$(printf '%s\n' $VIGIL_IT_HTTP | grep -c .)
+    check 'http: every URL counted, those down counted' "$hn ${VIGIL_IT_HTTP_DOWN-}" "$(printed http_urls targets) $(printed http_urls targets_down)"
+fi
+
+# --- tcp --------------------------------------------------------------------
+# Ports scripts/run-http.sh serves, some down on purpose.
+if [ -z "${VIGIL_IT_TCP-}" ]; then
+    printf '  SKIP  tcp: set VIGIL_IT_TCP (scripts/run-http.sh sets it up)\n'
+else
+    check 'tcp: off until enabled' off "$(vigil pack list | awk '$1 == "tcp_ports" { print $2 }')"
+    out=$(vigil pack enable tcp 2>&1)
+    check 'tcp: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'tcp: it says what it needs: the ports' yes "$(printf '%s\n' "$out" | grep -q 'TCP_TARGETS=' && echo yes || echo no)"
+    set_env TCP_TARGETS "$VIGIL_IT_TCP"
+    set_env TCP_TIMEOUT 3
+    check 'tcp: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    vigil run tcp_ports > "$work/out" 2>&1
+    check 'tcp: ports runs' 0 "$?"
+    pn=$(printf '%s\n' $VIGIL_IT_TCP | grep -c .)
+    check 'tcp: every port counted, those down counted' "$pn ${VIGIL_IT_TCP_DOWN-}" "$(printed tcp_ports targets) $(printed tcp_ports targets_down)"
+fi
+
 # --- wireguard --------------------------------------------------------------
 # Where WireGuard runs and this account has the pack's sudoers rule (the hub
 # of scripts/run-wireguard.sh): enabled, precheck, the job, what it read.
@@ -2127,6 +2176,17 @@ if [ "${VIGIL_IT_WIREGUARD-}" = 1 ]; then
     if [ -n "${VIGIL_IT_WIREGUARD_SECRETS-}" ]; then
         check 'wireguard: no key, private or preshared, anywhere Vigil wrote' '' "$(grep -rlF -f "$VIGIL_IT_WIREGUARD_SECRETS" "$root" 2> /dev/null)"
     fi
+fi
+if [ -n "${VIGIL_IT_HTTP-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^http_status_code{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'http: metrics reach the backend, each URL by name' yes "$(grep -q '^http_targets{' "$root/metrics/vigil.prom" && grep -q '^http_up{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
+    if [ -n "${VIGIL_IT_HTTP_SECRETS-}" ]; then
+        check 'http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given, and its copy)' '' "$(for x in $VIGIL_IT_HTTP_SECRETS; do grep -rlF --exclude=config.valid -- "$x" "$root/logs" "$root/state" "$root/spool" "$root/metrics" 2> /dev/null; done)"
+    fi
+fi
+if [ -n "${VIGIL_IT_TCP-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^tcp_up{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'tcp: metrics reach the backend, each port by name' yes "$(grep -q '^tcp_targets{' "$root/metrics/vigil.prom" && grep -q '^tcp_up{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
 fi
 if [ -n "${VIGIL_IT_TLS-}" ]; then
     for _ in $(seq 1 20); do grep -q '^tls_cert_expires_days{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done

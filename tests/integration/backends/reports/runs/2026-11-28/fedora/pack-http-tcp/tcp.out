@@ -1,0 +1,12 @@
+metric up 1 target=127.0.0.1:18580 reason=ok
+metric connect_ms 5 target=127.0.0.1:18580
+metric up 1 target=127.0.0.1:18583 reason=ok
+metric connect_ms 3 target=127.0.0.1:18583
+metric up 0 target=127.0.0.1:18589 reason=refused
+metric up 0 target=no-such-host.invalid:80 reason=no_such_host
+metric up 0 target=10.255.255.1:9 reason=timeout
+metric up 0 target=_2001:db8::1_:80 reason=unreachable
+metric up 0 target=nope reason=bad_target
+metric up 0 target=127.0.0.1:99999 reason=bad_target
+metric targets 8
+metric targets_down 6
