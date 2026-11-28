@@ -1,0 +1,181 @@
+== pack-ntp-windows
+date     2026-11-28
+host     the HP test machine (Windows 11), as an account that is not an administrator, over SSH
+vigil    7e01cca (deployed copy), with packs/ntp/windows/clock.ps1 as in 57ff649
+servers  fixtures/ntp-fixture.py run on this machine (SSH tunnels carry no UDP), 127.0.0.1:18124 to 18129; 18139 has nothing; time.cloudflare.com the real server
+
+# The job under each PowerShell, each server's reading checked; then the pack through Vigil under each:
+fixture  ntp-fixture: on 127.0.0.1:18124 to 18129 (python 3.15.2)
+
+$ powershell.exe -File packs\ntp\windows\clock.ps1   (NTP_TARGETS=... NTP_TIMEOUT=2)
+metric up 1 target=time.cloudflare.com reason=ok
+metric offset_ms -89.10 target=time.cloudflare.com
+metric rtt_ms 49.00 target=time.cloudflare.com
+metric stratum 3 target=time.cloudflare.com
+metric up 1 target=127.0.0.1:18124 reason=ok
+metric offset_ms -5000.80 target=127.0.0.1:18124
+metric rtt_ms 1.00 target=127.0.0.1:18124
+metric stratum 2 target=127.0.0.1:18124
+metric up 1 target=127.0.0.1:18125 reason=ok
+metric offset_ms 120003.81 target=127.0.0.1:18125
+metric rtt_ms 10.00 target=127.0.0.1:18125
+metric stratum 3 target=127.0.0.1:18125
+metric up 0 target=127.0.0.1:18126 reason=unsynchronised
+metric stratum 16 target=127.0.0.1:18126
+metric up 0 target=127.0.0.1:18127 reason=kiss_of_death code=RATE
+metric stratum 0 target=127.0.0.1:18127
+metric up 0 target=127.0.0.1:18128 reason=bad_answer
+metric up 0 target=127.0.0.1:18129 reason=timeout
+metric up 0 target=127.0.0.1:18139 reason=unreachable
+metric up 0 target=no-such-host.invalid reason=no_such_host
+metric up 0 target=nope:x reason=bad_target
+metric targets 10
+metric targets_down 7
+metric max_offset_ms 120003.81
+exit 0
+  PASS  powershell.exe: runs
+  PASS  powershell.exe: every server counted; those down counted
+  PASS  powershell.exe: time.cloudflare.com
+  PASS  powershell.exe: 127.0.0.1:18124
+  PASS  powershell.exe: 127.0.0.1:18125
+  PASS  powershell.exe: 127.0.0.1:18126
+  PASS  powershell.exe: 127.0.0.1:18127
+  PASS  powershell.exe: 127.0.0.1:18128
+  PASS  powershell.exe: 127.0.0.1:18129
+  PASS  powershell.exe: 127.0.0.1:18139
+  PASS  powershell.exe: no-such-host.invalid
+  PASS  powershell.exe: nope:x
+  PASS  powershell.exe: time.cloudflare.com: this clock within a second of it
+  PASS  powershell.exe: 5 s ahead: this clock reads 5000 ms behind it
+  PASS  powershell.exe: 120 s behind: this clock reads 120000 ms ahead of it; stratum 3
+  PASS  powershell.exe: the largest offset: the one 120 s behind
+  PASS  powershell.exe: not synchronised: stratum 16; a kiss of death: its code
+  PASS  powershell.exe: the server that never answers, within NTP_TIMEOUT
+
+$ pwsh.exe -File packs\ntp\windows\clock.ps1   (NTP_TARGETS=... NTP_TIMEOUT=2)
+metric up 1 target=time.cloudflare.com reason=ok
+metric offset_ms -83.24 target=time.cloudflare.com
+metric rtt_ms 43.00 target=time.cloudflare.com
+metric stratum 3 target=time.cloudflare.com
+metric up 1 target=127.0.0.1:18124 reason=ok
+metric offset_ms -4999.70 target=127.0.0.1:18124
+metric rtt_ms 2.00 target=127.0.0.1:18124
+metric stratum 2 target=127.0.0.1:18124
+metric up 1 target=127.0.0.1:18125 reason=ok
+metric offset_ms 119999.95 target=127.0.0.1:18125
+metric rtt_ms 1.00 target=127.0.0.1:18125
+metric stratum 3 target=127.0.0.1:18125
+metric up 0 target=127.0.0.1:18126 reason=unsynchronised
+metric stratum 16 target=127.0.0.1:18126
+metric up 0 target=127.0.0.1:18127 reason=kiss_of_death code=RATE
+metric stratum 0 target=127.0.0.1:18127
+metric up 0 target=127.0.0.1:18128 reason=bad_answer
+metric up 0 target=127.0.0.1:18129 reason=timeout
+metric up 0 target=127.0.0.1:18139 reason=unreachable
+metric up 0 target=no-such-host.invalid reason=no_such_host
+metric up 0 target=nope:x reason=bad_target
+metric targets 10
+metric targets_down 7
+metric max_offset_ms 119999.95
+exit 0
+  PASS  pwsh.exe: runs
+  PASS  pwsh.exe: every server counted; those down counted
+  PASS  pwsh.exe: time.cloudflare.com
+  PASS  pwsh.exe: 127.0.0.1:18124
+  PASS  pwsh.exe: 127.0.0.1:18125
+  PASS  pwsh.exe: 127.0.0.1:18126
+  PASS  pwsh.exe: 127.0.0.1:18127
+  PASS  pwsh.exe: 127.0.0.1:18128
+  PASS  pwsh.exe: 127.0.0.1:18129
+  PASS  pwsh.exe: 127.0.0.1:18139
+  PASS  pwsh.exe: no-such-host.invalid
+  PASS  pwsh.exe: nope:x
+  PASS  pwsh.exe: time.cloudflare.com: this clock within a second of it
+  PASS  pwsh.exe: 5 s ahead: this clock reads 5000 ms behind it
+  PASS  pwsh.exe: 120 s behind: this clock reads 120000 ms ahead of it; stratum 3
+  PASS  pwsh.exe: the largest offset: the one 120 s behind
+  PASS  pwsh.exe: not synchronised: stratum 16; a kiss of death: its code
+  PASS  pwsh.exe: the server that never answers, within NTP_TIMEOUT
+
+== powershell.exe tests\integration\Service-Packs.ps1
+PowerShell 5.1.26100.10068
+  PASS  init
+  PASS  the pack is off until enabled
+  PASS  ntp: enabled
+        on: ntp_clock
+        needs the servers to compare against, separated by spaces: env = NTP_TARGETS=time.example.com 10.0.0.123 pool.ntp.org
+        needs UDP to port 123 of each server
+        settings in vigil.config: NTP_TARGETS= NTP_TIMEOUT=3
+  PASS  ntp: it says what it needs: the servers
+  PASS  ntp: precheck is happy
+  PASS  ntp: clock runs
+        metric up 1 target=time.cloudflare.com reason=ok
+        metric offset_ms -85.42 target=time.cloudflare.com
+        metric rtt_ms 40.00 target=time.cloudflare.com
+        metric stratum 3 target=time.cloudflare.com
+        metric up 1 target=127.0.0.1:18124 reason=ok
+        metric offset_ms -5001.57 target=127.0.0.1:18124
+        metric rtt_ms 1.00 target=127.0.0.1:18124
+        metric stratum 2 target=127.0.0.1:18124
+        metric up 1 target=127.0.0.1:18125 reason=ok
+        metric offset_ms 119998.42 target=127.0.0.1:18125
+        metric rtt_ms 1.00 target=127.0.0.1:18125
+        metric stratum 3 target=127.0.0.1:18125
+        metric up 0 target=127.0.0.1:18126 reason=unsynchronised
+        metric stratum 16 target=127.0.0.1:18126
+        metric up 0 target=127.0.0.1:18127 reason=kiss_of_death code=RATE
+        metric stratum 0 target=127.0.0.1:18127
+        metric up 0 target=127.0.0.1:18128 reason=bad_answer
+        metric up 0 target=127.0.0.1:18129 reason=timeout
+        metric up 0 target=127.0.0.1:18139 reason=unreachable
+        metric up 0 target=no-such-host.invalid reason=no_such_host
+        metric up 0 target=nope:x reason=bad_target
+        metric targets 10
+        metric targets_down 7
+        metric max_offset_ms 119998.42
+  PASS  ntp: every server counted, those down counted
+  PASS  ntp: metrics reach the backend, each server by target
+8 passed, 0 failed
+
+== pwsh.exe tests\integration\Service-Packs.ps1
+PowerShell 7.6.10
+  PASS  init
+  PASS  the pack is off until enabled
+  PASS  ntp: enabled
+        on: ntp_clock
+        needs the servers to compare against, separated by spaces: env = NTP_TARGETS=time.example.com 10.0.0.123 pool.ntp.org
+        needs UDP to port 123 of each server
+        settings in vigil.config: NTP_TARGETS= NTP_TIMEOUT=3
+  PASS  ntp: it says what it needs: the servers
+  PASS  ntp: precheck is happy
+  PASS  ntp: clock runs
+        metric up 1 target=time.cloudflare.com reason=ok
+        metric offset_ms -80.20 target=time.cloudflare.com
+        metric rtt_ms 40.00 target=time.cloudflare.com
+        metric stratum 3 target=time.cloudflare.com
+        metric up 1 target=127.0.0.1:18124 reason=ok
+        metric offset_ms -5000.59 target=127.0.0.1:18124
+        metric rtt_ms 1.00 target=127.0.0.1:18124
+        metric stratum 2 target=127.0.0.1:18124
+        metric up 1 target=127.0.0.1:18125 reason=ok
+        metric offset_ms 119997.70 target=127.0.0.1:18125
+        metric rtt_ms 1.00 target=127.0.0.1:18125
+        metric stratum 3 target=127.0.0.1:18125
+        metric up 0 target=127.0.0.1:18126 reason=unsynchronised
+        metric stratum 16 target=127.0.0.1:18126
+        metric up 0 target=127.0.0.1:18127 reason=kiss_of_death code=RATE
+        metric stratum 0 target=127.0.0.1:18127
+        metric up 0 target=127.0.0.1:18128 reason=bad_answer
+        metric up 0 target=127.0.0.1:18129 reason=timeout
+        metric up 0 target=127.0.0.1:18139 reason=unreachable
+        metric up 0 target=no-such-host.invalid reason=no_such_host
+        metric up 0 target=nope:x reason=bad_target
+        metric targets 10
+        metric targets_down 7
+        metric max_offset_ms 119997.70
+  PASS  ntp: every server counted, those down counted
+  PASS  ntp: metrics reach the backend, each server by target
+8 passed, 0 failed
+
+fixture  stopped: True
+36 passed, 0 failed

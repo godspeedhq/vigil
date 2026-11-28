@@ -1,0 +1,26 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# A real NTP server for the ntp pack (scripts/run-ntp.sh): chrony, serving
+# its own clock (the host's: a container shares it) at stratum 8, on
+# 127.0.0.1:18123 (UDP). It never sets the clock (-x). The servers that are
+# wrong on purpose are fixtures/ntp-fixture.py, run beside it.
+
+services:
+  ntp:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3
+        RUN apk add --no-cache chrony \
+         && printf 'local stratum 8\nallow all\ncmdport 0\n' > /etc/chrony/chrony.conf
+    image: vigil-it-chrony:1
+    command: ["chronyd", "-d", "-x", "-f", "/etc/chrony/chrony.conf"]
+    mem_limit: 64m
+    ports: ["127.0.0.1:18123:123/udp"]
