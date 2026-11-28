@@ -74,8 +74,8 @@
 #            firing); any failed_unit.
 #
 # Requires: bash, systemctl (systemd), awk, date (GNU)
-# Exit code: 0, whatever the units; 1 if systemctl is missing, or systemd
-#   is not running
+# Exit code: 0, whatever the units; 1 if systemctl is missing, systemd is
+#   not running, or it does not answer (it says which)
 #
 # Example (vigil.config):
 #   [job.systemd_units]
@@ -112,7 +112,7 @@ show() {
         sed 's/=@\([0-9]*\)$/=\1/' "$work/show"
         return
     fi
-    TZ=UTC systemctl show -p "$p" -- "$@" 2> /dev/null | while IFS= read -r l; do
+    TZ=UTC systemctl show -p "$p" -- "$@" 2> "$work/error" | while IFS= read -r l; do
         case $l in
             ActiveEnterTimestamp=?* | LastTriggerUSec=?*)
                 printf '%s=%s\n' "${l%%=*}" "$(date -u -d "${l#*=}" +%s 2> /dev/null)" ;;
@@ -137,6 +137,12 @@ set +f
 down=0
 if [ "${#units[@]}" -gt 0 ]; then
     show Id,LoadState,ActiveState,SubState,Result,NRestarts,ActiveEnterTimestamp,MemoryCurrent,Unit,LastTriggerUSec "${units[@]}" > "$work/units"
+    # Nothing read: systemd did not answer (as an account that is not
+    # root, systemctl asks it through D-Bus).
+    if ! grep -q '^Id=' "$work/units"; then
+        echo "$job: systemctl show: $(head -n 1 "$work/error" 2> /dev/null || echo 'no answer from systemd')" >&2
+        exit 1
+    fi
     # The units the timers fire, and how each last ended.
     awk -F= '$1 == "Id" { id = $2 } $1 == "Unit" && id ~ /\.timer$/ && $2 != "" { print $2 }' "$work/units" | sort -u > "$work/fired"
     : > "$work/results"

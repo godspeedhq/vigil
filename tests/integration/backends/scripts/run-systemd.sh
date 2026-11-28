@@ -79,7 +79,7 @@ say "Every unit, as the job prints it."
 run all "$units"
 say "What it read."
 check 'it runs as vigil, an account with no rights over systemd' 'exit 0' "$(tail -n 1 "$work/all.err")"
-fdown=$(( 1 - $(val all up flappy.service) ))
+fdown=$(( 1 - $(val all up flappy.service | grep . || echo 1) ))
 check 'every unit counted; those not up counted (flappy is between two restarts, or not)' "9 $((3 + fdown))" "$(val all units '') $(val all units_down '')"
 check 'web: up, running, never restarted, its time and memory read' '1 state=active sub=running 0 yes yes' "$(val all up web.service) $(tags all up web.service) $(val all restarts_count web.service) $(between "$(val all active_seconds web.service)" 0 600) $(between "$(val all memory_bytes web.service)" 1 1e9)"
 check 'stopped: not up, inactive' '0 state=inactive sub=dead' "$(val all up stopped.service) $(tags all up stopped.service)"

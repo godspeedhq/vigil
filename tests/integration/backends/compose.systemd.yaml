@@ -25,7 +25,7 @@ services:
       context: .
       dockerfile_inline: |
         FROM fedora:44
-        RUN dnf install -y --setopt=install_weak_deps=False systemd procps-ng findutils gawk util-linux-core diffutils curl-minimal \
+        RUN dnf install -y --setopt=install_weak_deps=False systemd dbus-broker procps-ng findutils gawk util-linux-core diffutils curl-minimal \
          && dnf clean all \
          && useradd -m vigil \
          && cd /etc/systemd/system \
@@ -41,6 +41,7 @@ services:
          && printf '[Timer]\nOnCalendar=2099-01-01\n[Install]\nWantedBy=timers.target\n' > never.timer \
          && printf '[Socket]\nListenStream=127.0.0.1:7777\nAccept=yes\n[Install]\nWantedBy=sockets.target\n' > echo.socket \
          && printf '[Service]\nExecStart=/usr/bin/cat\nStandardInput=socket\n' > echo@.service \
+         && systemctl enable dbus-broker.service \
          && systemctl enable web.service broken.service flappy.service nightly.timer backup.timer never.timer echo.socket
     image: vigil-it-systemd:1
     command: ["/sbin/init"]
