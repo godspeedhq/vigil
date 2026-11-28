@@ -35,9 +35,9 @@
       targets_failed       of those, how many did not resolve, or not to the
                            value given
       up                   1 when the server answered with records of that
-                           type, else 0; tagged target=<as listed, without
-                           its value> and reason=<ok, nxdomain, no_answer,
-                           servfail, refused, timeout, unreachable, failed,
+                           type, else 0; tagged target=<as listed> and
+                           reason=<ok, nxdomain, no_answer, servfail,
+                           refused, timeout, unreachable, failed,
                            bad_target>. nxdomain: no such name; no_answer:
                            the name, but no record of that type; refused:
                            the server refused to answer; timeout: no
@@ -54,10 +54,10 @@
       metric up 1 target=www.example.com reason=ok
       metric query_ms 12 target=www.example.com
       metric answers 2 target=www.example.com
-      metric up 1 target=example.com/MX@10.0.0.53 reason=ok
-      metric query_ms 1 target=example.com/MX@10.0.0.53
-      metric answers 1 target=example.com/MX@10.0.0.53
-      metric matches 1 target=example.com/MX@10.0.0.53
+      metric up 1 target=example.com/MX@10.0.0.53_mail.example.com reason=ok
+      metric query_ms 1 target=example.com/MX@10.0.0.53_mail.example.com
+      metric answers 1 target=example.com/MX@10.0.0.53_mail.example.com
+      metric matches 1 target=example.com/MX@10.0.0.53_mail.example.com
       metric up 0 target=old.example.com reason=nxdomain
       metric query_ms 14 target=old.example.com
       metric targets 3
@@ -197,7 +197,7 @@ foreach ($e in $list) {
     if (++$n -gt 50) { continue }
     # name[/type][@server[:port]][=value]
     $q, $want = $e -split '=', 2
-    $t = "target=$(Safe $q)"
+    $t = "target=$(Safe $e)"
     $q, $server = $q -split '@', 2
     $name, $type = $q -split '/', 2
     $type = if ($type) { $type.ToUpperInvariant() } else { 'A' }

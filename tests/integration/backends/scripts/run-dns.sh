@@ -123,7 +123,7 @@ readings() {
     local x q t a m
     for x in $names; do
         q=${x%:*_*_*_*}
-        t=$(printf '%s' "${q%%=*}" | tr -c 'A-Za-z0-9@._:/+\n-' '_')
+        t=$(printf '%s' "$q" | tr -c 'A-Za-z0-9@._:/+\n-' '_')
         a=$(val "$1" answers "$t")
         m=$(val "$1" matches "$t")
         # example.com, from this machine's own server: its answers are not ours to know.
@@ -141,7 +141,7 @@ for proto in udp tcp; do
     check "$proto: the job runs" 'exit 0' "$(tail -n 1 "$work/$proto.err")"
     check "$proto: every name counted; those failing counted" "18 $failing" "$(val "$proto" targets '') $(val "$proto" targets_failed '')"
     readings "$proto" "$proto: "
-    check "$proto: each answer timed" yes "$(awk -v m="$(val "$proto" query_ms "www.test@$S")" 'BEGIN { print (m != "" && m >= 0 && m < 3000) ? "yes" : "no [" m "]" }')"
+    check "$proto: each answer timed" yes "$(awk -v m="$(val "$proto" query_ms "test/NS@$S")" 'BEGIN { print (m != "" && m >= 0 && m < 3000) ? "yes" : "no [" m "]" }')"
     check "$proto: the server that never answers: within DNS_TIMEOUT" yes "$(awk -v s="$(cat "$work/$proto.secs")" 'BEGIN { print (s < 15) ? "yes" : "no [" s "]" }')"
 done
 

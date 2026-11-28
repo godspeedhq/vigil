@@ -32,9 +32,9 @@
 #   targets_failed       of those, how many did not resolve, or not to the
 #                        value given
 #   up                   1 when the server answered with records of that
-#                        type, else 0; tagged target=<as listed, without its
-#                        value> and reason=<ok, nxdomain, no_answer,
-#                        servfail, refused, timeout, unreachable, failed,
+#                        type, else 0; tagged target=<as listed> and
+#                        reason=<ok, nxdomain, no_answer, servfail,
+#                        refused, timeout, unreachable, failed,
 #                        bad_target>. nxdomain: no such name; no_answer: the
 #                        name, but no record of that type; refused: the
 #                        server refused to answer; timeout: no answer;
@@ -51,10 +51,10 @@
 #   metric up 1 target=www.example.com reason=ok
 #   metric query_ms 12 target=www.example.com
 #   metric answers 2 target=www.example.com
-#   metric up 1 target=example.com/MX@10.0.0.53 reason=ok
-#   metric query_ms 1 target=example.com/MX@10.0.0.53
-#   metric answers 1 target=example.com/MX@10.0.0.53
-#   metric matches 1 target=example.com/MX@10.0.0.53
+#   metric up 1 target=example.com/MX@10.0.0.53_mail.example.com reason=ok
+#   metric query_ms 1 target=example.com/MX@10.0.0.53_mail.example.com
+#   metric answers 1 target=example.com/MX@10.0.0.53_mail.example.com
+#   metric matches 1 target=example.com/MX@10.0.0.53_mail.example.com
 #   metric up 0 target=old.example.com reason=nxdomain
 #   metric query_ms 14 target=old.example.com
 #   metric targets 3
@@ -120,7 +120,7 @@ while IFS= read -r e; do
     want=''
     q=$e
     case $q in *=*) want=${q#*=}; q=${q%%=*} ;; esac
-    t="target=$(tag "$q")"
+    t="target=$(tag "$e")"
     server=''
     case $q in *@*) server=${q#*@}; q=${q%%@*} ;; esac
     name=${q%%/*}
