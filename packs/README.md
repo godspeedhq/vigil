@@ -74,7 +74,9 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`docker`](docker/README.md) | Docker: whether the engine answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk the engine uses (images, containers, volumes, build cache) | [packs/docker/README.md](docker/README.md) |
 | [`podman`](podman/README.md) | Podman: whether it answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk it uses (images, containers, volumes) | [packs/podman/README.md](podman/README.md) |
 | [`sqlite`](sqlite/README.md) | SQLite databases, from their files: there or not, size and free pages, a write-ahead log that keeps growing, a rollback journal left in use, and, when asked, `PRAGMA quick_check` | [packs/sqlite/README.md](sqlite/README.md) |
+| [`http`](http/README.md) | HTTP and HTTPS URLs: up or not, the status code, why not (an error status, refused, timeout, TLS, not HTTP), how long the answer took | [packs/http/README.md](http/README.md) |
 | [`tls`](tls/README.md) | TLS certificates of any host and port: days until expiry, within its dates, trusted, for the right name; the handshake, why it failed, how long it took, the TLS version | [packs/tls/README.md](tls/README.md) |
+| [`tcp`](tcp/README.md) | TCP ports of any host: whether each takes a connection, why not (refused, no such host, unreachable, timeout), how long connecting took | [packs/tcp/README.md](tcp/README.md) |
 | [`wireguard`](wireguard/README.md) | WireGuard on Linux: interfaces and peers, each peer's last handshake (stale, or never), bytes sent and received; never a key | [packs/wireguard/README.md](wireguard/README.md) |
 
 ## Service packs
@@ -339,11 +341,23 @@ SQLite databases, the files an application keeps them in: each one there or not,
 
 **Its page: [packs/sqlite/README.md](sqlite/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
+### http
+
+HTTP and HTTPS URLs, the way a client meets them: for each URL you list, a GET, and the answer: up when its status is below 400, the status code, why not (an error status, refused, no such host, unreachable, timeout, a TLS certificate it cannot trust, an answer that is not HTTP), and how long the whole answer took. A redirect is an answer, not followed. No login is sent, and a URL's tag leaves out its query and any login. With `curl` (on Windows, PowerShell alone). Linux, macOS and Windows.
+
+**Its page: [packs/http/README.md](http/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
+
 ### tls
 
 TLS certificates, the way a client meets them: for each host and port you list, a handshake, and the certificate it is given: the days until it expires, whether it is within its dates, trusted, and for the name asked for; whether the handshake finished, why not, how long it took, and the TLS version. It reads what the server serves, so a certificate renewed on disk and not loaded is still the old one, as it is for every client. Nothing is sent but the handshake. With `openssl` (on Windows, PowerShell alone). Linux, macOS and Windows.
 
 **Its page: [packs/tls/README.md](tls/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
+
+### tcp
+
+TCP ports, the way a client meets them: for each `host:port` you list, a connection, closed at once with nothing sent: whether it was taken, why not (refused, no such host, unreachable, timeout), and how long connecting took. For any service with a port and no pack of its own. With bash's own `/dev/tcp` (on Windows, PowerShell alone). Linux, macOS and Windows.
+
+**Its page: [packs/tcp/README.md](tcp/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
 ### wireguard
 

@@ -98,6 +98,7 @@ within() {
         sleep "$t" &
         s=$!
         wait "$s"
+        : > "$work/late"
         kill "$p" 2> /dev/null
     ) &
     w=$!
@@ -105,6 +106,9 @@ within() {
     rc=$?
     kill "$w" 2> /dev/null
     wait "$w" 2> /dev/null
+    # Stopped: bash 3.2 (macOS) reports a connect it was stopped in as an
+    # error of its own, not as stopped.
+    [ -e "$work/late" ] && { rm -f "$work/late"; return 143; }
     return "$rc"
 }
 
