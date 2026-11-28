@@ -1,0 +1,22 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# A DNS server for the dns pack (scripts/run-dns.sh), which writes its
+# Corefile and zone into DNS_CONF: CoreDNS on 127.0.0.1:15353, UDP and TCP,
+# serving the zone test. (A, AAAA, CNAME, MX, NS, TXT, SOA, SRV), failing
+# every query under servfail.test. and refusing every query under
+# refused.test.
+
+services:
+  dns:
+    image: coredns/coredns:${COREDNS_VERSION:-1.14.3}
+    mem_limit: 64m
+    command: ["-conf", "/etc/coredns/Corefile"]
+    ports: ["127.0.0.1:15353:53/udp", "127.0.0.1:15353:53/tcp"]
+    volumes: ["${DNS_CONF:?the configuration}:/etc/coredns:ro,z"]

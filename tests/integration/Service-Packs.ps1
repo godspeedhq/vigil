@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2134,6 +2134,32 @@ try {
             Start-Sleep -Seconds 3
         }
         Test-Equal 'tcp: metrics reach the backend, each port by name' 'True True' "$([string]($prom -match '(?m)^tcp_targets\{')) $([string]($prom -match '(?m)^tcp_up\{.*target='))"
+    }
+    # VIGIL_IT_DNS: names backends/scripts/run-dns.sh serves, separated by
+    # spaces, with VIGIL_IT_DNS_FAILED (how many fail) and VIGIL_IT_DNS_TCP.
+    if (-not $env:VIGIL_IT_DNS) { Write-Host '  SKIP  dns: set VIGIL_IT_DNS (backends/scripts/run-dns.sh sets it up)' }
+    else {
+        $r = Invoke-Vigil pack enable dns
+        Test-Equal 'dns: enabled' '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal 'dns: it says what it needs: the names' 'True' ([string](($r.Text -replace '\s+', ' ').Contains('DNS_TARGETS=')))
+        Set-Env DNS_TARGETS $env:VIGIL_IT_DNS
+        Set-Env DNS_TIMEOUT 3
+        Set-Env DNS_TCP $(if ($env:VIGIL_IT_DNS_TCP) { $env:VIGIL_IT_DNS_TCP } else { '0' })
+        Test-Equal 'dns: precheck is happy' '0' ([string](Invoke-Vigil precheck).Code)
+        Test-Equal 'dns: names runs' '0' ([string](Invoke-Vigil run dns_names).Code)
+        Show-LastRun dns_names
+        $dn = @($env:VIGIL_IT_DNS -split '\s+' | Where-Object { $_ }).Count
+        Test-Equal 'dns: every name counted, those failing counted' "$dn $($env:VIGIL_IT_DNS_FAILED)" "$(Get-Printed dns_names targets) $(Get-Printed dns_names targets_failed)"
+        $prom = ''
+        foreach ($i in 1..20) {
+            [void](Invoke-Vigil supervise --once)
+            $pf = Join-Path $root 'metrics\vigil.prom'
+            if (Test-Path -LiteralPath $pf) { $prom = [System.IO.File]::ReadAllText($pf) }
+            if ($prom -match '(?m)^dns_up\{') { break }
+            Start-Sleep -Seconds 3
+        }
+        Test-Equal 'dns: metrics reach the backend, each name by target' 'True True' "$([string]($prom -match '(?m)^dns_targets\{')) $([string]($prom -match '(?m)^dns_up\{.*target='))"
     }
 }
 finally {

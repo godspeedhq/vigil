@@ -1,0 +1,10 @@
+metric up 1 target=mail.test@127.0.0.1:15353_10.0.0.25 reason=ok
+metric query_ms 0 target=mail.test@127.0.0.1:15353_10.0.0.25
+metric answers 1 target=mail.test@127.0.0.1:15353_10.0.0.25
+metric matches 0 target=mail.test@127.0.0.1:15353_10.0.0.25
+metric up 1 target=mail.test@127.0.0.1:15353_10.0.0.26 reason=ok
+metric query_ms 0 target=mail.test@127.0.0.1:15353_10.0.0.26
+metric answers 1 target=mail.test@127.0.0.1:15353_10.0.0.26
+metric matches 1 target=mail.test@127.0.0.1:15353_10.0.0.26
+metric targets 2
+metric targets_failed 1

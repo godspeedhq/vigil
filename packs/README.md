@@ -74,6 +74,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`docker`](docker/README.md) | Docker: whether the engine answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk the engine uses (images, containers, volumes, build cache) | [packs/docker/README.md](docker/README.md) |
 | [`podman`](podman/README.md) | Podman: whether it answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk it uses (images, containers, volumes) | [packs/podman/README.md](podman/README.md) |
 | [`sqlite`](sqlite/README.md) | SQLite databases, from their files: there or not, size and free pages, a write-ahead log that keeps growing, a rollback journal left in use, and, when asked, `PRAGMA quick_check` | [packs/sqlite/README.md](sqlite/README.md) |
+| [`dns`](dns/README.md) | DNS names: resolved or not, why not (no such name, no record, the server failing, refusing or silent), how many answers, the value expected, how long the server took | [packs/dns/README.md](dns/README.md) |
 | [`http`](http/README.md) | HTTP and HTTPS URLs: up or not, the status code, why not (an error status, refused, timeout, TLS, not HTTP), how long the answer took | [packs/http/README.md](http/README.md) |
 | [`tls`](tls/README.md) | TLS certificates of any host and port: days until expiry, within its dates, trusted, for the right name; the handshake, why it failed, how long it took, the TLS version | [packs/tls/README.md](tls/README.md) |
 | [`tcp`](tcp/README.md) | TCP ports of any host: whether each takes a connection, why not (refused, no such host, unreachable, timeout), how long connecting took | [packs/tcp/README.md](tcp/README.md) |
@@ -340,6 +341,12 @@ Podman, asked with its own command, as the account Vigil runs as (root's contain
 SQLite databases, the files an application keeps them in: each one there or not, its size, its free pages (space a `VACUUM` would give back), its write-ahead log (one that keeps growing is a reader that never lets a checkpoint finish), and a rollback journal still in use long after a transaction should have ended. It reads each database's first 100 bytes and the sizes and times of its files, with no SQLite library and no lock: nothing the application can notice. Only when asked, once a day, `PRAGMA quick_check`, read-only, with `sqlite3`. Linux, macOS and Windows.
 
 **Its page: [packs/sqlite/README.md](sqlite/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
+
+### dns
+
+DNS names, the way a client asks for them: for each name you list, a query to the server you give or the one this machine uses, asked directly (no cache, no hosts file): resolved or not, why not (no such name, no record of that type, the server failing, refusing or not answering), how many records, whether one is the value you expect, and how long the server took. Over UDP or TCP. With `dig` (on Windows, PowerShell alone). Linux, macOS and Windows.
+
+**Its page: [packs/dns/README.md](dns/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
 ### http
 

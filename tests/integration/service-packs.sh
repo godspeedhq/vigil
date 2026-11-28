@@ -141,6 +141,9 @@
 #   VIGIL_IT_TCP                         ports for the tcp pack, host:port
 #                                        separated by spaces, with
 #                                        VIGIL_IT_TCP_DOWN (scripts/run-http.sh)
+#   VIGIL_IT_DNS                         names for the dns pack, separated by
+#                                        spaces, with VIGIL_IT_DNS_FAILED (how
+#                                        many fail) (scripts/run-dns.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -222,7 +225,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2149,6 +2152,26 @@ else
     check 'tcp: every port counted, those down counted' "$pn ${VIGIL_IT_TCP_DOWN-}" "$(printed tcp_ports targets) $(printed tcp_ports targets_down)"
 fi
 
+# --- dns --------------------------------------------------------------------
+# Names scripts/run-dns.sh serves, some failing on purpose.
+if [ -z "${VIGIL_IT_DNS-}" ]; then
+    printf '  SKIP  dns: set VIGIL_IT_DNS (scripts/run-dns.sh sets it up)\n'
+else
+    check 'dns: off until enabled' off "$(vigil pack list | awk '$1 == "dns_names" { print $2 }')"
+    out=$(vigil pack enable dns 2>&1)
+    check 'dns: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'dns: it says what it needs: the names' yes "$(printf '%s\n' "$out" | grep -q 'DNS_TARGETS=' && echo yes || echo no)"
+    set_env DNS_TARGETS "$VIGIL_IT_DNS"
+    set_env DNS_TIMEOUT 3
+    set_env DNS_TCP "${VIGIL_IT_DNS_TCP:-0}"
+    check 'dns: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    vigil run dns_names > "$work/out" 2>&1
+    check 'dns: names runs' 0 "$?"
+    dn=$(printf '%s\n' $VIGIL_IT_DNS | grep -c .)
+    check 'dns: every name counted, those failing counted' "$dn ${VIGIL_IT_DNS_FAILED-}" "$(printed dns_names targets) $(printed dns_names targets_failed)"
+fi
+
 # --- wireguard --------------------------------------------------------------
 # Where WireGuard runs and this account has the pack's sudoers rule (the hub
 # of scripts/run-wireguard.sh): enabled, precheck, the job, what it read.
@@ -2187,6 +2210,10 @@ fi
 if [ -n "${VIGIL_IT_TCP-}" ]; then
     for _ in $(seq 1 20); do grep -q '^tcp_up{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
     check 'tcp: metrics reach the backend, each port by name' yes "$(grep -q '^tcp_targets{' "$root/metrics/vigil.prom" && grep -q '^tcp_up{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
+fi
+if [ -n "${VIGIL_IT_DNS-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^dns_up{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'dns: metrics reach the backend, each name by target' yes "$(grep -q '^dns_targets{' "$root/metrics/vigil.prom" && grep -q '^dns_up{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
 fi
 if [ -n "${VIGIL_IT_TLS-}" ]; then
     for _ in $(seq 1 20); do grep -q '^tls_cert_expires_days{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
