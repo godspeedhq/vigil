@@ -1,0 +1,23 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# Targets for the http and tcp packs (scripts/run-http.sh), which writes
+# nginx's configuration into HTTP_CONF and a certificate, from a CA of its
+# own, into HTTP_CERTS. nginx answers on 127.0.0.1:18580 (plain HTTP: 200,
+# a redirect, 404, 500, and a page that waits forever on an address that
+# does not answer); 18581 (HTTPS, a certificate for localhost); 18582 (a
+# port that answers, but not in HTTP); and on 18583 it takes every
+# connection and never answers.
+
+services:
+  web:
+    image: nginx:${NGINX_VERSION:-1.30.8-alpine}
+    mem_limit: 128m
+    ports: ["127.0.0.1:18580:8580", "127.0.0.1:18581:8581", "127.0.0.1:18582:8582", "127.0.0.1:18583:8583"]
+    volumes: ["${HTTP_CONF:?the configuration}:/etc/nginx/nginx.conf:ro,z", "${HTTP_CERTS:?the certificates}:/certs:ro,z"]

@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2072,6 +2072,68 @@ try {
             Start-Sleep -Seconds 3
         }
         Test-Equal 'tls: metrics reach the backend, each target by name' 'True True' "$([string]($prom -match '(?m)^tls_targets\{')) $([string]($prom -match '(?m)^tls_cert_expires_days\{.*target='))"
+    }
+    # VIGIL_IT_HTTP: URLs backends/scripts/run-http.sh serves, separated by
+    # spaces, with VIGIL_IT_HTTP_DOWN (how many are down) and
+    # VIGIL_IT_HTTP_SECRETS (a password and a token in them, never to be
+    # written). On Windows the trust is Windows' own: no HTTP_CACERT.
+    if (-not $env:VIGIL_IT_HTTP) { Write-Host '  SKIP  http: set VIGIL_IT_HTTP (backends/scripts/run-http.sh sets it up)' }
+    else {
+        $r = Invoke-Vigil pack enable http
+        Test-Equal 'http: enabled' '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        $t = $r.Text -replace '\s+', ' '
+        Test-Equal 'http: it says what it needs: the URLs, and on Windows to trust a private CA in Windows' 'True True' "$($t.Contains('HTTP_TARGETS=')) $($t.Contains('trust the CA in Windows'))"
+        Set-Env HTTP_TARGETS $env:VIGIL_IT_HTTP
+        Set-Env HTTP_TIMEOUT 5
+        Test-Equal 'http: precheck is happy' '0' ([string](Invoke-Vigil precheck).Code)
+        Test-Equal 'http: urls runs' '0' ([string](Invoke-Vigil run http_urls).Code)
+        Show-LastRun http_urls
+        $hn = @($env:VIGIL_IT_HTTP -split '\s+' | Where-Object { $_ }).Count
+        Test-Equal 'http: every URL counted, those down counted' "$hn $($env:VIGIL_IT_HTTP_DOWN)" "$(Get-Printed http_urls targets) $(Get-Printed http_urls targets_down)"
+        $prom = ''
+        foreach ($i in 1..20) {
+            [void](Invoke-Vigil supervise --once)
+            $pf = Join-Path $root 'metrics\vigil.prom'
+            if (Test-Path -LiteralPath $pf) { $prom = [System.IO.File]::ReadAllText($pf) }
+            if ($prom -match '(?m)^http_status_code\{') { break }
+            Start-Sleep -Seconds 3
+        }
+        Test-Equal 'http: metrics reach the backend, each URL by name' 'True True' "$([string]($prom -match '(?m)^http_targets\{')) $([string]($prom -match '(?m)^http_up\{.*target='))"
+        if ($env:VIGIL_IT_HTTP_SECRETS) {
+            $found = @(foreach ($x in ($env:VIGIL_IT_HTTP_SECRETS -split '\s+' | Where-Object { $_ })) {
+                foreach ($d in 'logs', 'state', 'spool', 'metrics') {
+                    $dp = Join-Path $root $d
+                    if (Test-Path -LiteralPath $dp) { Get-ChildItem -LiteralPath $dp -Recurse -File | Where-Object { [System.IO.File]::ReadAllText($_.FullName).Contains($x) } | ForEach-Object { $_.FullName } }
+                }
+            })
+            Test-Equal 'http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given)' '' ($found -join ' ')
+        }
+    }
+    # VIGIL_IT_TCP: ports backends/scripts/run-http.sh serves, host:port
+    # separated by spaces, with VIGIL_IT_TCP_DOWN.
+    if (-not $env:VIGIL_IT_TCP) { Write-Host '  SKIP  tcp: set VIGIL_IT_TCP (backends/scripts/run-http.sh sets it up)' }
+    else {
+        $r = Invoke-Vigil pack enable tcp
+        Test-Equal 'tcp: enabled' '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal 'tcp: it says what it needs: the ports' 'True' ([string](($r.Text -replace '\s+', ' ').Contains('TCP_TARGETS=')))
+        Set-Env TCP_TARGETS $env:VIGIL_IT_TCP
+        Set-Env TCP_TIMEOUT 3
+        Test-Equal 'tcp: precheck is happy' '0' ([string](Invoke-Vigil precheck).Code)
+        Test-Equal 'tcp: ports runs' '0' ([string](Invoke-Vigil run tcp_ports).Code)
+        Show-LastRun tcp_ports
+        $pn = @($env:VIGIL_IT_TCP -split '\s+' | Where-Object { $_ }).Count
+        Test-Equal 'tcp: every port counted, those down counted' "$pn $($env:VIGIL_IT_TCP_DOWN)" "$(Get-Printed tcp_ports targets) $(Get-Printed tcp_ports targets_down)"
+        $prom = ''
+        foreach ($i in 1..20) {
+            [void](Invoke-Vigil supervise --once)
+            $pf = Join-Path $root 'metrics\vigil.prom'
+            if (Test-Path -LiteralPath $pf) { $prom = [System.IO.File]::ReadAllText($pf) }
+            if ($prom -match '(?m)^tcp_up\{') { break }
+            Start-Sleep -Seconds 3
+        }
+        Test-Equal 'tcp: metrics reach the backend, each port by name' 'True True' "$([string]($prom -match '(?m)^tcp_targets\{')) $([string]($prom -match '(?m)^tcp_up\{.*target='))"
     }
 }
 finally {
