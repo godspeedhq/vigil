@@ -147,6 +147,10 @@
 #   VIGIL_IT_NTP                         NTP servers for the ntp pack, separated
 #                                        by spaces, with VIGIL_IT_NTP_DOWN (how
 #                                        many are down) (scripts/run-ntp.sh)
+#   VIGIL_IT_SYSTEMD                     units for the systemd pack, separated by
+#                                        spaces, with VIGIL_IT_SYSTEMD_FAILED (a
+#                                        unit that has failed) (run in the
+#                                        machine of scripts/run-systemd.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -228,7 +232,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2194,6 +2198,27 @@ else
     check 'ntp: every server counted, those down counted' "$nn ${VIGIL_IT_NTP_DOWN-}" "$(printed ntp_clock targets) $(printed ntp_clock targets_down)"
 fi
 
+# --- systemd ----------------------------------------------------------------
+# Units of the machine scripts/run-systemd.sh starts, some down on purpose.
+if [ -z "${VIGIL_IT_SYSTEMD-}" ]; then
+    printf '  SKIP  systemd: set VIGIL_IT_SYSTEMD (scripts/run-systemd.sh runs it in its machine)\n'
+else
+    check 'systemd: off until enabled' off "$(vigil pack list | awk '$1 == "systemd_units" { print $2 }')"
+    out=$(vigil pack enable systemd 2>&1)
+    check 'systemd: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'systemd: it says what it needs: the units, and that the base pack counts the failed' yes "$(printf '%s\n' "$out" | grep -q 'SYSTEMD_UNITS=' && printf '%s\n' "$out" | grep -q 'system.services.failed' && echo yes || echo no)"
+    set_env SYSTEMD_UNITS "$VIGIL_IT_SYSTEMD"
+    check 'systemd: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    vigil run systemd_units > "$work/out" 2>&1
+    check 'systemd: units runs' 0 "$?"
+    sn=$(printf '%s\n' $VIGIL_IT_SYSTEMD | grep -c .)
+    check 'systemd: every unit counted, some down' "$sn yes" "$(printed systemd_units units) $(awk -v d="$(printed systemd_units units_down)" 'BEGIN { print (d > 0) ? "yes" : "no" }')"
+    if [ -n "${VIGIL_IT_SYSTEMD_FAILED-}" ]; then
+        check 'systemd: the failed unit named' yes "$(grep -h ' out metric failed_unit 1 ' "$root"/logs/jobs/systemd_units/*.log | grep -q "unit=$VIGIL_IT_SYSTEMD_FAILED" && echo yes || echo no)"
+    fi
+fi
+
 # --- wireguard --------------------------------------------------------------
 # Where WireGuard runs and this account has the pack's sudoers rule (the hub
 # of scripts/run-wireguard.sh): enabled, precheck, the job, what it read.
@@ -2240,6 +2265,10 @@ fi
 if [ -n "${VIGIL_IT_NTP-}" ]; then
     for _ in $(seq 1 20); do grep -q '^ntp_offset_ms{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
     check 'ntp: metrics reach the backend, each server by target' yes "$(grep -q '^ntp_max_offset_ms{' "$root/metrics/vigil.prom" && grep -q '^ntp_offset_ms{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
+fi
+if [ -n "${VIGIL_IT_SYSTEMD-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^systemd_up{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'systemd: metrics reach the backend, each unit by name, the failed ones too' yes "$(grep -q '^systemd_units{' "$root/metrics/vigil.prom" && grep -q '^systemd_up{.*unit=' "$root/metrics/vigil.prom" && grep -q '^systemd_failed_unit{.*unit=' "$root/metrics/vigil.prom" && echo yes || echo no)"
 fi
 if [ -n "${VIGIL_IT_TLS-}" ]; then
     for _ in $(seq 1 20); do grep -q '^tls_cert_expires_days{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
