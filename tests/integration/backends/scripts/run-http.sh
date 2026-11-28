@@ -57,8 +57,7 @@ http {
     server {
         listen 8580;
         location = / { return 200 "ok\n"; }
-        location = /health { return 200 "healthy
-"; }
+        location = /health { return 200 "healthy\n"; }
         location = /moved { return 301 /; }
         location = /missing { return 404; }
         location = /broken { return 500; }
