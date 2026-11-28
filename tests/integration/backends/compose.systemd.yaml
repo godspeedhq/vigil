@@ -1,0 +1,52 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# A machine run by systemd, for the systemd pack (scripts/run-systemd.sh):
+# Fedora with systemd as its first process (privileged, as systemd in a
+# container needs), with units in each kind of trouble:
+# - web.service, running; stopped.service, installed and not started;
+#   broken.service, which fails at once; flappy.service, which exits after
+#   2 seconds and is restarted every second, for ever.
+# - nightly.timer, firing nightly.service (which succeeds) every 20 s;
+#   backup.timer, firing backup.service (which fails) every 20 s;
+#   never.timer, not due until 2099.
+# - echo.socket, listening on 127.0.0.1:7777.
+# The repository is at /repo; an account vigil runs the pack.
+
+services:
+  host:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM fedora:44
+        RUN dnf install -y --setopt=install_weak_deps=False systemd dbus-broker procps-ng findutils gawk util-linux-core diffutils curl-minimal \
+         && dnf clean all \
+         && useradd -m vigil \
+         && cd /etc/systemd/system \
+         && printf '[Service]\nExecStart=/usr/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n' > web.service \
+         && printf '[Service]\nExecStart=/usr/bin/sleep infinity\n' > stopped.service \
+         && printf '[Service]\nExecStart=/usr/bin/false\n[Install]\nWantedBy=multi-user.target\n' > broken.service \
+         && printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/sh -c "sleep 2; exit 1"\nRestart=always\nRestartSec=1\n[Install]\nWantedBy=multi-user.target\n' > flappy.service \
+         && printf '[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > nightly.service \
+         && printf '[Timer]\nOnActiveSec=5\nOnUnitActiveSec=20\nAccuracySec=1\n[Install]\nWantedBy=timers.target\n' > nightly.timer \
+         && printf '[Service]\nType=oneshot\nExecStart=/bin/sh -c "exit 3"\n' > backup.service \
+         && printf '[Timer]\nOnActiveSec=5\nOnUnitActiveSec=20\nAccuracySec=1\n[Install]\nWantedBy=timers.target\n' > backup.timer \
+         && printf '[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' > never.service \
+         && printf '[Timer]\nOnCalendar=2099-01-01\n[Install]\nWantedBy=timers.target\n' > never.timer \
+         && printf '[Socket]\nListenStream=127.0.0.1:7777\nAccept=yes\n[Install]\nWantedBy=sockets.target\n' > echo.socket \
+         && printf '[Service]\nExecStart=/usr/bin/cat\nStandardInput=socket\n' > echo@.service \
+         && systemctl enable dbus-broker.service \
+         && systemctl enable web.service broken.service flappy.service nightly.timer backup.timer never.timer echo.socket
+    image: vigil-it-systemd:1
+    command: ["/sbin/init"]
+    privileged: true
+    cgroup: host
+    tmpfs: ["/run", "/run/lock", "/tmp"]
+    volumes: ["/sys/fs/cgroup:/sys/fs/cgroup:rw", "${SYSTEMD_REPO:?the repository}:/repo:ro,z"]
+    mem_limit: 384m

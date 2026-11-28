@@ -78,6 +78,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`dns`](dns/README.md) | DNS names: resolved or not, why not (no such name, no record, the server failing, refusing or silent), how many answers, the value expected, how long the server took | [packs/dns/README.md](dns/README.md) |
 | [`http`](http/README.md) | HTTP and HTTPS URLs: up or not, the status code, why not (an error status, refused, timeout, TLS, not HTTP), how long the answer took | [packs/http/README.md](http/README.md) |
 | [`tls`](tls/README.md) | TLS certificates of any host and port: days until expiry, within its dates, trusted, for the right name; the handshake, why it failed, how long it took, the TLS version | [packs/tls/README.md](tls/README.md) |
+| [`systemd`](systemd/README.md) | systemd units on Linux: up or not, state, restarts (crash loops), how long running, memory; timers' last run and whether it succeeded; failed units by name | [packs/systemd/README.md](systemd/README.md) |
 | [`tcp`](tcp/README.md) | TCP ports of any host: whether each takes a connection, why not (refused, no such host, unreachable, timeout), how long connecting took | [packs/tcp/README.md](tcp/README.md) |
 | [`wireguard`](wireguard/README.md) | WireGuard on Linux: interfaces and peers, each peer's last handshake (stale, or never), bytes sent and received; never a key | [packs/wireguard/README.md](wireguard/README.md) |
 
@@ -366,6 +367,12 @@ HTTP and HTTPS URLs, the way a client meets them: for each URL you list, a GET, 
 TLS certificates, the way a client meets them: for each host and port you list, a handshake, and the certificate it is given: the days until it expires, whether it is within its dates, trusted, and for the name asked for; whether the handshake finished, why not, how long it took, and the TLS version. It reads what the server serves, so a certificate renewed on disk and not loaded is still the old one, as it is for every client. Nothing is sent but the handshake. With `openssl` (on Windows, PowerShell alone). Linux, macOS and Windows.
 
 **Its page: [packs/tls/README.md](tls/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
+
+### systemd
+
+systemd units, as `systemctl` sees them: for each unit you list, up or not, its state, and for a service its restarts (a crash loop reads `active` most of the time; its restarts tell), how long it has run and its memory; for a timer, when it last fired and whether what it ran succeeded. And every failed unit on the machine, by name: the base pack counts them, this names them. It only reads, as any account may. Linux.
+
+**Its page: [packs/systemd/README.md](systemd/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
 ### tcp
 
