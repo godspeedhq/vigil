@@ -1,0 +1,30 @@
+metric up 1 unit=web.service state=active sub=running
+metric restarts_count 0 unit=web.service
+metric active_seconds 8 unit=web.service
+metric memory_bytes 200704 unit=web.service
+metric up 0 unit=stopped.service state=inactive sub=dead
+metric restarts_count 0 unit=stopped.service
+metric up 0 unit=broken.service state=failed sub=failed
+metric restarts_count 0 unit=broken.service
+metric up 1 unit=flappy.service state=active sub=running
+metric restarts_count 2 unit=flappy.service
+metric active_seconds 2 unit=flappy.service
+metric memory_bytes 585728 unit=flappy.service
+metric up 1 unit=nightly.timer state=active sub=waiting
+metric active_seconds 8 unit=nightly.timer
+metric timer_last_seconds 3 unit=nightly.timer
+metric timer_last_ok 1 unit=nightly.timer result=success
+metric up 1 unit=backup.timer state=active sub=waiting
+metric active_seconds 8 unit=backup.timer
+metric timer_last_seconds 3 unit=backup.timer
+metric timer_last_ok 0 unit=backup.timer result=exit-code
+metric up 1 unit=never.timer state=active sub=waiting
+metric active_seconds 8 unit=never.timer
+metric timer_last_seconds -1 unit=never.timer
+metric up 1 unit=echo.socket state=active sub=listening
+metric active_seconds 8 unit=echo.socket
+metric up 0 unit=missing.service state=not_found sub=dead
+metric failed_unit 1 unit=backup.service
+metric failed_unit 1 unit=broken.service
+metric units 9
+metric units_down 3

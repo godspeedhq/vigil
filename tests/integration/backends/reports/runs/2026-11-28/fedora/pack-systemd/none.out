@@ -1,0 +1,4 @@
+metric failed_unit 1 unit=backup.service
+metric failed_unit 1 unit=broken.service
+metric units 0
+metric units_down 0

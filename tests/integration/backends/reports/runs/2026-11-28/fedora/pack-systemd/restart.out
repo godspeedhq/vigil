@@ -1,0 +1,8 @@
+metric up 1 unit=web.service state=active sub=running
+metric restarts_count 0 unit=web.service
+metric active_seconds 1 unit=web.service
+metric memory_bytes 278528 unit=web.service
+metric failed_unit 1 unit=backup.service
+metric failed_unit 1 unit=broken.service
+metric units 1
+metric units_down 0

@@ -1,0 +1,166 @@
+== pack-systemd
+date     2026-11-28T23:00:40Z
+host     fedora
+os       Fedora Linux 44 (Workstation Edition) (Linux 7.1.5-200.fc44.x86_64 x86_64)
+vigil    2af82bc (deployed copy)
+command  tests/integration/backends/scripts/run-systemd.sh
+bash     5.3.9(1)-release
+git      git version 2.56.1
+curl     curl 8.18.0 (x86_64-redhat-linux-gnu) libcurl/8.18.0 OpenSSL/3.5.9 zlib/1.3.1.zlib-ng brotli/1.2.1 libidn2/2.3.8 libpsl/0.21.5 libssh/0.12.2/openssl/zlib nghttp2/1.68.0 ngtcp2/1.22.1 nghttp3/1.19.0 mit-krb5/1.22.2 OpenLDAP/2.6.16
+openssl  OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+ssh      OpenSSH_10.2p1, OpenSSL 3.5.9 29 Sep 2026
+images   (as compose.systemd.yaml pins them)
+         vigil-it-systemd:1
+
+machine  Fedora Linux 44 (Container Image); systemd 259 (259.10-1.fc44), as its first process
+state    degraded
+units    web (running), stopped (not started), broken (fails at once), flappy (exits after 2 s, restarted every second), nightly.timer (its service succeeds), backup.timer (its service fails), never.timer (due in 2099), echo.socket, missing (does not exist)
+
+# Every unit, as the job prints it.
+
+$ SYSTEMD_UNITS="web stopped.service broken flappy nightly.timer backup.timer never.timer echo.socket missing" bash packs/systemd/linux/units.sh   (as vigil)
+metric up 1 unit=web.service state=active sub=running
+metric restarts_count 0 unit=web.service
+metric active_seconds 8 unit=web.service
+metric memory_bytes 200704 unit=web.service
+metric up 0 unit=stopped.service state=inactive sub=dead
+metric restarts_count 0 unit=stopped.service
+metric up 0 unit=broken.service state=failed sub=failed
+metric restarts_count 0 unit=broken.service
+metric up 1 unit=flappy.service state=active sub=running
+metric restarts_count 2 unit=flappy.service
+metric active_seconds 2 unit=flappy.service
+metric memory_bytes 585728 unit=flappy.service
+metric up 1 unit=nightly.timer state=active sub=waiting
+metric active_seconds 8 unit=nightly.timer
+metric timer_last_seconds 3 unit=nightly.timer
+metric timer_last_ok 1 unit=nightly.timer result=success
+metric up 1 unit=backup.timer state=active sub=waiting
+metric active_seconds 8 unit=backup.timer
+metric timer_last_seconds 3 unit=backup.timer
+metric timer_last_ok 0 unit=backup.timer result=exit-code
+metric up 1 unit=never.timer state=active sub=waiting
+metric active_seconds 8 unit=never.timer
+metric timer_last_seconds -1 unit=never.timer
+metric up 1 unit=echo.socket state=active sub=listening
+metric active_seconds 8 unit=echo.socket
+metric up 0 unit=missing.service state=not_found sub=dead
+metric failed_unit 1 unit=backup.service
+metric failed_unit 1 unit=broken.service
+metric units 9
+metric units_down 3
+
+# What it read.
+  PASS  it runs as vigil, an account with no rights over systemd
+  PASS  every unit counted; those not up counted (flappy is between two restarts, or not)
+  PASS  web: up, running, never restarted, its time and memory read
+  PASS  stopped: not up, inactive
+  PASS  broken: not up, failed
+  PASS  flappy: restarted again and again
+  PASS  nightly.timer: up, waiting; fired within the last 25 s; its service succeeded
+  PASS  backup.timer: up, fired; its service failed, and how
+  PASS  never.timer: up, never fired, so no last result
+  PASS  echo.socket: up, listening
+  PASS  missing: a name with no type is a service; not found
+  PASS  the failed units, by name: broken and backup; not flappy, which systemd restarts
+
+# No units listed: the failed units only.
+
+$ SYSTEMD_UNITS="" bash packs/systemd/linux/units.sh   (as vigil)
+metric failed_unit 1 unit=backup.service
+metric failed_unit 1 unit=broken.service
+metric units 0
+metric units_down 0
+  PASS  none counted; the failed units still named
+
+# web.service is restarted by hand.
+
+$ SYSTEMD_UNITS="web" bash packs/systemd/linux/units.sh   (as vigil; after systemctl restart web)
+metric up 1 unit=web.service state=active sub=running
+metric restarts_count 0 unit=web.service
+metric active_seconds 1 unit=web.service
+metric memory_bytes 278528 unit=web.service
+metric failed_unit 1 unit=backup.service
+metric failed_unit 1 unit=broken.service
+metric units 1
+metric units_down 0
+  PASS  how long it has run starts again
+
+# Where systemd does not run: a container of the same image, with no systemd in it.
+
+$ bash packs/systemd/linux/units.sh   (no systemd)
+units: systemd is not running here
+exit 1
+  PASS  it fails, and says why
+
+# The pack through Vigil, in the machine as vigil.
+bash 5.3.9(1)-release on Linux
+  PASS  init
+  PASS  the packs are off until enabled
+  SKIP  postgres: set VIGIL_IT_PG_HOST and VIGIL_IT_PG_PASSWORD
+  SKIP  mysql: set VIGIL_IT_MYSQL_HOST and VIGIL_IT_MYSQL_PASSWORD
+  SKIP  redis: set VIGIL_IT_REDIS_HOST and VIGIL_IT_REDIS_PASSWORD
+  SKIP  mssql: set VIGIL_IT_MSSQL_HOST and VIGIL_IT_MSSQL_PASSWORD
+  SKIP  kafka: set VIGIL_IT_KAFKA_BOOTSTRAP, VIGIL_IT_KAFKA_PASSWORD and VIGIL_IT_KAFKA_HOME
+  SKIP  jvm: set VIGIL_IT_JVM_TARGETS and VIGIL_IT_JVM_PASSWORD (scripts/run-jvm.sh sets them up)
+  SKIP  a pack on the probe: set VIGIL_IT_PROBE_PACK (scripts/run-tomcat.sh, run-jetty.sh, run-activemq.sh, run-artemis.sh set it up)
+  SKIP  jenkins: set VIGIL_IT_JENKINS_URL and VIGIL_IT_JENKINS_TOKEN (scripts/run-jenkins.sh sets them up)
+  SKIP  elasticsearch: set VIGIL_IT_ES_URL and VIGIL_IT_ES_PASSWORD (scripts/run-elasticsearch.sh sets them up)
+  SKIP  opensearch: set VIGIL_IT_OS_URL and VIGIL_IT_OS_PASSWORD (scripts/run-opensearch.sh sets them up)
+  SKIP  cockroachdb: set VIGIL_IT_CRDB_URL and VIGIL_IT_CRDB_PASSWORD (scripts/run-cockroachdb.sh sets them up)
+  SKIP  clickhouse: set VIGIL_IT_CLICKHOUSE_URL and VIGIL_IT_CLICKHOUSE_PASSWORD (scripts/run-clickhouse.sh sets them up)
+  SKIP  mongodb: set VIGIL_IT_MONGODB_URL and VIGIL_IT_MONGODB_PASSWORD (scripts/run-mongodb.sh sets them up)
+  SKIP  oracle: set VIGIL_IT_ORACLE_HOST, VIGIL_IT_ORACLE_SERVICE and VIGIL_IT_ORACLE_PASSWORD (scripts/run-oracle.sh sets them up)
+  SKIP  zookeeper: set VIGIL_IT_ZOOKEEPER_SERVERS (scripts/run-zookeeper.sh sets it up)
+  SKIP  rabbitmq: set VIGIL_IT_RABBITMQ_TARGETS (scripts/run-rabbitmq.sh sets it up)
+  SKIP  beam: set VIGIL_IT_BEAM_DIST and VIGIL_IT_BEAM_COOKIE (scripts/run-beam.sh sets them up)
+  SKIP  nginx: set VIGIL_IT_NGINX_URL
+  SKIP  nginx: set VIGIL_IT_WEB_NGINX (scripts/run-web.sh sets it up)
+  SKIP  httpd: set VIGIL_IT_WEB_HTTPD (scripts/run-web.sh sets it up)
+  SKIP  caddy: set VIGIL_IT_WEB_CADDY (scripts/run-web.sh sets it up)
+  SKIP  haproxy: set VIGIL_IT_WEB_HAPROXY (scripts/run-web.sh sets it up)
+  SKIP  phpfpm: set VIGIL_IT_WEB_PHPFPM (scripts/run-web.sh sets it up)
+  SKIP  prometheus: set VIGIL_IT_OBS_PROMETHEUS (scripts/run-obs.sh sets it up)
+  SKIP  alertmanager: set VIGIL_IT_OBS_ALERTMANAGER (scripts/run-obs.sh sets it up)
+  SKIP  grafana: set VIGIL_IT_OBS_GRAFANA (scripts/run-obs.sh sets it up)
+  SKIP  loki: set VIGIL_IT_OBS_LOKI (scripts/run-obs.sh sets it up)
+  SKIP  mimir: set VIGIL_IT_OBS_MIMIR (scripts/run-obs.sh sets it up)
+  SKIP  tempo: set VIGIL_IT_OBS_TEMPO (scripts/run-obs.sh sets it up)
+  SKIP  otelcol: set VIGIL_IT_OBS_OTELCOL (scripts/run-obs.sh sets it up)
+  SKIP  victoriametrics: set VIGIL_IT_OBS_VICTORIAMETRICS (scripts/run-obs.sh sets it up)
+  SKIP  victorialogs: set VIGIL_IT_OBS_VICTORIALOGS (scripts/run-obs.sh sets it up)
+  SKIP  etcd: set VIGIL_IT_OBS_ETCD (scripts/run-obs.sh sets it up)
+  SKIP  openbao: set VIGIL_IT_OBS_OPENBAO (scripts/run-obs.sh sets it up)
+  SKIP  traefik: set VIGIL_IT_OBS_TRAEFIK (scripts/run-obs.sh sets it up)
+  SKIP  nats: set VIGIL_IT_OBS_NATS (scripts/run-obs.sh sets it up)
+  SKIP  docker: set VIGIL_IT_DOCKER (scripts/run-containers.sh docker sets it up)
+  SKIP  podman: set VIGIL_IT_PODMAN (scripts/run-containers.sh podman sets it up)
+  SKIP  sqlite: set VIGIL_IT_SQLITE (scripts/run-sqlite.sh sets it up)
+  SKIP  tls: set VIGIL_IT_TLS (scripts/run-tls.sh sets it up)
+  SKIP  http: set VIGIL_IT_HTTP (scripts/run-http.sh sets it up)
+  SKIP  tcp: set VIGIL_IT_TCP (scripts/run-http.sh sets it up)
+  SKIP  dns: set VIGIL_IT_DNS (scripts/run-dns.sh sets it up)
+  SKIP  ntp: set VIGIL_IT_NTP (scripts/run-ntp.sh sets it up)
+  PASS  systemd: off until enabled
+  PASS  systemd: enabled
+        on: systemd_units
+        needs the units to read, separated by spaces (empty: the failed units only): env = SYSTEMD_UNITS=nginx.service postgresql.service backup.timer
+        needs for the number of failed units, the base pack (system.services.failed); this pack names them
+        settings in vigil.config: SYSTEMD_UNITS=
+  PASS  systemd: it says what it needs: the units, and that the base pack counts the failed
+  PASS  systemd: precheck is happy
+  PASS  systemd: units runs
+  PASS  systemd: every unit counted, some down
+  PASS  systemd: the failed unit named
+  SKIP  wireguard: set VIGIL_IT_WIREGUARD (scripts/run-wireguard.sh runs it in its hub)
+  PASS  systemd: metrics reach the backend, each unit by name, the failed ones too
+10 passed, 0 failed
+
+# D-Bus stops: an account that is not root asks systemd through it.
+
+$ SYSTEMD_UNITS="web" bash packs/systemd/linux/units.sh   (as vigil; D-Bus stopped)
+units: systemctl show: Failed to connect to system scope bus via local transport: Connection refused
+exit 1
+  PASS  it fails, and says systemd did not answer
+16 passed, 0 failed
+evidence: reports/runs/2026-11-28/fedora/pack-systemd
