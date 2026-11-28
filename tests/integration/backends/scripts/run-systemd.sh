@@ -21,7 +21,8 @@
 # does not exist; and the failed units by name. Then a service is restarted
 # by hand, and how long it has run starts again. Then the pack runs where
 # systemd does not, and says so. Then tests/integration/service-packs.sh
-# runs the pack through Vigil, in the machine as vigil.
+# runs the pack through Vigil, in the machine as vigil. Last, D-Bus stops,
+# and the job says systemd did not answer.
 
 set -u
 
@@ -112,6 +113,11 @@ check 'it fails, and says why' 'exit 1 yes' "$(tail -n 1 "$work/nosd.err") $(gre
 say "The pack through Vigil, in the machine as vigil."
 dc exec -T -u vigil -e VIGIL_IT_SYSTEMD="$units" -e VIGIL_IT_SYSTEMD_FAILED=broken.service host bash /repo/tests/integration/service-packs.sh
 rc=$?
+
+say "D-Bus stops: an account that is not root asks systemd through it."
+dc exec -T host sh -c 'systemctl stop dbus-broker.socket dbus-broker.service dbus.socket 2> /dev/null; true'
+run nobus 'web' 'D-Bus stopped'
+check 'it fails, and says systemd did not answer' 'exit 1 yes' "$(tail -n 1 "$work/nobus.err") $(grep -q '^units: systemctl show: ' "$work/nobus.err" && echo yes || echo no)"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] && [ "$rc" -eq 0 ]
