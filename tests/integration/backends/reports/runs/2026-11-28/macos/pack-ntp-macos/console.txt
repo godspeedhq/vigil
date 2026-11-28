@@ -1,0 +1,72 @@
+== pack-ntp-macos
+date     2026-11-28
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    57ff649 (deployed copy)
+servers  fixtures/ntp-fixture.py run on this machine (SSH tunnels carry no UDP), 127.0.0.1:18124 to 18129; 18139 has nothing; time.cloudflare.com the real server
+
+bash 3.2.57(1)-release on macOS 12.7.6; perl v5.30.3; fixture: ntp-fixture: on 127.0.0.1:18124 to 18129 (python 3.9.6)
+
+$ NTP_TARGETS=... NTP_TIMEOUT=2 bash packs/ntp/macos/clock.sh
+metric up 1 target=time.cloudflare.com reason=ok
+metric offset_ms -11.47 target=time.cloudflare.com
+metric rtt_ms 234.26 target=time.cloudflare.com
+metric stratum 3 target=time.cloudflare.com
+metric up 1 target=127.0.0.1:18124 reason=ok
+metric offset_ms -4999.99 target=127.0.0.1:18124
+metric rtt_ms 0.26 target=127.0.0.1:18124
+metric stratum 2 target=127.0.0.1:18124
+metric up 1 target=127.0.0.1:18125 reason=ok
+metric offset_ms 119999.97 target=127.0.0.1:18125
+metric rtt_ms 0.24 target=127.0.0.1:18125
+metric stratum 3 target=127.0.0.1:18125
+metric up 0 target=127.0.0.1:18126 reason=unsynchronised
+metric stratum 16 target=127.0.0.1:18126
+metric up 0 target=127.0.0.1:18127 reason=kiss_of_death code=RATE
+metric stratum 0 target=127.0.0.1:18127
+metric up 0 target=127.0.0.1:18128 reason=bad_answer
+metric up 0 target=127.0.0.1:18129 reason=timeout
+metric up 0 target=127.0.0.1:18139 reason=unreachable
+metric up 0 target=no-such-host.invalid reason=no_such_host
+metric up 0 target=nope:x reason=bad_target
+metric targets 10
+metric targets_down 7
+metric max_offset_ms 119999.97
+exit 0
+  PASS  runs
+  PASS  every server counted; those down counted
+  PASS  time.cloudflare.com
+  PASS  127.0.0.1:18124
+  PASS  127.0.0.1:18125
+  PASS  127.0.0.1:18126
+  PASS  127.0.0.1:18127
+  PASS  127.0.0.1:18128
+  PASS  127.0.0.1:18129
+  PASS  127.0.0.1:18139
+  PASS  no-such-host.invalid
+  PASS  nope:x
+  PASS  time.cloudflare.com: this clock within a second of it
+  PASS  5 s ahead: this clock reads 5000 ms behind it (perl tells the time)
+  PASS  120 s behind: this clock reads 120000 ms ahead of it; stratum 3
+  PASS  the largest offset: the one 120 s behind
+  PASS  not synchronised: stratum 16; a kiss of death: its code
+  PASS  the server that never answers: within NTP_TIMEOUT
+
+# The pack through Vigil:
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  ntp: off until enabled
+  PASS  ntp: enabled
+        on: ntp_clock
+        needs the servers to compare against, separated by spaces: env = NTP_TARGETS=time.example.com 10.0.0.123 pool.ntp.org
+        needs UDP to port 123 of each server
+        settings in vigil.config: NTP_TARGETS= NTP_TIMEOUT=3
+  PASS  ntp: it says what it needs: the servers
+  PASS  ntp: precheck is happy
+  PASS  ntp: clock runs
+  PASS  ntp: every server counted, those down counted
+  PASS  ntp: metrics reach the backend, each server by target
+9 passed, 0 failed
+
+fixture  stopped
+18 passed, 0 failed

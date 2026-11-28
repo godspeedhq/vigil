@@ -1,0 +1,24 @@
+metric up 1 target=127.0.0.1:18123 reason=ok
+metric offset_ms -0.63 target=127.0.0.1:18123
+metric rtt_ms 2.37 target=127.0.0.1:18123
+metric stratum 8 target=127.0.0.1:18123
+metric up 1 target=127.0.0.1:18124 reason=ok
+metric offset_ms -5000.03 target=127.0.0.1:18124
+metric rtt_ms 1.60 target=127.0.0.1:18124
+metric stratum 2 target=127.0.0.1:18124
+metric up 1 target=127.0.0.1:18125 reason=ok
+metric offset_ms 120000.58 target=127.0.0.1:18125
+metric rtt_ms 1.61 target=127.0.0.1:18125
+metric stratum 3 target=127.0.0.1:18125
+metric up 0 target=127.0.0.1:18126 reason=unsynchronised
+metric stratum 16 target=127.0.0.1:18126
+metric up 0 target=127.0.0.1:18127 reason=kiss_of_death code=RATE
+metric stratum 0 target=127.0.0.1:18127
+metric up 0 target=127.0.0.1:18128 reason=bad_answer
+metric up 0 target=127.0.0.1:18129 reason=timeout
+metric up 0 target=127.0.0.1:18139 reason=unreachable
+metric up 0 target=no-such-host.invalid reason=no_such_host
+metric up 0 target=nope:x reason=bad_target
+metric targets 10
+metric targets_down 7
+metric max_offset_ms 120000.58

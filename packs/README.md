@@ -73,6 +73,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`victorialogs`](victorialogs/README.md) | VictoriaLogs: up and writable, disk left, entries ingested for each protocol and entries dropped with the reason, queries against the concurrency limit | [packs/victorialogs/README.md](victorialogs/README.md) |
 | [`docker`](docker/README.md) | Docker: whether the engine answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk the engine uses (images, containers, volumes, build cache) | [packs/docker/README.md](docker/README.md) |
 | [`podman`](podman/README.md) | Podman: whether it answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk it uses (images, containers, volumes) | [packs/podman/README.md](podman/README.md) |
+| [`ntp`](ntp/README.md) | This machine's clock against NTP servers: ahead or behind by how much, the round trip, each server's stratum, unsynchronised servers and kisses of death | [packs/ntp/README.md](ntp/README.md) |
 | [`sqlite`](sqlite/README.md) | SQLite databases, from their files: there or not, size and free pages, a write-ahead log that keeps growing, a rollback journal left in use, and, when asked, `PRAGMA quick_check` | [packs/sqlite/README.md](sqlite/README.md) |
 | [`dns`](dns/README.md) | DNS names: resolved or not, why not (no such name, no record, the server failing, refusing or silent), how many answers, the value expected, how long the server took | [packs/dns/README.md](dns/README.md) |
 | [`http`](http/README.md) | HTTP and HTTPS URLs: up or not, the status code, why not (an error status, refused, timeout, TLS, not HTTP), how long the answer took | [packs/http/README.md](http/README.md) |
@@ -335,6 +336,12 @@ A Docker engine, from its own API: whether it answers; every container's state; 
 Podman, asked with its own command, as the account Vigil runs as (root's containers as root, an account's own when rootless): whether it answers; every container's state; each container by name (running or not, restarts, healthy or not, the exit code it ended with, killed for memory); what each running container uses; and the disk it takes (images, containers, volumes). It only reads: nothing is started, stopped, removed or pruned. With `podman` and `jq`. Linux and macOS.
 
 **Its page: [packs/podman/README.md](podman/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
+
+### ntp
+
+This machine's clock, against the NTP servers you list: for each, how far this clock is from it, ahead or behind, the round trip, and its stratum; a server not synchronised itself, or sending a kiss of death, is not up. It reads the clock and never sets it, so it says whether what keeps the time is working. With bash's own `/dev/udp` (on macOS with `perl`, on Windows PowerShell alone). Linux, macOS and Windows.
+
+**Its page: [packs/ntp/README.md](ntp/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
 ### sqlite
 
