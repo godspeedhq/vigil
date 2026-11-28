@@ -2181,7 +2181,7 @@ if [ -n "${VIGIL_IT_HTTP-}" ]; then
     for _ in $(seq 1 20); do grep -q '^http_status_code{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
     check 'http: metrics reach the backend, each URL by name' yes "$(grep -q '^http_targets{' "$root/metrics/vigil.prom" && grep -q '^http_up{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
     if [ -n "${VIGIL_IT_HTTP_SECRETS-}" ]; then
-        check 'http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given)' '' "$(for x in $VIGIL_IT_HTTP_SECRETS; do grep -rlF -- "$x" "$root/logs" "$root/state" "$root/spool" "$root/metrics" 2> /dev/null; done)"
+        check 'http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given, and its copy)' '' "$(for x in $VIGIL_IT_HTTP_SECRETS; do grep -rlF --exclude=config.valid -- "$x" "$root/logs" "$root/state" "$root/spool" "$root/metrics" 2> /dev/null; done)"
     fi
 fi
 if [ -n "${VIGIL_IT_TCP-}" ]; then

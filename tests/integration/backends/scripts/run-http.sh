@@ -57,6 +57,8 @@ http {
     server {
         listen 8580;
         location = / { return 200 "ok\n"; }
+        location = /health { return 200 "healthy
+"; }
         location = /moved { return 301 /; }
         location = /missing { return 404; }
         location = /broken { return 500; }
@@ -83,12 +85,12 @@ curl -s -o /dev/null http://127.0.0.1:18580/ || { dc logs --tail 20; die 'nginx 
 printf 'servers  %s\n' "$(dc ps --format '{{.Service}} {{.Image}}' | sort | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
 printf 'curl     %s\n' "$(curl --version | head -n 1 | cut -d' ' -f1-2)"
 printf 'bash     %s\n' "$BASH_VERSION"
-echo 'targets  18580 plain HTTP (200, a redirect, 404, 500, a page that waits forever); 18581 HTTPS (a certificate for localhost, from a CA of its own); 18582 answers, not in HTTP; 18583 takes the connection, never answers; 18589 nothing listens'
+echo 'targets  18580 plain HTTP (200, a health page, a redirect, 404, 500, a page that waits forever); 18581 HTTPS (a certificate for localhost, from a CA of its own); 18582 answers, not in HTTP; 18583 takes the connection, never answers; 18589 nothing listens'
 
 h=http://127.0.0.1:18580
 # The URLs, each with what it should read: up, and the reason, and the
 # status (- when there is none).
-urls="$h/=1_ok_200 $h/moved=1_ok_301 $h/missing=0_http_error_404 $h/broken=0_http_error_500 $h/slow=0_timeout_- https://localhost:18581/=1_ok_200 https://127.0.0.1:18581/=0_tls_failed_- http://127.0.0.1:18582/=0_bad_answer_- http://127.0.0.1:18583/=0_timeout_- http://127.0.0.1:18589/=0_refused_- http://no-such-host.invalid/=0_no_such_host_- ftp://127.0.0.1:18580/=0_bad_target_- http://vigil:hunter2-secret@127.0.0.1:18580/=0_bad_target_- $h/?token=t0ken-secret=1_ok_200"
+urls="$h/=1_ok_200 $h/moved=1_ok_301 $h/missing=0_http_error_404 $h/broken=0_http_error_500 $h/slow=0_timeout_- https://localhost:18581/=1_ok_200 https://127.0.0.1:18581/=0_tls_failed_- http://127.0.0.1:18582/=0_bad_answer_- http://127.0.0.1:18583/=0_timeout_- http://127.0.0.1:18589/=0_refused_- http://no-such-host.invalid/=0_no_such_host_- ftp://127.0.0.1:18580/=0_bad_target_- http://vigil:hunter2-secret@127.0.0.1:18580/login=0_bad_target_- $h/health?token=t0ken-secret=1_ok_200"
 http_targets=$(for x in $urls; do printf '%s ' "${x%=*}"; done)
 http_targets=${http_targets% }
 http_down=10

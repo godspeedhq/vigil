@@ -2104,10 +2104,10 @@ try {
             $found = @(foreach ($x in ($env:VIGIL_IT_HTTP_SECRETS -split '\s+' | Where-Object { $_ })) {
                 foreach ($d in 'logs', 'state', 'spool', 'metrics') {
                     $dp = Join-Path $root $d
-                    if (Test-Path -LiteralPath $dp) { Get-ChildItem -LiteralPath $dp -Recurse -File | Where-Object { [System.IO.File]::ReadAllText($_.FullName).Contains($x) } | ForEach-Object { $_.FullName } }
+                    if (Test-Path -LiteralPath $dp) { Get-ChildItem -LiteralPath $dp -Recurse -File | Where-Object { $_.Name -ne 'config.valid' -and [System.IO.File]::ReadAllText($_.FullName).Contains($x) } | ForEach-Object { $_.FullName } }
                 }
             })
-            Test-Equal 'http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given)' '' ($found -join ' ')
+            Test-Equal 'http: no password or token from a URL anywhere Vigil wrote (but the configuration it was given, and its copy)' '' ($found -join ' ')
         }
     }
     # VIGIL_IT_TCP: ports backends/scripts/run-http.sh serves, host:port
