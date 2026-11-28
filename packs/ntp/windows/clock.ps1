@@ -128,7 +128,11 @@ foreach ($e in $list) {
     $why = ''
     try {
         $ip = $null
-        if (-not [System.Net.IPAddress]::TryParse($hostName, [ref]$ip)) { $ip = @([System.Net.Dns]::GetHostAddresses($hostName))[0] }
+        # A name's IPv4 address first, as w32tm and sntp do.
+        if (-not [System.Net.IPAddress]::TryParse($hostName, [ref]$ip)) {
+            $all = @([System.Net.Dns]::GetHostAddresses($hostName))
+            $ip = @($all | Where-Object { $_.AddressFamily -eq 'InterNetwork' }) + $all | Select-Object -First 1
+        }
     } catch { $why = 'no_such_host' }
     if (-not $why) {
         $u = New-Object System.Net.Sockets.UdpClient($ip.AddressFamily)

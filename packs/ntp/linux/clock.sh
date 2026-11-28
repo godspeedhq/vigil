@@ -43,8 +43,8 @@
 #                        this client to stop asking (tagged code=<its
 #                        four letters>); bad_answer: not NTP
 #   offset_ms            this clock minus the server's: above 0, this clock
-#                        is ahead; below 0, behind; to a millisecond or so
-#                        (a few, where perl tells the time)
+#                        is ahead; below 0, behind; to a millisecond or
+#                        better
 #   rtt_ms               the round trip to the server and back, its own
 #                        time inside left out
 #   stratum              the server's distance from the source of time
@@ -73,8 +73,8 @@
 #            300000 (5 minutes), Kerberos and Active Directory refuse
 #            logins; up 0 for every server.
 #
-# Requires: bash (its /dev/udp), dd, od, awk; for the time, bash 5's own
-#   clock, GNU date or perl (macOS has perl)
+# Requires: bash (its /dev/udp), dd, od, awk, and bash 5 (its own clock)
+#   or perl (macOS has perl) to tell the time; getent for a name's IPv4
 # Exit code: 0, whatever the servers
 #
 # Example (vigil.config):
@@ -140,8 +140,37 @@ within() {
 }
 
 # ask <host> <port>: one request and its answer (in its own subshell),
-# with the times it was sent and received.
+# with the times it was sent and received. Where bash cannot tell the time
+# itself (bash 3.2, as macOS has), perl makes the whole exchange: starting
+# a process to read the clock between sending and receiving would put its
+# start in the round trip. A name's IPv4 address first, as sntp does.
 ask() {
+    if [ -z "${EPOCHREALTIME-}" ] && command -v perl > /dev/null 2>&1; then
+        perl -MSocket=:addrinfo,SOCK_DGRAM,AF_INET -MTime::HiRes=time -e '
+            my ($h, $p, $f, $tf) = @ARGV;
+            my ($err, @ai) = getaddrinfo($h, $p, { socktype => SOCK_DGRAM });
+            if ($err) { print STDERR "lookup: $err\n"; exit 3 }
+            @ai = sort { ($b->{family} == AF_INET) <=> ($a->{family} == AF_INET) } @ai;
+            socket(my $s, $ai[0]->{family}, SOCK_DGRAM, 0) or exit 4;
+            connect($s, $ai[0]->{addr}) or do { print STDERR "connect: $!\n"; exit 4 };
+            my $t1 = time;
+            send($s, "\x23" . ("\0" x 47), 0) or do { print STDERR "send: $!\n"; exit 4 };
+            defined(recv($s, my $buf, 512, 0)) or do { print STDERR "read: $!\n"; exit 4 };
+            my $t4 = time;
+            open(my $o, ">", $f) or exit 4; binmode $o; print $o substr($buf, 0, 48); close $o;
+            open(my $t, ">", $tf) or exit 4; printf $t "%.6f %.6f\n", $t1, $t4; close $t;
+        ' "$1" "$2" "$work/reply" "$work/times"
+        exit
+    fi
+    local addr=$1 v4
+    case $1 in
+        *:* | *[!0-9.]*)
+            case $1 in *:*) ;; *)
+                v4=$(getent ahostsv4 "$1" 2> /dev/null | awk 'NR == 1 { print $1 }')
+                [ -n "$v4" ] && addr=$v4 ;;
+            esac ;;
+    esac
+    set -- "$addr" "$2"
     exec 3<> "/dev/udp/$1/$2" || exit 3
     stamp
     local t1=$T
