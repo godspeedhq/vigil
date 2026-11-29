@@ -65,6 +65,16 @@
 #                               cache=<its name>
 #   cache_logical_reads_count   of each: its reads (a running total)
 #   cache_physical_reads_count  of each: those that went to disk
+#   procedure_cache_hit_pct     of the procedure cache's requests, those
+#                               found in memory (not loaded from disk)
+#   procedure_cache_requests_count  its requests (a running total)
+#   procedure_cache_loads_count     those loaded from disk
+#   procedure_cache_stalls_count    those that waited for room
+#   statement_monitoring        1 when statement statistics, per object
+#                               statistics and wait event timing are on
+#                               too; the two below need them
+#   statements_running          the statements running now, but this job's
+#   longest_statement_seconds   the longest of them, so far
 #
 # Example output:
 #   metric up 1
@@ -88,16 +98,27 @@
 #   metric cache_hit_pct 99.12 cache=default_data_cache
 #   metric cache_logical_reads_count 880120334 cache=default_data_cache
 #   metric cache_physical_reads_count 7745058 cache=default_data_cache
+#   metric procedure_cache_hit_pct 98.40
+#   metric procedure_cache_requests_count 5120044
+#   metric procedure_cache_loads_count 81920
+#   metric procedure_cache_stalls_count 0
+#   metric statement_monitoring 1
+#   metric statements_running 6
+#   metric longest_statement_seconds 42
 #
 # Reading the results (starting points: tune them to your server):
 #   Healthy  up 1; connections_pct below 80; blocked 0 or brief;
 #            oldest_transaction_seconds in minutes; resource_used_pct below
-#            80; resource_reuse_count steady; cache_hit_pct above 95.
+#            80; resource_reuse_count steady; cache_hit_pct above 95;
+#            procedure_cache_hit_pct above 95; longest_statement_seconds
+#            what your work takes.
 #   Watch    connections_pct above 80; longest_blocked_seconds above 60;
 #            oldest_transaction_seconds above 600 (its log cannot be
 #            truncated past it); resource_used_pct above 80;
 #            resource_reuse_count rising; deadlocks_count rising;
 #            cache_hit_pct below 90 (or the rate of physical reads rising);
+#            procedure_cache_stalls_count rising (the cache is too small);
+#            longest_statement_seconds far past what your work takes;
 #            uptime_seconds back near 0: it restarted.
 #   Act      up 0; connections_pct near 100 (logins are refused);
 #            longest_blocked_seconds above 300; oldest_transaction_seconds
@@ -181,10 +202,29 @@ begin
         select ''m|cache_hit_pct|'' + convert(varchar(20), convert(numeric(10, 2), 100.0 - 100.0 * PhysicalReads / LogicalReads)) + ''|cache='' + CacheName
             from master..monDataCache where LogicalReads > 0
         select ''m|cache_logical_reads_count|'' + convert(varchar(20), LogicalReads) + ''|cache='' + CacheName from master..monDataCache
-        select ''m|cache_physical_reads_count|'' + convert(varchar(20), PhysicalReads) + ''|cache='' + CacheName from master..monDataCache')
+        select ''m|cache_physical_reads_count|'' + convert(varchar(20), PhysicalReads) + ''|cache='' + CacheName from master..monDataCache
+        select ''m|procedure_cache_hit_pct|'' + convert(varchar(20), convert(numeric(10, 2), 100.0 - 100.0 * Loads / Requests)) from master..monProcedureCache where Requests > 0
+        select ''m|procedure_cache_requests_count|'' + convert(varchar(20), Requests) from master..monProcedureCache
+        select ''m|procedure_cache_loads_count|'' + convert(varchar(20), Loads) from master..monProcedureCache
+        select ''m|procedure_cache_stalls_count|'' + convert(varchar(20), Stalls) from master..monProcedureCache')
 end
 else
     select 'm|monitoring|0'
+go
+-- The statements running now, and the longest (monProcessStatement), but
+-- this job's own: with monitoring, statement statistics, per object
+-- statistics and wait event timing on, and mon_role.
+if 4 = (select count(*) from master..syscurconfigs c, master..sysconfigures f where c.config = f.config and c.value > 0
+        and f.name in ('enable monitoring', 'statement statistics active', 'per object statistics active', 'wait event timing'))
+    and has_role('mon_role', 1) > 0
+begin
+    select 'm|statement_monitoring|1'
+    exec('select ''m|statements_running|'' + convert(varchar(20), count(*)) from master..monProcessStatement where SPID != @@spid
+        select ''m|longest_statement_seconds|'' + convert(varchar(20), isnull(max(datediff(ss, StartTime, getdate())), 0))
+            from master..monProcessStatement where SPID != @@spid')
+end
+else
+    select 'm|statement_monitoring|0'
 go
 -- Each resource against its limit: sp_monitorconfig, which needs mon_role.
 if has_role('mon_role', 1) > 0 or has_role('sa_role', 1) > 0

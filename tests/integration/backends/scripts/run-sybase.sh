@@ -103,8 +103,6 @@ create database fill on app_data = '24m' log on app_log = '6m'
 go
 create database ro on app_data = '24m' log on app_log = '4m'
 go
-create database forload on app_data = '24m' log on app_log = '4m' for load
-go
 sp_dboption ro, 'read only', true
 go
 use sales
@@ -124,6 +122,109 @@ printf "create login vigil_monitor with password '%s'\ngo\ngrant role mon_role t
 printf "create login vigil_nomon with password '%s'\ngo\n" "$(cat "$work/nomon.pw")"
 } | as_sa > "$work/setup.out" 2>&1
 grep -E '^Msg [0-9]+, Level (1[1-9]|2[0-9])' -A 2 "$work/setup.out" && die 'the setup failed'
+
+# What keeps a server whole and accountable, as SAP's guides set it up:
+# dbccdb, for dbcc checkstorage (which reads through a 128 KB buffer pool:
+# the data cache grows to make room), and sybsecurity, for auditing (its
+# log on a device of its own; the server started again, for its audit
+# subsystem to run). Statement statistics on, for the statements running.
+{ cat << 'SQL'
+sp_configure 'number of devices', 30
+go
+sp_configure 'number of worker processes', 4
+go
+sp_configure 'statement statistics active', 1
+go
+sp_configure 'per object statistics active', 1
+go
+sp_configure 'wait event timing', 1
+go
+sp_cacheconfig 'default data cache', '32M'
+go
+sp_poolconfig 'default data cache', '8M', '128K'
+go
+disk init name = 'dbcc_dev', physname = '/opt/sybase/data/dbcc.dat', size = '100m'
+go
+disk init name = 'broken_dev', physname = '/opt/sybase/data/broken.dat', size = '40m'
+go
+disk init name = 'sec_data', physname = '/opt/sybase/data/sec_data.dat', size = '50m'
+go
+disk init name = 'sec_log', physname = '/opt/sybase/data/sec_log.dat', size = '20m'
+go
+create database dbccdb on dbcc_dev = '80m'
+go
+create database broken on broken_dev = '32m'
+go
+create database sybsecurity on sec_data = '40m' log on sec_log = '16m'
+go
+use broken
+go
+create table b (id int, c char(1000))
+go
+declare @i int select @i = 0 while @i < 3000 begin insert b values (@i, 'x') select @i = @i + 1 end
+go
+checkpoint
+go
+SQL
+} | as_sa > "$work/whole.out" 2>&1
+for s in installdbccdb installsecurity; do
+    docker exec "$ctr" bash -c ". /opt/sybase/SYBASE.sh > /dev/null; sed -n 's/^sqlsrv.sa_password: *//p' /opt/sybase/ASE-16_0/sybase-ase.rs |
+        isql -Usa -SMYSYBASE -i /opt/sybase/ASE-16_0/scripts/$s" >> "$work/whole.out" 2>&1
+done
+# Started again: until its start says it is up once more (every database
+# recovered: ASE takes logins before).
+ups=$(docker logs "$ctr" 2>&1 | grep -c 'ASE ASE1 is up')
+docker restart -t 30 "$ctr" > /dev/null
+for _ in $(seq 1 90); do [ "$(docker logs "$ctr" 2>&1 | grep -c 'ASE ASE1 is up')" -gt "$ups" ] && break; sleep 2; done
+{ cat << 'SQL'
+sp_configure 'auditing', 1
+go
+sp_audit 'login', 'all', 'all', 'on'
+go
+create database forload on app_data = '24m' log on app_log = '4m' for load
+go
+use dbccdb
+go
+sp_dbcc_createws dbccdb, 'default', scan_ws, scan, '10M'
+go
+sp_dbcc_createws dbccdb, 'default', text_ws, text, '10M'
+go
+SQL
+for d in sales broken; do
+    printf "sp_dbcc_updateconfig %s, 'max worker processes', '1'\ngo\nsp_dbcc_updateconfig %s, 'dbcc named cache', 'default data cache', '6M'\ngo\n" "$d" "$d"
+    printf "sp_dbcc_updateconfig %s, 'scan workspace', scan_ws\ngo\nsp_dbcc_updateconfig %s, 'text workspace', text_ws\ngo\n" "$d" "$d"
+done
+# The login, as packs/sybase/README.md says: a user in dbccdb and in
+# sybsecurity, with select on what the maintenance job reads.
+cat << 'SQL'
+sp_adduser vigil_monitor
+go
+grant select on dbcc_operation_log to vigil_monitor
+go
+grant select on dbcc_operation_results to vigil_monitor
+go
+use sybsecurity
+go
+sp_adduser vigil_monitor
+go
+grant select on sysaudits_01 to vigil_monitor
+go
+use master
+go
+dbcc checkstorage(sales)
+go
+SQL
+} | as_sa >> "$work/whole.out" 2>&1
+# broken: the middle of 16 of its table's pages written over on disk (pages
+# 770 to 785, 16 KB each: clear of the allocation pages, one in 256, which
+# checkstorage stops at rather than counts; each page's first and last KB
+# left whole), then checked.
+docker exec "$ctr" bash -c 'for p in $(seq 770 785); do dd if=/dev/urandom of=/opt/sybase/data/broken.dat bs=512 seek=$((p * 32 + 2)) count=28 conv=notrunc 2> /dev/null; done'
+printf 'dbcc checkstorage(broken)\ngo\n' | as_sa >> "$work/whole.out" 2>&1
+grep -E '^Msg [0-9]+, Level (1[1-9]|2[0-9])' -A 2 "$work/whole.out" | grep -v 'Msg 9925\|Level 16, State 1:$' | head -n 6
+echo 'whole    dbccdb (checkstorage: sales, and broken, 16 of its pages written over on disk); sybsecurity (auditing logins); the server started again'
+grep -E 'CHECKSTORAGE for database' "$work/whole.out" | cut -c 1-160 | sed 's/^/  /'
+
 # A Rep Agent, configured from within its database, for a replication
 # server that is not there.
 printf "sp_configure 'enable rep agent threads', 1\ngo\nuse sales\ngo\nsp_config_rep_agent sales, 'enable', 'REPSRV', 'sa', 'none'\ngo\nsp_start_rep_agent sales\ngo\n" |
@@ -207,6 +308,10 @@ check 'open transactions: the held row, and the filling log; the oldest in secon
 check 'monitoring on; the deadlock counted; transactions counted' '1 yes yes' "$(val status monitoring) $(between "$(val status deadlocks_count)" 1 100) $(between "$(val status transactions_count)" 1 1e12)"
 check 'the data cache: its hit rate, its reads, those from disk' 'yes yes yes' \
     "$(between "$(val status cache_hit_pct cache=default_data_cache)" 1 100) $(between "$(val status cache_logical_reads_count cache=default_data_cache)" 1 1e15) $(between "$(val status cache_physical_reads_count cache=default_data_cache)" 1 1e15)"
+check 'the procedure cache: its hit rate, requests, loads' 'yes yes yes' \
+    "$(between "$(val status procedure_cache_hit_pct)" 0 100) $(between "$(val status procedure_cache_requests_count)" 1 1e15) $(between "$(val status procedure_cache_loads_count)" 1 1e15)"
+check 'statements running; the longest, the held row'"'"'s, for seconds' '1 yes yes' \
+    "$(val status statement_monitoring) $(between "$(val status statements_running)" 1 100) $(between "$(val status longest_statement_seconds)" 20 1200)"
 check 'each resource against its limit: user connections, as the connections say' 'yes yes' \
     "$(between "$(val status resource_used_pct resource=number_of_user_connection)" 80 100) $(grep -c '^metric resource_reuse_count ' "$work/status.out" | awk '{ print ($1 > 10) ? "yes" : "no" }')"
 check 'max online engines, at 100 by design, left out' none "$(val status resource_used_pct resource=max_online_engines | grep . || echo none)"
@@ -214,7 +319,7 @@ check 'max online engines, at 100 by design, left out' none "$(val status resour
 say 'The databases job.'
 run databases databases
 check 'it runs' 'exit 0' "$(tail -n 1 "$work/databases.err")"
-check 'every database counted' 10 "$(val databases databases)"
+check 'every database counted' 13 "$(val databases databases)"
 check 'sales online; ro online, read only; forload not, loading' '1 state=online 1 state=read_only 0 state=loading' \
     "$(val databases online db=sales) $(tags databases online db=sales | cut -d' ' -f2) $(val databases online db=ro) $(tags databases online db=ro | cut -d' ' -f2) $(val databases online db=forload) $(tags databases online db=forload | cut -d' ' -f2)"
 check 'sales: its data and log read, each from its own pieces' 'yes yes yes yes' \
@@ -239,6 +344,26 @@ check 'sp_thresholdaction, which the threshold calls, not found (2812, severity 
 check 'the failed dump is not in the error log: its error (8009) went to whoever ran it' none "$(val errors error_count number=8009 | grep . || echo none)"
 check 'the Rep Agent: its connection failed (9214), and it aborted (9261, severity 20: severe)' 'yes yes number=9261 severity=20 yes' \
     "$(between "$(val errors error_count number=9214)" 1 100) $(between "$(val errors error_count number=9261)" 1 100) $(tags errors error_count number=9261) $(between "$(val errors severe_errors)" 1 100)"
+
+say 'The maintenance job: checkstorage, the threshold procedure, auditing.'
+printf 'wrong\nselect 1\ngo\n' | docker exec -i "$ctr" bash -c '. /opt/sybase/SYBASE.sh > /dev/null; isql -Uvigil_monitor -SMYSYBASE' > /dev/null 2>&1
+echo '(a login with a wrong password, for the audit)'
+run maint maintenance
+check 'it runs; dbccdb and the audit table readable' 'exit 0 1 1' "$(tail -n 1 "$work/maint.err") $(val maint dbcc_readable) $(val maint audit_readable)"
+check 'sales: checked, minutes ago at most; no fault, nothing aborted' 'yes 0 0 0' \
+    "$(between "$(val maint checkstorage_seconds db=sales)" 0 900) $(val maint checkstorage_hard_faults db=sales) $(val maint checkstorage_soft_faults db=sales) $(val maint checkstorage_aborted db=sales)"
+check 'broken: hard faults where its pages were written over; its soft faults and checks aborted read too' 'yes yes yes' \
+    "$(between "$(val maint checkstorage_hard_faults db=broken)" 1 10000) $(between "$(val maint checkstorage_soft_faults db=broken)" 0 10000) $(between "$(val maint checkstorage_aborted db=broken)" 0 10000)"
+check 'auditing on, writing: its last event seconds ago' '1 yes' "$(val maint auditing) $(between "$(val maint audit_last_event_seconds)" 0 120)"
+check 'the failed login (the wrong password, above) audited' yes "$(between "$(val maint audit_failed_logins)" 1 100)"
+check 'no sp_thresholdaction: the full log'"'"'s threshold called nothing' 0 "$(val maint threshold_procedure)"
+printf "use sybsystemprocs\ngo\ncreate procedure sp_thresholdaction @dbname varchar(30), @segmentname varchar(30), @space_left int, @status int as print 'threshold: %%1!, %%2!', @dbname, @segmentname\ngo\n" |
+    as_sa > "$work/threshold.out" 2>&1
+run maint2 maintenance
+check 'sp_thresholdaction made: read there' 1 "$(val maint2 threshold_procedure)"
+run maintnomon maintenance vigil_nomon "$work/nomon.pw"
+check 'a login that is no user in dbccdb or sybsecurity: those parts not readable, and the rest read' 'exit 0 0 0 1' \
+    "$(tail -n 1 "$work/maintnomon.err") $(val maintnomon dbcc_readable) $(val maintnomon audit_readable) $(val maintnomon auditing)"
 
 say 'A wrong password, nothing listening, a login without mon_role.'
 printf 'wrong\n' > "$work/monitor_bad.pw"
