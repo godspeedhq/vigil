@@ -1,0 +1,10 @@
+metric up 1
+metric buckets 3
+metric series 22
+metric shards 3
+metric disk_bytes 3685
+metric wal_bytes 3685
+metric cache_bytes 7481
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_queued 0

@@ -1,0 +1,2 @@
+status: http://127.0.0.1:18181/health answered HTTP 401: this login may not read it (INFLUXDB_USER and INFLUXDB_PASSWORD, or INFLUXDB_TOKEN)
+metric up 0

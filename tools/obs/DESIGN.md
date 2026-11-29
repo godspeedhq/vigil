@@ -2,7 +2,7 @@
 
 Nine packs from one source: `prometheus`, `alertmanager`, `grafana`, `loki`, `mimir`, `tempo`, `otelcol`, `victoriametrics` and `victorialogs`. They watch the things that watch everything else, and each stands on its own (packs never depend on each other). They are written together because all nine say what is wrong with them the same way: a page of metrics in Prometheus' text format, at `/metrics`.
 
-Other services that say what is wrong with them the same way are written here too, though they watch nothing: `etcd`, `openbao` (OpenBao and Vault; its status job reads their health pages with no token), `traefik` (its config job reads its API) and `nats` (NATS says what is wrong with it in JSON, so its jobs are all code). A pack's page may then carry its own "How it was tested" (`tested` in `pages.py`); the nine share one.
+Other services that say what is wrong with them the same way are written here too, though they watch nothing: `etcd`, `openbao` (OpenBao and Vault; its status job reads their health pages with no token), `traefik` (its config job reads its API), `nats` (NATS says what is wrong with it in JSON, so its jobs are all code) and `influxdb` (InfluxDB 2 and 3 have `/metrics`, under names of their own, and a reading named in both is their sum; InfluxDB 1 says what it counts at `/debug/vars`, in JSON one entry a line, which each job reads first with code `influxdb.py` writes for both shells). A pack's page may then carry its own "How it was tested" (`tested` in `pages.py`); the nine share one.
 
 `py tools/obs/gen.py .` writes them all; `py tools/obs/gen.py . loki` writes one.
 
@@ -49,3 +49,5 @@ The table is the same text in the bash script and the PowerShell one, and the tw
 - PowerShell: `continue` inside a `switch` leaves the switch, not the loop around it.
 - VictoriaLogs' `/insert/jsonline` answers 200 to anything, and keeps only what is sent as `application/stream+json` (the test's own loader had that wrong first).
 - A Grafana Viewer may list the data sources and ask each for its health. The health check answers 400, not 200, for one that does not answer.
+- InfluxDB 2.10's `http_api_requests_total` counts only the requests that succeed: its writes and queries refused are in `http_write_request_count` and `http_query_request_count`, by status. A task that fails every run leaves `task_scheduler_total_execute_failure` at 0; `task_executor_total_runs_complete{status="failed"}` counts it.
+- A check that a job "runs" must look at its stderr too: a generated awk program that did not parse printed its error and the job still exited 0, until the job was made to fail with it.

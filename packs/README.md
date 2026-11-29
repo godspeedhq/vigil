@@ -83,6 +83,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`systemd`](systemd/README.md) | systemd units on Linux: up or not, state, restarts (crash loops), how long running, memory; timers' last run and whether it succeeded; failed units by name | [packs/systemd/README.md](systemd/README.md) |
 | [`tcp`](tcp/README.md) | TCP ports of any host: whether each takes a connection, why not (refused, no such host, unreachable, timeout), how long connecting took | [packs/tcp/README.md](tcp/README.md) |
 | [`wireguard`](wireguard/README.md) | WireGuard on Linux: interfaces and peers, each peer's last handshake (stale, or never), bytes sent and received; never a key | [packs/wireguard/README.md](wireguard/README.md) |
+| [`influxdb`](influxdb/README.md) | InfluxDB 1, 2 and 3: up, healthy and ready, points written, failed and dropped (outside retention, past a series limit), write requests refused, queries that failed, series and the database with the most, shards, the WAL and cache, InfluxDB 2's tasks and 1's continuous queries and subscriptions that fail | [packs/influxdb/README.md](influxdb/README.md) |
 
 ## Service packs
 
@@ -399,6 +400,12 @@ TCP ports, the way a client meets them: for each `host:port` you list, a connect
 WireGuard tunnels on a Linux machine: each interface's peers, how long since each last completed a handshake (a peer that talks does so every two minutes; one past three minutes is stale), the peers that never connected, and the bytes each sent and received. It never reads a key: it runs three `wg show` commands that print none, as root through a sudoers rule for exactly those three. Linux.
 
 **Its page: [packs/wireguard/README.md](wireguard/README.md)**, with how to set it up, the rule, what to alert on, and how it was tested.
+
+### influxdb
+
+An InfluxDB server, 1, 2 or 3, from what it says about itself: up, its version, healthy and (InfluxDB 2) ready; the points it writes, and those that fail or are dropped, outside their retention or past a series limit, which only the writer is told of; write and query requests refused, queries that failed, logins refused; series and the database with the most, shards, the disk, the write-ahead log and cache; InfluxDB 2's task runs, InfluxDB 1's continuous queries and subscriptions, and those that fail. InfluxDB 1 and 2 need no login; InfluxDB 3 needs a token, or its health and metrics pages opened. Linux, macOS and Windows.
+
+**Its page: [packs/influxdb/README.md](influxdb/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
 ## Writing a pack
 

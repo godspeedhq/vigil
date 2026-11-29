@@ -1,0 +1,7 @@
+metric up 1
+metric queries_count 7
+metric queries_failed_count 4
+metric queries_active 0
+metric query_avg_ms 7.728387
+metric client_errors_count 4
+metric server_errors_count 0

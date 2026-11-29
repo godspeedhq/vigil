@@ -1,0 +1,9 @@
+metric up 1
+metric queries_count 11
+metric queries_active 0
+metric query_avg_ms 3.939618
+metric requests_count 25
+metric client_errors_count 6
+metric server_errors_count 0
+metric auth_failed_count 1
+metric panics_count 0

@@ -1,0 +1,12 @@
+metric up 1
+metric databases 3
+metric series 46
+metric series_max_database 26
+metric measurements 14
+metric shards 3
+metric disk_bytes 16648
+metric wal_bytes 16648
+metric cache_bytes 56559
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_failed_count 0
