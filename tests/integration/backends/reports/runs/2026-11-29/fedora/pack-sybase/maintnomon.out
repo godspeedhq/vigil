@@ -1,0 +1,4 @@
+metric threshold_procedure 1
+metric dbcc_readable 0
+metric auditing 1
+metric audit_readable 0

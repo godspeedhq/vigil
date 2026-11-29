@@ -1,23 +1,30 @@
 metric up 1
 metric info 1 server=ASE1 version=16.0_SP02_PL02
-metric uptime_seconds 57
+metric uptime_seconds 82
 metric engines 1
 metric connections 21
 metric connections_max 25
 metric connections_pct 84.00
 metric blocked 1
-metric longest_blocked_seconds 39
+metric longest_blocked_seconds 65
 metric blockers 1
-metric open_transactions 2
-metric oldest_transaction_seconds 41
+metric open_transactions 3
+metric oldest_transaction_seconds 67
 metric monitoring 1
-metric transactions_count 1731
+metric transactions_count 1767
 metric deadlocks_count 1
 metric lock_waits_count 1
-metric cache_hit_pct 99.26 cache=default_data_cache
-metric cache_logical_reads_count 67882 cache=default_data_cache
-metric cache_physical_reads_count 500 cache=default_data_cache
-metric resource_used_pct 0.96 resource=additional_network_memory
+metric cache_hit_pct 98.18 cache=default_data_cache
+metric cache_logical_reads_count 84920 cache=default_data_cache
+metric cache_physical_reads_count 1542 cache=default_data_cache
+metric procedure_cache_hit_pct 80.23
+metric procedure_cache_requests_count 86
+metric procedure_cache_loads_count 17
+metric procedure_cache_stalls_count 0
+metric statement_monitoring 1
+metric statements_running 20
+metric longest_statement_seconds 68
+metric resource_used_pct 0.97 resource=additional_network_memory
 metric resource_reuse_count 0 resource=additional_network_memory
 metric resource_used_pct 0.00 resource=audit_queue_size
 metric resource_reuse_count 0 resource=audit_queue_size
@@ -25,23 +32,23 @@ metric resource_used_pct 0.00 resource=compression_info_pool_siz
 metric resource_reuse_count 0 resource=compression_info_pool_siz
 metric resource_used_pct 0.00 resource=disk_i_o_structures
 metric resource_reuse_count 0 resource=disk_i_o_structures
-metric resource_used_pct 2.91 resource=heap_memory_per_user
+metric resource_used_pct 3.34 resource=heap_memory_per_user
 metric resource_reuse_count 0 resource=heap_memory_per_user
-metric resource_used_pct 29.92 resource=kernel_resource_memory
+metric resource_used_pct 29.94 resource=kernel_resource_memory
 metric resource_reuse_count 0 resource=kernel_resource_memory
 metric resource_used_pct 0.00 resource=max_cis_remote_connection
 metric resource_reuse_count 0 resource=max_cis_remote_connection
-metric resource_used_pct 73.41 resource=max_memory
+metric resource_used_pct 80.20 resource=max_memory
 metric resource_reuse_count 0 resource=max_memory
 metric resource_used_pct 20.00 resource=max_number_network_listen
 metric resource_reuse_count 0 resource=max_number_network_listen
-metric resource_used_pct 0.00 resource=memory_per_worker_process
+metric resource_used_pct 37.11 resource=memory_per_worker_process
 metric resource_reuse_count 0 resource=memory_per_worker_process
 metric resource_used_pct 8.25 resource=number_of_alarms
 metric resource_reuse_count 0 resource=number_of_alarms
 metric resource_used_pct 0.00 resource=number_of_aux_scan_descri
 metric resource_reuse_count 0 resource=number_of_aux_scan_descri
-metric resource_used_pct 70.00 resource=number_of_devices
+metric resource_used_pct 36.67 resource=number_of_devices
 metric resource_reuse_count 0 resource=number_of_devices
 metric resource_used_pct 0.00 resource=number_of_dtx_participant
 metric resource_reuse_count 0 resource=number_of_dtx_participant
@@ -49,19 +56,19 @@ metric resource_used_pct 54.76 resource=number_of_java_sockets
 metric resource_reuse_count 0 resource=number_of_java_sockets
 metric resource_used_pct 0.00 resource=number_of_large_i_o_buffe
 metric resource_reuse_count 0 resource=number_of_large_i_o_buffe
-metric resource_used_pct 2.87 resource=number_of_locks
+metric resource_used_pct 2.99 resource=number_of_locks
 metric resource_reuse_count 0 resource=number_of_locks
-metric resource_used_pct 0.00 resource=number_of_mailboxes
+metric resource_used_pct 16.67 resource=number_of_mailboxes
 metric resource_reuse_count 0 resource=number_of_mailboxes
 metric resource_used_pct 0.00 resource=number_of_messages
 metric resource_reuse_count 0 resource=number_of_messages
-metric resource_used_pct 83.33 resource=number_of_open_databases
-metric resource_reuse_count 0 resource=number_of_open_databases
-metric resource_used_pct 4.40 resource=number_of_open_indexes
+metric resource_used_pct 100.00 resource=number_of_open_databases
+metric resource_reuse_count 2 resource=number_of_open_databases
+metric resource_used_pct 8.80 resource=number_of_open_indexes
 metric resource_reuse_count 0 resource=number_of_open_indexes
-metric resource_used_pct 5.40 resource=number_of_open_objects
+metric resource_used_pct 9.80 resource=number_of_open_objects
 metric resource_reuse_count 0 resource=number_of_open_objects
-metric resource_used_pct 4.40 resource=number_of_open_partitions
+metric resource_used_pct 8.80 resource=number_of_open_partitions
 metric resource_reuse_count 0 resource=number_of_open_partitions
 metric resource_used_pct 0.00 resource=number_of_remote_connecti
 metric resource_reuse_count 0 resource=number_of_remote_connecti
@@ -73,11 +80,13 @@ metric resource_used_pct 0.00 resource=number_of_sort_buffers
 metric resource_reuse_count 0 resource=number_of_sort_buffers
 metric resource_used_pct 84.00 resource=number_of_user_connection
 metric resource_reuse_count 0 resource=number_of_user_connection
+metric resource_used_pct 0.00 resource=number_of_worker_processe
+metric resource_reuse_count 0 resource=number_of_worker_processe
 metric resource_used_pct 0.00 resource=partition_groups
 metric resource_reuse_count 0 resource=partition_groups
 metric resource_used_pct 0.00 resource=permission_cache_entries
 metric resource_reuse_count 0 resource=permission_cache_entries
-metric resource_used_pct 36.45 resource=procedure_cache_size
+metric resource_used_pct 39.36 resource=procedure_cache_size
 metric resource_reuse_count 0 resource=procedure_cache_size
 metric resource_used_pct 0.00 resource=size_of_global_fixed_heap
 metric resource_reuse_count 0 resource=size_of_global_fixed_heap

@@ -27,10 +27,15 @@ sql() { { sed -n 's/^sqlsrv.sa_password: *//p' "$rs"; printf 'set nocount on\ngo
 # name: the server's name, as it says it.
 name() { printf 'select @@servername\ngo\n' | sql 2> /dev/null | tr -d ' \r' | grep -v '^$' | tail -n 1; }
 
+# start: until ASE has recovered every database (it takes logins before:
+# a database not yet recovered answers Msg 921), as its log says.
 start() {
+    local n
+    n=$(wc -l < "$log" 2> /dev/null || echo 0)
     sh /opt/sybase/ASE-16_0/install/RUN_MYSYBASE > /dev/null 2>&1 &
-    for _ in $(seq 1 120); do
-        printf 'select 1\ngo\n' | sql 2> /dev/null | grep -q '^ *1 *$' && return 0
+    for _ in $(seq 1 180); do
+        tail -n +"$((n + 1))" "$log" 2> /dev/null | grep -q 'Recovery complete\.' &&
+            printf 'select 1\ngo\n' | sql 2> /dev/null | grep -q '^ *1 *$' && return 0
         sleep 1
     done
     echo 'ASE did not start: the end of its log:' >&2

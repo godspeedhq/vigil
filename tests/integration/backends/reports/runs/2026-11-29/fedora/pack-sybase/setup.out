@@ -26,8 +26,6 @@ Database 'fill' is now online.
 CREATE DATABASE: allocating 1536 logical pages (24.0 megabytes) on disk 'app_data' (1536 logical pages requested).
 CREATE DATABASE: allocating 256 logical pages (4.0 megabytes) on disk 'app_log' (256 logical pages requested).
 Database 'ro' is now online.
-CREATE DATABASE: allocating 1536 logical pages (24.0 megabytes) on disk 'app_data' (1536 logical pages requested).
-CREATE DATABASE: allocating 256 logical pages (4.0 megabytes) on disk 'app_log' (256 logical pages requested).
 Database option 'read only' turned ON for database 'ro'.
 Running CHECKPOINT on database 'ro' for option 'read only' to take effect.
 (return status = 0)
