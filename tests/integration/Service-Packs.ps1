@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2185,6 +2185,91 @@ try {
             Start-Sleep -Seconds 3
         }
         Test-Equal 'ntp: metrics reach the backend, each server by target' 'True True' "$([string]($prom -match '(?m)^ntp_max_offset_ms\{')) $([string]($prom -match '(?m)^ntp_offset_ms\{.*target='))"
+    }
+    # --- db2 ---------------------------------------------------------------
+    # IBM Db2 in trouble on purpose (a session waiting for a lock, the log
+    # full), through Vigil, as scripts/run-db2.sh sets it up (held, with
+    # VIGIL_IT_DB2_HOLD, and reached through a tunnel): VIGIL_IT_DB2_HOST,
+    # _PORT and _DATABASE, _PASSWORD vigilmon's, _CLIDRIVER IBM's CLI driver.
+    if (-not $env:VIGIL_IT_DB2_HOST -or -not $env:VIGIL_IT_DB2_DATABASE -or -not $env:VIGIL_IT_DB2_PASSWORD) { Write-Host '  SKIP  db2: set VIGIL_IT_DB2_HOST, VIGIL_IT_DB2_DATABASE and VIGIL_IT_DB2_PASSWORD (scripts/run-db2.sh sets them up)' }
+    elseif (-not $env:VIGIL_IT_DB2_CLIDRIVER -or -not (Test-Path -LiteralPath (Join-Path $env:VIGIL_IT_DB2_CLIDRIVER 'bin\db2cli.exe'))) { Write-Host '  SKIP  db2: db2cli.exe is not here (VIGIL_IT_DB2_CLIDRIVER names the driver''s folder)' }
+    else {
+        $p = 'db2'
+        $pw = $env:VIGIL_IT_DB2_PASSWORD
+        $dport = if ($env:VIGIL_IT_DB2_PORT) { $env:VIGIL_IT_DB2_PORT } else { '50000' }
+        foreach ($v in 'HOST', 'PORT', 'DATABASE', 'USER', 'PASSWORD', 'CLIDRIVER') { Remove-Item "Env:\DB2_$v" -ErrorAction SilentlyContinue }
+        Write-Host "${p}: $($env:VIGIL_IT_DB2_HOST):$dport/$($env:VIGIL_IT_DB2_DATABASE) as vigilmon"
+        $ck = Join-Path $root "packs\$p"
+        $cjobs = @(([System.IO.File]::ReadAllLines((Join-Path $ck 'pack.config')) | Where-Object { $_ -match '^\[job\.(\w+)\]' } | ForEach-Object { $Matches[1] }))
+        $cn = $cjobs.Count
+        $on = {
+            $list = (Invoke-Vigil pack list).Text
+            $st = @($list.Split("`n") | Where-Object { $_ -match "^\s*${p}_\w+\s" } | ForEach-Object { ($_.Trim() -split '\s+')[1] })
+            (@($st | Group-Object | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Count)" })) -join ' '
+        }
+        Test-Equal "${p}: off until enabled" "off=$cn" (& $on)
+        $r = Invoke-Vigil pack enable $p
+        Test-Equal "${p}: enabled" '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal "${p}: its jobs are on" "on=$cn" (& $on)
+        $cfg = Join-Path $root 'config\vigil.config'
+        Test-Equal "${p}: the password is a secret reference, on every job" ([string]$cn) ([string]([regex]::Matches([System.IO.File]::ReadAllText($cfg), '(?m)^secret\s*=\s*DB2_PASSWORD=secret:DB2_MONITOR_PASSWORD')).Count)
+        # A logon with no password (SSH with a key) cannot use the secret
+        # store: then the jobs take it by an env: reference.
+        $cenv = $false
+        Set-VigilSecret 'DB2_MONITOR_PASSWORD' $pw
+        if ((Invoke-Vigil secret list).Text -notmatch 'DB2_MONITOR_PASSWORD') {
+            $cenv = $true
+            Write-Host "  note  ${p}: this logon cannot use the secret store (it has no password): the jobs take the password by env:VIGIL_IT_DB2_PASSWORD"
+            [System.IO.File]::WriteAllText($cfg, ([System.IO.File]::ReadAllText($cfg) -replace '(?m)^(secret\s*=\s*DB2_PASSWORD=)secret:DB2_MONITOR_PASSWORD', '${1}env:VIGIL_IT_DB2_PASSWORD'))
+        }
+        Set-Env 'DB2_HOST' $env:VIGIL_IT_DB2_HOST
+        Set-Env 'DB2_PORT' $dport
+        Set-Env 'DB2_DATABASE' $env:VIGIL_IT_DB2_DATABASE
+        # DB2_CLIDRIVER is not in the pack's env lines: one for each job.
+        $lines = New-Object 'System.Collections.Generic.List[string]'
+        foreach ($l in [System.IO.File]::ReadAllLines($cfg)) {
+            $lines.Add($l)
+            if ($l -match '^env\s*=\s*DB2_HOST=') { $lines.Add('env         = DB2_CLIDRIVER=' + $env:VIGIL_IT_DB2_CLIDRIVER) }
+        }
+        [System.IO.File]::WriteAllText($cfg, (($lines -join "`n") + "`n"))
+        $r = Invoke-Vigil precheck
+        Test-Equal "${p}: precheck is happy" '0' ([string]$r.Code)
+        $failed = @()
+        foreach ($j in $cjobs) { if ([string](Invoke-Vigil run "${p}_$j").Code -ne '0') { $failed += $j } }
+        Test-Equal "${p}: every job runs" '' ($failed -join ' ')
+        foreach ($j in $failed) { Show-LastRun "${p}_$j" }
+        Test-Equal "${p}: up; an application waiting for a lock" '1 True' "$(Get-Printed "${p}_status" up) $([string]([int](Get-Printed "${p}_status" lock_waiting) -gt 0))"
+        Test-Equal "${p}: the log nearly full" 'True' ([string]([double](Get-Printed "${p}_storage" log_used_pct) -gt 80))
+        Show-LastRun "${p}_status"
+        if ($cenv) { $keep = $pw; $env:VIGIL_IT_DB2_PASSWORD = 'not-the-password' }
+        else { Set-VigilSecret 'DB2_MONITOR_PASSWORD' 'not-the-password' }
+        Test-Equal "${p}: a wrong password fails the run" '2' ([string](Invoke-Vigil run "${p}_backups").Code)
+        Test-Equal "${p}: and says why" 'True' (Test-Said "${p}_backups" 'SQL30082N')
+        if ($cenv) { $env:VIGIL_IT_DB2_PASSWORD = $keep } else { Set-VigilSecret 'DB2_MONITOR_PASSWORD' $pw }
+        Set-Env 'DB2_PORT' '1'
+        Test-Equal "${p}: a database that does not answer still runs" '0' ([string](Invoke-Vigil run "${p}_status").Code)
+        Test-Equal "${p}: and reads as up 0" '0' (Get-Printed "${p}_status" up)
+        Set-Env 'DB2_PORT' $dport
+        [void](Invoke-Vigil run "${p}_status")
+        [void](Invoke-Vigil run "${p}_storage")
+        $leaks = @()
+        foreach ($d in 'logs', 'state', 'spool', 'metrics') {
+            foreach ($f in Get-ChildItem -LiteralPath (Join-Path $root $d) -Recurse -File -ErrorAction SilentlyContinue) {
+                if ([System.IO.File]::ReadAllText($f.FullName).Contains($pw)) { $leaks += $f.Name }
+            }
+        }
+        if ([System.IO.File]::ReadAllText($cfg).Contains($pw)) { $leaks += 'vigil.config' }
+        Test-Equal "${p}: the password is written nowhere" '' ($leaks -join ' ')
+        $prom = ''
+        foreach ($i in 1..20) {
+            [void](Invoke-Vigil supervise --once)
+            $pf = Join-Path $root 'metrics\vigil.prom'
+            if (Test-Path -LiteralPath $pf) { $prom = [System.IO.File]::ReadAllText($pf) }
+            if ($prom -match "(?m)^${p}_storage_tablespace_normal\{") { break }
+            Start-Sleep -Seconds 3
+        }
+        Test-Equal "${p}: metrics reach the backend, each tablespace by name" 'True' ([string](($prom -match "(?m)^${p}_up\{") -and ($prom -match "(?m)^${p}_storage_tablespace_normal\{.*tablespace=")))
     }
 }
 finally {

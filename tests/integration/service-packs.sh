@@ -147,6 +147,12 @@
 #   VIGIL_IT_NTP                         NTP servers for the ntp pack, separated
 #                                        by spaces, with VIGIL_IT_NTP_DOWN (how
 #                                        many are down) (scripts/run-ntp.sh)
+#   VIGIL_IT_DB2_HOST                    IBM Db2 for the db2 pack, with
+#                                        VIGIL_IT_DB2_DATABASE,
+#                                        VIGIL_IT_DB2_PASSWORD (vigilmon's) and
+#                                        VIGIL_IT_DB2_CLIDRIVER (the CLI
+#                                        driver's folder) (run in the client
+#                                        of scripts/run-db2.sh)
 #   VIGIL_IT_SYBASE_SERVER               SAP ASE for the sybase pack (host:port),
 #                                        with VIGIL_IT_SYBASE_PASSWORD
 #                                        (vigil_monitor's) and
@@ -237,7 +243,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2259,6 +2265,42 @@ else
     check 'sybase: the password in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_SYBASE_PASSWORD" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
 fi
 
+# --- db2 --------------------------------------------------------------------
+# IBM Db2 in trouble on purpose (a session waiting for a lock, the log
+# full), through Vigil, as scripts/run-db2.sh sets it up, in its client.
+if [ -z "${VIGIL_IT_DB2_HOST-}" ] || [ -z "${VIGIL_IT_DB2_PASSWORD-}" ] || [ -z "${VIGIL_IT_DB2_DATABASE-}" ]; then
+    printf '  SKIP  db2: set VIGIL_IT_DB2_HOST, VIGIL_IT_DB2_DATABASE and VIGIL_IT_DB2_PASSWORD (scripts/run-db2.sh runs it in its client)\n'
+else
+    unset DB2_HOST DB2_PORT DB2_DATABASE DB2_USER DB2_PASSWORD DB2_CLIDRIVER
+    djobs=$(sed -n 's/^\[job\.\(.*\)\]$/\1/p' "$repo/packs/db2/pack.config")
+    dn=$(printf '%s\n' $djobs | wc -l | tr -d ' ')
+    djobs_on() { vigil pack list | awk '$1 ~ /^db2_/ { print $2 }' | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//'; }
+    check 'db2: off until enabled' "off=$dn" "$(djobs_on)"
+    out=$(vigil pack enable db2 2>&1)
+    check 'db2: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'db2: its jobs are on' "on=$dn" "$(djobs_on)"
+    check 'db2: it names the secret it needs, not set' yes "$(printf '%s\n' "$out" | grep -q 'needs secret:DB2_MONITOR_PASSWORD: not set' && echo yes || echo no)"
+    check 'db2: the password is a secret reference, on every job' "$dn" "$(grep -c '^secret *= DB2_PASSWORD=secret:DB2_MONITOR_PASSWORD' "$root/config/vigil.config")"
+    printf '%s' "$VIGIL_IT_DB2_PASSWORD" | vigil secret set DB2_MONITOR_PASSWORD --stdin > /dev/null
+    set_env DB2_HOST "$VIGIL_IT_DB2_HOST"
+    set_env DB2_DATABASE "$VIGIL_IT_DB2_DATABASE"
+    # DB2_CLIDRIVER is not in the pack's env lines: one for each job.
+    if [ -n "${VIGIL_IT_DB2_CLIDRIVER-}" ]; then
+        awk -v c="$VIGIL_IT_DB2_CLIDRIVER" '{ print } /^env *= DB2_HOST=/ { print "env         = DB2_CLIDRIVER=" c }' \
+            "$root/config/vigil.config" > "$work/vigil.config" && cp "$work/vigil.config" "$root/config/vigil.config"
+    fi
+    check 'db2: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    [ "$(grep -c FAIL "$work/precheck")" -eq 0 ] || sed 's/^/        /' "$work/precheck"
+    failed=''
+    for j in $djobs; do vigil run "db2_$j" > "$work/out" 2>&1 || failed="$failed $j"; done
+    check 'db2: every job runs' '' "$failed"
+    check 'db2: up' 1 "$(printed db2_status up)"
+    check 'db2: an application waiting for a lock' yes "$(awk -v b="$(printed db2_status lock_waiting)" 'BEGIN { print (b > 0) ? "yes" : "no" }')"
+    check 'db2: the log nearly full' yes "$(awk -v b="$(printed db2_storage log_used_pct)" 'BEGIN { print (b > 80) ? "yes" : "no" }')"
+    check 'db2: the password in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_DB2_PASSWORD" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
+fi
+
 # --- wireguard --------------------------------------------------------------
 # Where WireGuard runs and this account has the pack's sudoers rule (the hub
 # of scripts/run-wireguard.sh): enabled, precheck, the job, what it read.
@@ -2305,6 +2347,10 @@ fi
 if [ -n "${VIGIL_IT_NTP-}" ]; then
     for _ in $(seq 1 20); do grep -q '^ntp_offset_ms{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
     check 'ntp: metrics reach the backend, each server by target' yes "$(grep -q '^ntp_max_offset_ms{' "$root/metrics/vigil.prom" && grep -q '^ntp_offset_ms{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
+fi
+if [ -n "${VIGIL_IT_DB2_HOST-}" ] && [ -n "${VIGIL_IT_DB2_PASSWORD-}" ] && [ -n "${VIGIL_IT_DB2_DATABASE-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^db2_storage_tablespace_normal{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'db2: metrics reach the backend, each tablespace by name' yes "$(grep -q '^db2_up{' "$root/metrics/vigil.prom" && grep -q '^db2_storage_tablespace_normal{.*tablespace=' "$root/metrics/vigil.prom" && echo yes || echo no)"
 fi
 if [ -n "${VIGIL_IT_SYBASE_SERVER-}" ] && [ -n "${VIGIL_IT_SYBASE_PASSWORD-}" ]; then
     for _ in $(seq 1 20); do grep -q '^sybase_database_log_full{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
