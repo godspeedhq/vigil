@@ -1,0 +1,3 @@
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4

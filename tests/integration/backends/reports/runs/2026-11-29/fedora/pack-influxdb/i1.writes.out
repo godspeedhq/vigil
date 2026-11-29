@@ -1,0 +1,9 @@
+metric up 1
+metric points_written_count 400
+metric points_failed_count 0
+metric points_dropped_count 151
+metric write_requests_count 9
+metric write_bytes_count 9265
+metric write_requests_active 0
+metric write_errors_count 1
+metric write_timeouts_count 0

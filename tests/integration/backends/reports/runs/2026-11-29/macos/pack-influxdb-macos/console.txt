@@ -1,0 +1,237 @@
+== pack-influxdb-macos
+date     2026-11-29
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    7ba29a9 (deployed copy)
+servers  run-influxdb.sh's InfluxDB 1.11.8 (i1) and 2.10.1 (i2), held on the Fedora test machine, and InfluxDB 3 Core 3.12.3 on the HP test machine (i3, a token for every page; i3o, its health and metrics pages open), through SSH tunnels on 127.0.0.1:18086, 18087, 18181 and 18182
+compare  each job's readings, names and tags, with what the Linux scripts printed against the same servers just before
+
+bash 3.2.57(1)-release on macOS 12.7.6
+
+$ INFLUXDB_URL=http://127.0.0.1:18086 bash packs/influxdb/macos/status.sh
+metric up 1
+metric info 1 version=1.11.8 line=1.x
+metric health 1
+metric uptime_seconds 526
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18086 bash packs/influxdb/macos/writes.sh
+metric up 1
+metric points_written_count 400
+metric points_failed_count 0
+metric points_dropped_count 151
+metric write_requests_count 9
+metric write_bytes_count 9265
+metric write_requests_active 0
+metric write_errors_count 1
+metric write_timeouts_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18086 bash packs/influxdb/macos/queries.sh
+metric up 1
+metric queries_count 60
+metric queries_active 0
+metric query_avg_ms 0.819696
+metric requests_count 67
+metric client_errors_count 6
+metric server_errors_count 0
+metric auth_failed_count 1
+metric panics_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18086 bash packs/influxdb/macos/storage.sh
+metric up 1
+metric databases 3
+metric series 46
+metric series_max_database 26
+metric measurements 14
+metric shards 3
+metric disk_bytes 261655
+metric wal_bytes 261655
+metric cache_bytes 239231
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_failed_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18086 bash packs/influxdb/macos/tasks.sh
+metric up 1
+metric continuous_queries_ok_count 0
+metric continuous_queries_failed_count 51
+metric subscriptions 1
+metric subscription_points_count 0
+metric subscription_failures_count 6
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18087 bash packs/influxdb/macos/status.sh
+metric up 1
+metric info 1 version=2.10.1 line=2.x
+metric health 1
+metric health_checks_failed 0
+metric ready 1
+metric uptime_seconds 528
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18087 bash packs/influxdb/macos/writes.sh
+metric up 1
+metric points_written_count 253
+metric points_failed_count 0
+metric points_dropped_count 1
+metric write_requests_count 4
+metric write_requests_failed_count 3
+metric write_bytes_count 3627
+metric write_timeouts_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18087 bash packs/influxdb/macos/queries.sh
+metric up 1
+metric queries_count 56
+metric queries_failed_count 53
+metric queries_active 0
+metric query_avg_ms 7.42247
+metric client_errors_count 4
+metric server_errors_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18087 bash packs/influxdb/macos/storage.sh
+metric up 1
+metric buckets 3
+metric series 22
+metric shards 3
+metric disk_bytes 39345
+metric wal_bytes 39345
+metric cache_bytes 55564
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_queued 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18087 bash packs/influxdb/macos/tasks.sh
+metric up 1
+metric task_runs_count 52
+metric task_runs_failed_count 52
+metric task_runs_active 0
+metric task_workers_busy_pct 0
+metric task_queue_used_pct 0
+metric task_schedule_failures_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18181 bash packs/influxdb/macos/status.sh
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 1352
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18181 bash packs/influxdb/macos/writes.sh
+metric up 1
+metric points_written_count 804
+metric points_failed_count 8
+metric write_requests_count 28
+metric write_requests_failed_count 24
+metric write_bytes_count 13624
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18181 bash packs/influxdb/macos/queries.sh
+metric up 1
+metric queries_count 16
+metric queries_failed_count 4
+metric query_avg_ms 5.063418
+metric requests_count 143
+metric client_errors_count 71
+metric server_errors_count 0
+metric panics_count 0
+metric query_memory_used_pct 0
+metric query_out_of_memory_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18181 bash packs/influxdb/macos/storage.sh
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18181 bash packs/influxdb/macos/tasks.sh
+metric up 1
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18182 bash packs/influxdb/macos/status.sh
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 1355
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18182 bash packs/influxdb/macos/writes.sh
+metric up 1
+metric points_written_count 804
+metric points_failed_count 8
+metric write_requests_count 28
+metric write_requests_failed_count 24
+metric write_bytes_count 13624
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18182 bash packs/influxdb/macos/queries.sh
+metric up 1
+metric queries_count 16
+metric queries_failed_count 4
+metric query_avg_ms 6.18637
+metric requests_count 139
+metric client_errors_count 64
+metric server_errors_count 0
+metric panics_count 0
+metric query_memory_used_pct 0
+metric query_out_of_memory_count 0
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18182 bash packs/influxdb/macos/storage.sh
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4
+exit 0
+
+$ INFLUXDB_URL=http://127.0.0.1:18182 bash packs/influxdb/macos/tasks.sh
+metric up 1
+exit 0
+
+  PASS  every job against every server: the same names and tags as the Linux scripts, nothing on stderr
+  PASS  i1: InfluxDB 1: points dropped; the continuous query and the subscription failing
+  PASS  i2: ready; the failing task counted; write requests refused
+  PASS  i3 (its token) and i3o (none): InfluxDB 3 Core, lines rejected
+  PASS  i3, no token: the run fails, saying the login may not read it
+        status: http://127.0.0.1:18181/health answered HTTP 401: this login may not read it (INFLUXDB_USER and INFLUXDB_PASSWORD, or INFLUXDB_TOKEN)
+        metric up 0
+  PASS  nothing listening: up 0, the run succeeding
+  PASS  the token in nothing the jobs printed
+
+# The pack through Vigil, against i1 (and, for up 0, a port nothing listens on).
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+influxdb: INFLUXDB_URL=http://127.0.0.1:18086
+  PASS  influxdb: off until enabled
+  PASS  influxdb: enabled
+        on: influxdb_status
+        on: influxdb_writes
+        on: influxdb_queries
+        on: influxdb_storage
+        on: influxdb_tasks
+        needs its address, where it is not http://localhost:8086 (InfluxDB 3 listens on 8181): env = INFLUXDB_URL=... on each job (https, and INFLUXDB_CACERT when its CA is not one the system trusts)
+        needs InfluxDB 3: a token (secret = INFLUXDB_TOKEN=secret:INFLUXDB_TOKEN), as every page of it asks one, unless it is started with --disable-authz health,ping,metrics (packs/influxdb/README.md says which to choose); InfluxDB 1 and 2 need none: their health and metrics pages answer anyone
+        needs on each server: each reports itself; for its CPU and memory: the base pack's processes job
+        settings in vigil.config: INFLUXDB_URL= INFLUXDB_USER= INFLUXDB_CACERT=
+  PASS  influxdb: it says CPU and memory are the base pack's
+  PASS  influxdb: its jobs are on
+  PASS  influxdb: precheck is happy
+        status: 4 lines
+        writes: 9 lines
+        queries: 9 lines
+        storage: 12 lines
+        tasks: 6 lines
+  PASS  influxdb: every job runs
+  PASS  influxdb: answers
+  PASS  influxdb: a server that does not answer still runs
+  PASS  influxdb: and reads as up 0
+  PASS  influxdb: metrics reach the backend
+12 passed, 0 failed
+
+7 passed, 0 failed

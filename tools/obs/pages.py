@@ -488,6 +488,65 @@ PAGES['nats'] = dict(
 """,
     found="Each server of a cluster lists the streams and consumers it holds a replica of, and only the leader's view of the replicas is current: a follower showed a healthy replica as not current. So the pack reads a stream or a consumer only on the server that leads it, and a cluster's are counted once. Route pooling (2.10 and later) opens several connections to each server, so `num_routes` read 8 for two peers: the pack counts the servers by name. A server with JetStream off still answers `/jsz`, with `disabled` and a configuration of zeros. After a new meta leader is elected, it takes a few seconds to mark a stopped server offline: right after n3 (the old leader) stopped, the new one still counted it current.")
 
+PAGES['influxdb'] = dict(
+    intro="An InfluxDB server, 1, 2 or 3, from what it says about itself. The pack reads whether it answers, its "
+          "version, whether it says it is healthy and, for InfluxDB 2, ready. The points it writes, and those that "
+          "fail or are dropped: outside their retention, past a series limit. Its write and query requests and "
+          "those refused; its queries and those that failed; logins refused. Its series, the database with the "
+          "most, its shards and the disk they take, its write-ahead log and cache, compactions and writes to them "
+          "that failed. InfluxDB 2's task runs and those that failed; InfluxDB 1's continuous queries and "
+          "subscriptions. InfluxDB 3's lines rejected, its query memory, and its object store's errors.",
+    why="InfluxDB keeps answering while what is written to it goes nowhere. A point older than its retention, or a "
+        "write that would pass InfluxDB 1's series limit, is dropped, and only the writer is told; a writer that "
+        "logs its errors nowhere loses data with no one the wiser. A task or a continuous query whose bucket or "
+        "database is gone fails each time it runs, and the downsampled data a dashboard reads simply stops "
+        "(InfluxDB 1 logs that failure at level info). A subscription to a Kapacitor that is not there fails with "
+        "every write. And InfluxDB 2 says on `/health` that it is healthy while it is still starting, refusing "
+        "every write until it is ready. Each of these is in what it counts, and the pack reads it.",
+    setup=["`vigil pack enable influxdb`, and, where it is not `http://localhost:8086`, set `INFLUXDB_URL` in the "
+           "jobs' `env` lines (InfluxDB 3 listens on `8181`).",
+           "**InfluxDB 1 and 2 need no login**: their `/health`, `/ready`, `/metrics` and (InfluxDB 1) `/debug/vars` "
+           "answer anyone, authentication on or not. That is also true for anyone else who can reach the port: "
+           "`/debug/vars` names every database. Keep the port where only those who should can reach it. (InfluxDB 1 "
+           "with `pprof-auth-enabled` asks a login there: set `INFLUXDB_USER` and a `secret = "
+           "INFLUXDB_PASSWORD=secret:INFLUXDB_PASSWORD` line.)",
+           "**InfluxDB 3 asks a token for every page**, its health and metrics included, and InfluxDB 3 Core has "
+           "only one kind of token: an admin token. Rather than give Vigil that, start it with "
+           "`--disable-authz health,ping,metrics`, and the pack needs no token at all. Otherwise: "
+           "`vigil secret set INFLUXDB_TOKEN`, and a `secret = INFLUXDB_TOKEN=secret:INFLUXDB_TOKEN` line on each job."],
+    reports={
+        'status': 'Up or not; its version and line (1.x, 2.x, 3-core, 3-enterprise); healthy, and InfluxDB 2\'s checks that fail; InfluxDB 2 ready or still starting; since it started',
+        'writes': 'Points written, failed, and dropped (outside their retention, past a series limit); write requests and those refused; bytes; writes to its shards that failed or timed out',
+        'queries': 'Queries run, failed and running; on average, how long; requests refused (4xx) and failed (5xx); logins refused (InfluxDB 1); panics; InfluxDB 3\'s query memory and queries stopped for want of it',
+        'storage': 'Databases or buckets; series, and InfluxDB 1\'s database with the most; measurements; shards and the disk they take; the write-ahead log and cache; writes to them and compactions that failed; InfluxDB 3\'s Parquet cache and object store errors',
+        'tasks': 'InfluxDB 2\'s task runs, failed and running, its workers and queue; InfluxDB 1\'s continuous queries and those that failed, its subscriptions and the sends that failed',
+    },
+    alerts=[
+        ('`influxdb.up`, `health`', '1', '', '0', '`up 0` where nothing listened; `health 1` on all four servers'),
+        ('`influxdb.ready`', '1', '', '0 for minutes: it refuses writes until it has read its shards', '0 at InfluxDB 2\'s first start, with `health 1`; then 1'),
+        ('`influxdb.writes.points_dropped_count`', 'Flat', 'Rising: points outside their retention, or past the series limit', '', '151 on InfluxDB 1: a point 3 days old in a 1 h policy, and 150 series past a limit of 100; 1 on InfluxDB 2'),
+        ('`influxdb.writes.write_requests_failed_count`', 'Flat', 'Rising: a writer refused', '', '3 on InfluxDB 2 (a line that does not parse, a bucket not there, the old point; not the wrong token); 6 or more on InfluxDB 3'),
+        ('`influxdb.writes.points_failed_count`', 'Flat', '', 'Rising: writes to its shards fail', '2 on InfluxDB 3: the two lines of three that did not parse'),
+        ('`influxdb.queries.queries_failed_count`', 'Flat', 'Rising: a dashboard or task whose query no longer works', '', '4 on InfluxDB 2 (a query that does not parse, and the failing task\'s runs)'),
+        ('`influxdb.queries.auth_failed_count`', 'Flat', 'Rising: a stale password, or someone guessing', '', '1 on InfluxDB 1, for a wrong password'),
+        ('`influxdb.storage.series`, `series_max_database`', 'Steady', 'Growing without end: a tag whose values never repeat; near max-series-per-database', '', '46 series, 26 in the largest database (InfluxDB 1)'),
+        ('`influxdb.storage.compactions_failed_count`, `wal_writes_failed_count`, `cache_writes_failed_count`', 'Flat', '', 'Rising: a disk full or failing', '0'),
+        ('`influxdb.storage.object_store_errors_count`', 'Flat after start', '', 'Rising', '4 on a new InfluxDB 3, from the files it looks for at start (not there yet), and then flat'),
+        ('`influxdb.tasks.task_runs_failed_count`', 'Flat', '', 'Rising: downsampled data is no longer written', 'Every run of the task that reads a bucket not there (InfluxDB 2)'),
+        ('`influxdb.tasks.continuous_queries_failed_count`', 'Flat', '', 'Rising: the same, on InfluxDB 1', '1 and rising: the continuous query into a database since dropped'),
+        ('`influxdb.tasks.subscription_failures_count`', 'Flat', '', 'Rising: a subscriber that does not answer', '6 and rising: the subscription to a host that is not there'),
+    ],
+    tested="""
+**Tested** on 2026-11-29 by `tests/integration/backends/scripts/run-influxdb.sh`, against `compose.influxdb.yaml`: **InfluxDB 1.11.8** with authentication on and a limit of 100 series a database, **InfluxDB 2.10.1**, and **InfluxDB 3 Core 3.12.3** twice: as it ships, a token for every page (`i3`), and with its health and metrics pages open (`i3o`, `--disable-authz health,ping,ready,metrics`). Each put in trouble on purpose: on InfluxDB 1, points written in batches; a line that does not parse; a database not there; a point 3 days old in a 1-hour policy; 150 series written to a database that allows 100; a continuous query into a database since dropped; a subscription to a host that is not there; a query that does not parse; a wrong password. On InfluxDB 2, set up through its API, the same writes, a wrong token, a Flux task that reads a bucket not there every 10 seconds, and a query that does not parse. On InfluxDB 3, lines written, a batch with two lines of three that do not parse, writes with no token, and queries that fail. InfluxDB 3 needs a processor with AVX2 (x86-64-v3), which the Fedora test machine has not: it ran on the HP test machine's Docker, reached through SSH tunnels.
+
+- **On Fedora** (Fedora 44, bash 5.3): every job against all four servers, and what each read: the versions and lines; the 151 points dropped and the shard write that failed (InfluxDB 1); the write requests refused, 3 of 4 (InfluxDB 2: the wrong token is not among them); the 2 lines rejected (InfluxDB 3); queries that failed, requests refused, the wrong password; databases, buckets, series, the database with the most, shards; the continuous query and the subscription failing; every run of the task failed. InfluxDB 2 read at its first start: healthy, and not yet ready. InfluxDB 3 with no token where it asks one (the run fails, saying so), and nothing listening. **47 passed, 0 failed**; then `service-packs.sh` through Vigil, against InfluxDB 1: **12 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-29/fedora/pack-influxdb/console.txt)).
+- **On Windows**, on the HP test machine (Windows 11) as an account that is not an administrator, against the same servers: every job against all four under Windows PowerShell 5.1 and PowerShell 7, each printing the same metric names and tags as the Linux scripts just before (20 of 20 under each), the same readings checked, no token and nothing listening: **16 passed, 0 failed**; through Vigil, **10 passed, 0 failed** under each ([the console output](../../tests/integration/backends/reports/runs/2026-11-29/windows/pack-influxdb-windows/console.txt)).
+- **On macOS**, on the Intel Mac test machine (macOS 12.7.6, bash 3.2, its own awk), the same, through SSH tunnels: **7 passed, 0 failed**, 20 of 20 the same as Linux; through Vigil, **12 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-29/macos/pack-influxdb-macos/console.txt)).
+
+**Not tested:** InfluxDB 3 Enterprise, InfluxDB Cloud and InfluxDB Clustered; InfluxDB 1 Enterprise (its clusters' metrics); InfluxDB 1 with `pprof-auth-enabled`, where `/debug/vars` asks an admin's login; a compaction, a WAL or a cache write that fails (they need a disk that fails); InfluxDB 2's replications; InfluxDB 3's processing engine.
+""",
+    found="InfluxDB 2.10's `http_api_requests_total` counts only the requests that succeed: the four writes refused (400, 404, 422, and a wrong token's 401) were not there at all, so the pack reads InfluxDB 2's writes and queries from `http_write_request_count` and `http_query_request_count`, which carry the status; a refused token is in neither. A task that fails every run left `task_scheduler_total_execute_failure` at 0: its failures are in `task_executor_total_runs_complete{status=\"failed\"}`. InfluxDB 2 says `pass` on `/health` while `/ready` says `starting`, and answers everything else 503 then. InfluxDB 1 counts points refused by its series limit as dropped, not failed; it checks that limit against a batch's lines before it merges duplicates (200 lines of 20 series were refused as `keys=200` past a limit of 100); it refuses a continuous query into a database not there, but one whose database is dropped later fails every run, and its log says so at level info. InfluxDB 1 answers `/debug/vars` with no login, authentication on. InfluxDB 3 Core asks a token even for `/ping` and `/health` as it ships; has only admin tokens; counts the files a new server looks for, not there yet, as object store errors (4 at start); answers `/ready` 404, though `--disable-authz` lists it; and stops at once on a processor without AVX2 (exit 132).")
+
 # How the nine were tested: the same words on every page, filled in from the runs.
 TESTED = """
 **Tested** on 2026-11-25 by `tests/integration/backends/scripts/run-obs.sh`, against `compose.obs.yaml`: one stack of all nine services wired together as they are in use, each in trouble on purpose. **Prometheus 3.15.1** (two targets down and one that answers without metrics, a rule group that cannot be evaluated, an Alertmanager that is not there, a remote write nothing answers and one that is refused), **Alertmanager 0.35.1** (two in a cluster; a receiver nothing listens to), **Grafana 13.2.5** (a data source nothing answers, an alert rule that reads it, a contact point nothing listens to), **Loki 3.7.9** (entries too old, lines too long), **Mimir 3.2.6** (a tenant held at 200 series), **Tempo 2.10.10** (traces larger than its limit), **the OpenTelemetry Collector 0.166.0** (an exporter nothing answers, whose queue fills; a receiver that must refuse), **VictoriaMetrics 1.157.0** (a scrape target down, queries that fail) and **VictoriaLogs 1.54.0** (entries older than its retention), in Docker, with traces, metrics and logs flowing through all of it.

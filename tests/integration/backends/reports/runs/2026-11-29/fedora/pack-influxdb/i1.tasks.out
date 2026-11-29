@@ -1,0 +1,6 @@
+metric up 1
+metric continuous_queries_ok_count 0
+metric continuous_queries_failed_count 2
+metric subscriptions 1
+metric subscription_points_count 0
+metric subscription_failures_count 6

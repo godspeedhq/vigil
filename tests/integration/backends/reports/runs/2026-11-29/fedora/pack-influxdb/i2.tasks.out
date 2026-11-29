@@ -1,0 +1,7 @@
+metric up 1
+metric task_runs_count 3
+metric task_runs_failed_count 3
+metric task_runs_active 0
+metric task_workers_busy_pct 0
+metric task_queue_used_pct 0
+metric task_schedule_failures_count 0

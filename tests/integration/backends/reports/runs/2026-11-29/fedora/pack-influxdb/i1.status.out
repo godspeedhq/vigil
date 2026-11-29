@@ -1,0 +1,4 @@
+metric up 1
+metric info 1 version=1.11.8 line=1.x
+metric health 1
+metric uptime_seconds 36

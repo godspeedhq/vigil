@@ -110,7 +110,8 @@
 #                                        where nothing answers (scripts/run-web.sh
 #                                        sets them up)
 #   VIGIL_IT_OBS_PROMETHEUS, _ALERTMANAGER, _GRAFANA, _LOKI, _MIMIR, _TEMPO,
-#   _OTELCOL, _VICTORIAMETRICS, _VICTORIALOGS, _ETCD, _OPENBAO, _TRAEFIK, _NATS
+#   _OTELCOL, _VICTORIAMETRICS, _VICTORIALOGS, _ETCD, _OPENBAO, _TRAEFIK, _NATS,
+#   _INFLUXDB
 #                                        the same for a pack that watches a
 #                                        monitoring stack, with _<PACK>_DOWN;
 #                                        VIGIL_IT_OBS_GRAFANA_TOKEN, a Viewer's
@@ -118,7 +119,8 @@
 #                                        (scripts/run-obs.sh sets them up;
 #                                        scripts/run-etcd.sh, etcd's;
 #                                        scripts/run-openbao.sh, OpenBao's,
-#                                        with VIGIL_IT_OBS_OPENBAO_TOKEN)
+#                                        with VIGIL_IT_OBS_OPENBAO_TOKEN;
+#                                        scripts/run-influxdb.sh, InfluxDB's)
 #   VIGIL_IT_DOCKER, VIGIL_IT_PODMAN     the same for the docker and podman
 #                                        packs: "DOCKER_HOST=unix://..." and
 #                                        "CONTAINER_HOST=" (empty: this
@@ -242,7 +244,7 @@ mkdir -p "$root"
 cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
-obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
+obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats influxdb'
 for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"

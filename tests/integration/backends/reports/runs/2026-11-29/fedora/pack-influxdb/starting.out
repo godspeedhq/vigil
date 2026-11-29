@@ -1,0 +1,5 @@
+metric up 1
+metric info 1 version=2.10.1 line=2.x
+metric health 1
+metric health_checks_failed 0
+metric ready 0

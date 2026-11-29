@@ -1,0 +1,540 @@
+== pack-influxdb-windows
+date     2026-11-29
+host     the HP test machine (Windows 11), as an account that is not an administrator, over SSH
+vigil    7ba29a9 (deployed copy)
+servers  run-influxdb.sh's InfluxDB 1.11.8 (i1) and 2.10.1 (i2), held on the Fedora test machine, through SSH tunnels on 127.0.0.1:18086 and 18087; InfluxDB 3 Core 3.12.3 in this machine's Docker: i3 (a token for every page) on 18181, i3o (its health and metrics pages open) on 18182
+compare  each job's readings, names and tags, with what the Linux scripts printed against the same servers just before
+
+Windows 10.0.26300.0
+
+## powershell.exe 5.1.26100.10068
+
+$ powershell.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric info 1 version=1.11.8 line=1.x
+metric health 1
+metric uptime_seconds 302
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric points_written_count 400
+metric points_failed_count 0
+metric points_dropped_count 151
+metric write_requests_count 9
+metric write_bytes_count 9265
+metric write_requests_active 0
+metric write_errors_count 1
+metric write_timeouts_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric queries_count 38
+metric queries_active 0
+metric query_avg_ms 1.225198
+metric requests_count 43
+metric client_errors_count 6
+metric server_errors_count 0
+metric auth_failed_count 1
+metric panics_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric databases 3
+metric series 46
+metric series_max_database 26
+metric measurements 14
+metric shards 3
+metric disk_bytes 156618
+metric wal_bytes 156618
+metric cache_bytes 160943
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_failed_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric continuous_queries_ok_count 0
+metric continuous_queries_failed_count 30
+metric subscriptions 1
+metric subscription_points_count 0
+metric subscription_failures_count 6
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric info 1 version=2.10.1 line=2.x
+metric health 1
+metric health_checks_failed 0
+metric ready 1
+metric uptime_seconds 316
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric points_written_count 232
+metric points_failed_count 0
+metric points_dropped_count 1
+metric write_requests_count 4
+metric write_requests_failed_count 3
+metric write_bytes_count 3627
+metric write_timeouts_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric queries_count 35
+metric queries_failed_count 32
+metric queries_active 0
+metric query_avg_ms 7.71178
+metric client_errors_count 4
+metric server_errors_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric buckets 3
+metric series 22
+metric shards 3
+metric disk_bytes 24074
+metric wal_bytes 24074
+metric cache_bytes 34953
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_queued 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric task_runs_count 31
+metric task_runs_failed_count 31
+metric task_runs_active 0
+metric task_workers_busy_pct 0
+metric task_queue_used_pct 0
+metric task_schedule_failures_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 1146
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric points_written_count 804
+metric points_failed_count 8
+metric write_requests_count 28
+metric write_requests_failed_count 24
+metric write_bytes_count 13624
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric queries_count 16
+metric queries_failed_count 4
+metric query_avg_ms 5.063418
+metric requests_count 119
+metric client_errors_count 61
+metric server_errors_count 0
+metric panics_count 0
+metric query_memory_used_pct 0
+metric query_out_of_memory_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 1150
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric points_written_count 804
+metric points_failed_count 8
+metric write_requests_count 28
+metric write_requests_failed_count 24
+metric write_bytes_count 13624
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric queries_count 16
+metric queries_failed_count 4
+metric query_avg_ms 6.18637
+metric requests_count 117
+metric client_errors_count 56
+metric server_errors_count 0
+metric panics_count 0
+metric query_memory_used_pct 0
+metric query_out_of_memory_count 0
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4
+exit 0
+
+$ powershell.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+exit 0
+  PASS  powershell.exe: every job against every server: the same names and tags as the Linux scripts
+  PASS  powershell.exe: i1: InfluxDB 1, points dropped, the subscription failing
+  PASS  powershell.exe: i1: the continuous query failing
+  PASS  powershell.exe: i2: ready; the failing task counted; write requests refused
+  PASS  powershell.exe: i3, with its token, and i3o, with none: InfluxDB 3 Core, lines rejected
+
+$ powershell.exe -File packs\influxdb\windows\status.ps1   (i3, no token)
+metric up 0
+status: http://127.0.0.1:18181/health answered HTTP 401: this login may not read it (INFLUXDB_USER and INFLUXDB_PASSWORD, or INFLUXDB_TOKEN)
+exit 1
+  PASS  powershell.exe: i3, no token: the run fails, saying the login may not read it
+  PASS  powershell.exe: nothing listening: up 0, the run succeeding
+  PASS  powershell.exe: the token in nothing the jobs printed
+
+## pwsh.exe 7.6.10
+
+$ pwsh.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric info 1 version=1.11.8 line=1.x
+metric health 1
+metric uptime_seconds 332
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric points_written_count 400
+metric points_failed_count 0
+metric points_dropped_count 151
+metric write_requests_count 9
+metric write_bytes_count 9265
+metric write_requests_active 0
+metric write_errors_count 1
+metric write_timeouts_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric queries_count 41
+metric queries_active 0
+metric query_avg_ms 1.148947
+metric requests_count 49
+metric client_errors_count 6
+metric server_errors_count 0
+metric auth_failed_count 1
+metric panics_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric databases 3
+metric series 46
+metric series_max_database 26
+metric measurements 14
+metric shards 3
+metric disk_bytes 166622
+metric wal_bytes 166622
+metric cache_bytes 168399
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_failed_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18086)
+metric up 1
+metric continuous_queries_ok_count 0
+metric continuous_queries_failed_count 32
+metric subscriptions 1
+metric subscription_points_count 0
+metric subscription_failures_count 6
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric info 1 version=2.10.1 line=2.x
+metric health 1
+metric health_checks_failed 0
+metric ready 1
+metric uptime_seconds 337
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric points_written_count 234
+metric points_failed_count 0
+metric points_dropped_count 1
+metric write_requests_count 4
+metric write_requests_failed_count 3
+metric write_bytes_count 3627
+metric write_timeouts_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric queries_count 37
+metric queries_failed_count 34
+metric queries_active 0
+metric query_avg_ms 7.668
+metric client_errors_count 4
+metric server_errors_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric buckets 3
+metric series 22
+metric shards 3
+metric disk_bytes 25515
+metric wal_bytes 25515
+metric cache_bytes 36917
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_queued 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18087)
+metric up 1
+metric task_runs_count 33
+metric task_runs_failed_count 33
+metric task_runs_active 0
+metric task_workers_busy_pct 0
+metric task_queue_used_pct 0
+metric task_schedule_failures_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 1165
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric points_written_count 804
+metric points_failed_count 8
+metric write_requests_count 28
+metric write_requests_failed_count 24
+metric write_bytes_count 13624
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric queries_count 16
+metric queries_failed_count 4
+metric query_avg_ms 5.063418
+metric requests_count 131
+metric client_errors_count 66
+metric server_errors_count 0
+metric panics_count 0
+metric query_memory_used_pct 0
+metric query_out_of_memory_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18181)
+metric up 1
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\status.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 1169
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\writes.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric points_written_count 804
+metric points_failed_count 8
+metric write_requests_count 28
+metric write_requests_failed_count 24
+metric write_bytes_count 13624
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\queries.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric queries_count 16
+metric queries_failed_count 4
+metric query_avg_ms 6.18637
+metric requests_count 128
+metric client_errors_count 60
+metric server_errors_count 0
+metric panics_count 0
+metric query_memory_used_pct 0
+metric query_out_of_memory_count 0
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\storage.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+metric parquet_cache_bytes 0
+metric object_store_errors_count 4
+exit 0
+
+$ pwsh.exe -File packs\influxdb\windows\tasks.ps1   (INFLUXDB_URL=http://127.0.0.1:18182)
+metric up 1
+exit 0
+  PASS  pwsh.exe: every job against every server: the same names and tags as the Linux scripts
+  PASS  pwsh.exe: i1: InfluxDB 1, points dropped, the subscription failing
+  PASS  pwsh.exe: i1: the continuous query failing
+  PASS  pwsh.exe: i2: ready; the failing task counted; write requests refused
+  PASS  pwsh.exe: i3, with its token, and i3o, with none: InfluxDB 3 Core, lines rejected
+
+$ pwsh.exe -File packs\influxdb\windows\status.ps1   (i3, no token)
+metric up 0
+status: http://127.0.0.1:18181/health answered HTTP 401: this login may not read it (INFLUXDB_USER and INFLUXDB_PASSWORD, or INFLUXDB_TOKEN)
+exit 1
+  PASS  pwsh.exe: i3, no token: the run fails, saying the login may not read it
+  PASS  pwsh.exe: nothing listening: up 0, the run succeeding
+  PASS  pwsh.exe: the token in nothing the jobs printed
+
+## The pack through Vigil, under powershell.exe, against i1 (and, for up 0, a port nothing listens on)
+PowerShell 5.1.26100.10068
+  PASS  init
+  PASS  the pack is off until enabled
+influxdb: INFLUXDB_URL=http://127.0.0.1:18086
+  PASS  influxdb: enabled
+        on: influxdb_status
+        on: influxdb_writes
+        on: influxdb_queries
+        on: influxdb_storage
+        on: influxdb_tasks
+        needs its address, where it is not http://localhost:8086 (InfluxDB 3 listens on 8181): env = INFLUXDB_URL=... on each job (https, and INFLUXDB_CACERT when its CA is not one the system trusts)
+        needs InfluxDB 3: a token (secret = INFLUXDB_TOKEN=secret:INFLUXDB_TOKEN), as every page of it asks one, unless it is started with --disable-authz health,ping,metrics (packs/influxdb/README.md says which to choose); InfluxDB 1 and 2 need none: their health and metrics pages answer anyone
+        needs on each server: each reports itself; for its CPU and memory: the base pack's processes job
+        settings in vigil.config: INFLUXDB_URL= INFLUXDB_USER= INFLUXDB_CACERT=
+  PASS  influxdb: it says CPU and memory are the base pack's
+  PASS  influxdb: precheck is happy
+  PASS  influxdb: every job runs (status, writes, queries, storage, tasks)
+        metric up 1
+        metric info 1 version=1.11.8 line=1.x
+        metric health 1
+        metric uptime_seconds 378
+        metric up 1
+        metric points_written_count 400
+        metric points_failed_count 0
+        metric points_dropped_count 151
+        metric write_requests_count 9
+        metric write_bytes_count 9265
+        metric write_requests_active 0
+        metric write_errors_count 1
+        metric write_timeouts_count 0
+        metric up 1
+        metric queries_count 46
+        metric queries_active 0
+        metric query_avg_ms 1.036733
+        metric requests_count 55
+        metric client_errors_count 6
+        metric server_errors_count 0
+        metric auth_failed_count 1
+        metric panics_count 0
+        metric up 1
+        metric databases 3
+        metric series 46
+        metric series_max_database 26
+        metric measurements 14
+        metric shards 3
+        metric disk_bytes 196568
+        metric wal_bytes 196568
+        metric cache_bytes 190767
+        metric cache_writes_failed_count 0
+        metric wal_writes_failed_count 0
+        metric compactions_failed_count 0
+        metric up 1
+        metric continuous_queries_ok_count 0
+        metric continuous_queries_failed_count 39
+        metric subscriptions 1
+        metric subscription_points_count 0
+        metric subscription_failures_count 6
+  PASS  influxdb: answers
+  PASS  influxdb: a service that does not answer still runs
+  PASS  influxdb: and reads as up 0
+  PASS  influxdb: metrics reach the backend
+10 passed, 0 failed
+
+## The pack through Vigil, under pwsh.exe, against i1 (and, for up 0, a port nothing listens on)
+PowerShell 7.6.10
+  PASS  init
+  PASS  the pack is off until enabled
+influxdb: INFLUXDB_URL=http://127.0.0.1:18086
+  PASS  influxdb: enabled
+        on: influxdb_status
+        on: influxdb_writes
+        on: influxdb_queries
+        on: influxdb_storage
+        on: influxdb_tasks
+        needs its address, where it is not http://localhost:8086 (InfluxDB 3 listens on 8181): env = INFLUXDB_URL=... on each job (https, and INFLUXDB_CACERT when its CA is not one the system trusts)
+        needs InfluxDB 3: a token (secret = INFLUXDB_TOKEN=secret:INFLUXDB_TOKEN), as every page of it asks one, unless it is started with --disable-authz health,ping,metrics (packs/influxdb/README.md says which to choose); InfluxDB 1 and 2 need none: their health and metrics pages answer anyone
+        needs on each server: each reports itself; for its CPU and memory: the base pack's processes job
+        settings in vigil.config: INFLUXDB_URL= INFLUXDB_USER= INFLUXDB_CACERT=
+  PASS  influxdb: it says CPU and memory are the base pack's
+  PASS  influxdb: precheck is happy
+  PASS  influxdb: every job runs (status, writes, queries, storage, tasks)
+        metric up 1
+        metric info 1 version=1.11.8 line=1.x
+        metric health 1
+        metric uptime_seconds 448
+        metric up 1
+        metric points_written_count 400
+        metric points_failed_count 0
+        metric points_dropped_count 151
+        metric write_requests_count 9
+        metric write_bytes_count 9265
+        metric write_requests_active 0
+        metric write_errors_count 1
+        metric write_timeouts_count 0
+        metric up 1
+        metric queries_count 53
+        metric queries_active 0
+        metric query_avg_ms 0.913926
+        metric requests_count 61
+        metric client_errors_count 6
+        metric server_errors_count 0
+        metric auth_failed_count 1
+        metric panics_count 0
+        metric up 1
+        metric databases 3
+        metric series 46
+        metric series_max_database 26
+        metric measurements 14
+        metric shards 3
+        metric disk_bytes 226627
+        metric wal_bytes 226627
+        metric cache_bytes 213135
+        metric cache_writes_failed_count 0
+        metric wal_writes_failed_count 0
+        metric compactions_failed_count 0
+        metric up 1
+        metric continuous_queries_ok_count 0
+        metric continuous_queries_failed_count 45
+        metric subscriptions 1
+        metric subscription_points_count 0
+        metric subscription_failures_count 6
+  PASS  influxdb: answers
+  PASS  influxdb: a service that does not answer still runs
+  PASS  influxdb: and reads as up 0
+  PASS  influxdb: metrics reach the backend
+10 passed, 0 failed
+
+16 passed, 0 failed

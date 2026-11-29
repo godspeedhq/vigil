@@ -1,0 +1,4 @@
+metric up 1
+metric info 1 version=3.12.3 line=3-core
+metric health 1
+metric uptime_seconds 864
