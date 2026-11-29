@@ -31,7 +31,8 @@
 #
 # Metrics:
 #   up                    1 when BORG_REPO_PATH holds a Borg repository,
-#                         else 0, tagged reason=missing
+#                         else 0, tagged reason=<missing, or unset: no
+#                         BORG_REPO_PATH>
 #   locked                1 when it is locked (a backup, prune, compact or
 #                         check running, or one that died)
 #   lock_seconds          since the lock was taken (0 when there is none)
@@ -67,8 +68,8 @@
 #            past twice your interval.
 #
 # Requires: bash, awk, du, df, stat
-# Exit code: 0, whatever it reads, and when the folder holds no repository
-#   (up 0); 1 when BORG_REPO_PATH is not set, or the folder cannot be read
+# Exit code: 0, whatever it reads, and when the folder holds no repository,
+#   or BORG_REPO_PATH is not set (up 0); 1 when the folder cannot be read
 #   (it says why)
 #
 # Example (vigil.config):
@@ -82,7 +83,11 @@ set -u
 
 job=repository
 repo=${BORG_REPO_PATH-}
-[ -n "$repo" ] || { echo "$job: BORG_REPO_PATH is not set: the repository's folder on this machine, in its env line" >&2; exit 1; }
+if [ -z "$repo" ]; then
+    echo "metric up 0 reason=unset"
+    echo "$job: BORG_REPO_PATH is not set: the repository's folder on this machine, in its env line" >&2
+    exit 0
+fi
 repo=${repo%/}
 now=$(date +%s)
 

@@ -119,7 +119,7 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | borg_repository   borg.repository.<metric>   cron 2/5 * * * *                                    |
 +-----------------------+--------------------------------------------------------------------------+
 | up                    | 1 when BORG_REPO_PATH holds a Borg repository, else 0, tagged            |
-|                       | reason=missing                                                           |
+|                       | reason=<missing, or unset: no BORG_REPO_PATH>                            |
 | locked                | 1 when it is locked (a backup, prune, compact or check running, or one   |
 |                       | that died)                                                               |
 | lock_seconds          | since the lock was taken (0 when there is none)                          |
@@ -148,7 +148,7 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 
 | Metric | Healthy | Watch | Act | In our tests |
 | --- | --- | --- | --- | --- |
-| `borg.up` | 1 |  | 0: `reason` says why | `reason=unreachable` for a host not there and a port where nothing listened; `reason=missing` for a repository not there |
+| `borg.up`, `borg.repository.up` | 1 |  | 0: `reason` says why | `reason=unreachable` for a host not there and a port where nothing listened; `reason=missing` for a repository not there (`reason=unset`: the repository job with no `BORG_REPO_PATH`) |
 | `borg.last_archive_seconds` | Under your interval (daily: 26 hours) | Past it | Past twice it: backups are not being made | 172870 (2 days) for web02's archives; 259200 and more (3 days) for db; seconds for web01 |
 | `borg.last_interrupted` | 0 | 1 once | 1 run after run: every backup is cut short | 1: web01's backup interrupted after a checkpoint |
 | `borg.checkpoints` | 0 | Rising |  | 1 |
