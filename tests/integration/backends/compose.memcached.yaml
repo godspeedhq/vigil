@@ -1,0 +1,69 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# Memcached for the memcached pack (scripts/run-memcached.sh), from the
+# official images, each server on 127.0.0.1, in trouble on purpose:
+#   21211 full      8 MB, filled past it: it evicts
+#   21212 roomy     64 MB: hits, misses, items that expired, one too large
+#   21213 noevict   8 MB with evictions off (-M): stores refused when full
+#   21214 conns     a limit of 32 connections (-c), one thread, and more
+#                   asked for
+#   21215 tls       TLS only (-Z), its certificate (for localhost) from the
+#                   run's own CA, in MEMCACHED_IT_TLS
+#   21216 login     a login asked for (-Y), its file in MEMCACHED_IT_TLS
+#   21217 v15       1.5.22
+#   21218 v1621     1.6.21
+
+x-mc: &mc
+  mem_limit: 96m
+  restart: "no"
+
+services:
+  full:
+    <<: *mc
+    image: memcached:1.6.45
+    command: ["memcached", "-m", "8"]
+    ports: ["127.0.0.1:21211:11211"]
+  roomy:
+    <<: *mc
+    image: memcached:1.6.45
+    command: ["memcached", "-m", "64", "-I", "1m"]
+    ports: ["127.0.0.1:21212:11211"]
+  noevict:
+    <<: *mc
+    image: memcached:1.6.45
+    command: ["memcached", "-m", "8", "-M"]
+    ports: ["127.0.0.1:21213:11211"]
+  conns:
+    <<: *mc
+    image: memcached:1.6.45
+    command: ["memcached", "-c", "32", "-t", "1"]
+    ports: ["127.0.0.1:21214:11211"]
+  tls:
+    <<: *mc
+    image: memcached:1.6.45
+    command: ["memcached", "-Z", "-o", "ssl_chain_cert=/tls/server.crt,ssl_key=/tls/server.key"]
+    ports: ["127.0.0.1:21215:11211"]
+    volumes: ["${MEMCACHED_IT_TLS:?the run's own folder}:/tls:ro"]
+  login:
+    <<: *mc
+    image: memcached:1.6.45
+    command: ["memcached", "-Y", "/tls/auth"]
+    ports: ["127.0.0.1:21216:11211"]
+    volumes: ["${MEMCACHED_IT_TLS:?the run's own folder}:/tls:ro"]
+  v15:
+    <<: *mc
+    image: memcached:1.5.22
+    command: ["memcached", "-m", "8"]
+    ports: ["127.0.0.1:21217:11211"]
+  v1621:
+    <<: *mc
+    image: memcached:1.6.21
+    command: ["memcached", "-m", "8"]
+    ports: ["127.0.0.1:21218:11211"]
