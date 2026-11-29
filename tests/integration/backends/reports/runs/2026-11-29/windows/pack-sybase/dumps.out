@@ -1,0 +1,27 @@
+Password: 
+Backup Server: 4.172.1.4: The value of 'allocated pages threshold' has been set to 40%.
+Backup Server session id is: 5. Use this value when executing the 'sp_volchanged' system stored procedure after fulfilling any volume change request from the Backup Server.
+Backup Server: 4.41.1.1: Creating new disk file /opt/sybase/dumps/sales.dmp.
+Backup Server: 6.28.1.1: Dumpfile name 'sales26333097DA  ' section number 1 mounted on disk file '/opt/sybase/dumps/sales.dmp'
+Backup Server: 4.188.1.1: Database sales: 2692 kilobytes (24%) DUMPED.
+Backup Server: 4.188.1.1: Database sales: 3798 kilobytes (100%) DUMPED.
+Backup Server: 3.43.1.1: Dump phase number 1 completed.
+Backup Server: 3.43.1.1: Dump phase number 2 completed.
+Backup Server: 4.188.1.1: Database sales: 3816 kilobytes (100%) DUMPED.
+Backup Server: 3.43.1.1: Dump phase number 3 completed.
+Backup Server: 4.188.1.1: Database sales: 3820 kilobytes (100%) DUMPED.
+Backup Server: 3.42.1.1: DUMP is complete (database sales).
+Backup Server session id is: 8. Use this value when executing the 'sp_volchanged' system stored procedure after fulfilling any volume change request from the Backup Server.
+Backup Server: 4.41.1.1: Creating new disk file /opt/sybase/dumps/sales.trn.
+Backup Server: 6.28.1.1: Dumpfile name 'sales26333097DC  ' section number 1 mounted on disk file '/opt/sybase/dumps/sales.trn'
+Backup Server: 4.58.1.1: Database sales: 36 kilobytes DUMPED.
+Backup Server: 3.43.1.1: Dump phase number 3 completed.
+Backup Server: 4.58.1.1: Database sales: 40 kilobytes DUMPED.
+Backup Server: 3.42.1.1: DUMP is complete (database sales).
+Backup Server: 4.172.1.4: The value of 'allocated pages threshold' has been set to 40%.
+Backup Server session id is: 10. Use this value when executing the 'sp_volchanged' system stored procedure after fulfilling any volume change request from the Backup Server.
+Backup Server: 4.41.1.1: Creating new disk file /opt/sybase/none/ro.dmp.
+Backup Server: 4.141.2.40: [11] The 'open' call failed for database/archive device while working on stripe device '/opt/sybase/none/ro.dmp' with error number 2 (No such file or directory). Refer to your operating system documentation for further details.
+Msg 8009, Level 16, State 1:
+Server 'ASE1', Line 1:
+Error encountered by Backup Server.  Please refer to Backup Server messages for details.

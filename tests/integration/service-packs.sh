@@ -147,6 +147,11 @@
 #   VIGIL_IT_NTP                         NTP servers for the ntp pack, separated
 #                                        by spaces, with VIGIL_IT_NTP_DOWN (how
 #                                        many are down) (scripts/run-ntp.sh)
+#   VIGIL_IT_SYBASE_SERVER               SAP ASE for the sybase pack (host:port),
+#                                        with VIGIL_IT_SYBASE_PASSWORD
+#                                        (vigil_monitor's) and
+#                                        VIGIL_IT_SYBASE_ISQL (isql) (run in the
+#                                        container of scripts/run-sybase.sh)
 #   VIGIL_IT_SYSTEMD                     units for the systemd pack, separated by
 #                                        spaces, with VIGIL_IT_SYSTEMD_FAILED (a
 #                                        unit that has failed) (run in the
@@ -232,7 +237,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase wireguard; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2219,6 +2224,41 @@ else
     fi
 fi
 
+# --- sybase -----------------------------------------------------------------
+# SAP ASE in trouble on purpose (a session blocked, a log full), through
+# Vigil, as scripts/run-sybase.sh sets it up, in its container.
+if [ -z "${VIGIL_IT_SYBASE_SERVER-}" ] || [ -z "${VIGIL_IT_SYBASE_PASSWORD-}" ]; then
+    printf '  SKIP  sybase: set VIGIL_IT_SYBASE_SERVER and VIGIL_IT_SYBASE_PASSWORD (scripts/run-sybase.sh runs it in its container)\n'
+else
+    unset SYBASE_SERVER SYBASE_USER SYBASE_PASSWORD SYBASE_ISQL
+    yjobs=$(sed -n 's/^\[job\.\(.*\)\]$/\1/p' "$repo/packs/sybase/pack.config")
+    yn=$(printf '%s\n' $yjobs | wc -l | tr -d ' ')
+    yjobs_on() { vigil pack list | awk '$1 ~ /^sybase_/ { print $2 }' | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//'; }
+    check 'sybase: off until enabled' "off=$yn" "$(yjobs_on)"
+    out=$(vigil pack enable sybase 2>&1)
+    check 'sybase: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'sybase: its jobs are on' "on=$yn" "$(yjobs_on)"
+    check 'sybase: it names the secret it needs, not set' yes "$(printf '%s\n' "$out" | grep -q 'needs secret:SYBASE_MONITOR_PASSWORD: not set' && echo yes || echo no)"
+    check 'sybase: the password is a secret reference, on every job' "$yn" "$(grep -c '^secret *= SYBASE_PASSWORD=secret:SYBASE_MONITOR_PASSWORD' "$root/config/vigil.config")"
+    printf '%s' "$VIGIL_IT_SYBASE_PASSWORD" | vigil secret set SYBASE_MONITOR_PASSWORD --stdin > /dev/null
+    set_env SYBASE_SERVER "$VIGIL_IT_SYBASE_SERVER"
+    # SYBASE_ISQL is not in the pack's env lines: one for each job.
+    if [ -n "${VIGIL_IT_SYBASE_ISQL-}" ]; then
+        awk -v c="$VIGIL_IT_SYBASE_ISQL" '{ print } /^env *= SYBASE_SERVER=/ { print "env         = SYBASE_ISQL=" c }' \
+            "$root/config/vigil.config" > "$work/vigil.config" && cp "$work/vigil.config" "$root/config/vigil.config"
+    fi
+    check 'sybase: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    [ "$(grep -c FAIL "$work/precheck")" -eq 0 ] || sed 's/^/        /' "$work/precheck"
+    failed=''
+    for j in $yjobs; do vigil run "sybase_$j" > "$work/out" 2>&1 || failed="$failed $j"; done
+    check 'sybase: every job runs' '' "$failed"
+    check 'sybase: up, by name and version' 1 "$(printed sybase_status up)"
+    check 'sybase: a session blocked' yes "$(awk -v b="$(printed sybase_status blocked)" 'BEGIN { print (b > 0) ? "yes" : "no" }')"
+    check 'sybase: a database whose log is full' 1 "$(printed sybase_databases log_full db=fill)"
+    check 'sybase: the password in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_SYBASE_PASSWORD" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
+fi
+
 # --- wireguard --------------------------------------------------------------
 # Where WireGuard runs and this account has the pack's sudoers rule (the hub
 # of scripts/run-wireguard.sh): enabled, precheck, the job, what it read.
@@ -2265,6 +2305,10 @@ fi
 if [ -n "${VIGIL_IT_NTP-}" ]; then
     for _ in $(seq 1 20); do grep -q '^ntp_offset_ms{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
     check 'ntp: metrics reach the backend, each server by target' yes "$(grep -q '^ntp_max_offset_ms{' "$root/metrics/vigil.prom" && grep -q '^ntp_offset_ms{.*target=' "$root/metrics/vigil.prom" && echo yes || echo no)"
+fi
+if [ -n "${VIGIL_IT_SYBASE_SERVER-}" ] && [ -n "${VIGIL_IT_SYBASE_PASSWORD-}" ]; then
+    for _ in $(seq 1 20); do grep -q '^sybase_database_log_full{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done
+    check 'sybase: metrics reach the backend, each database by name' yes "$(grep -q '^sybase_up{' "$root/metrics/vigil.prom" && grep -q '^sybase_database_log_full{.*db=' "$root/metrics/vigil.prom" && echo yes || echo no)"
 fi
 if [ -n "${VIGIL_IT_SYSTEMD-}" ]; then
     for _ in $(seq 1 20); do grep -q '^systemd_up{' "$root/metrics/vigil.prom" 2> /dev/null && break; sleep 3; vigil supervise --once > /dev/null 2>&1; done

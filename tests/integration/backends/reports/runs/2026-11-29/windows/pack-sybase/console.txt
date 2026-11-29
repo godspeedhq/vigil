@@ -1,0 +1,383 @@
+== pack-sybase
+date     2026-11-29T10:47:19Z
+host     windows
+os       unknown (MINGW64_NT-10.0-22631 3.6.9-b4195d69.x86_64 x86_64)
+vigil    unknown: not a Git checkout
+command  scripts/run-sybase.sh
+bash     5.3.15(1)-release
+git      git version 2.55.0.windows.3
+curl     curl 8.21.0 (x86_64-w64-mingw32) libcurl/8.21.0 Schannel zlib/1.3.2 brotli/1.2.0 zstd/1.5.7 libidn2/2.3.8 libpsl/0.21.5 libssh2/1.11.1 WinLDAP
+openssl  OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026)
+ssh      OpenSSH_10.3p1, OpenSSL 3.5.7 9 Jun 2026
+images   (as compose.sybase.yaml pins them)
+         vigil-it-sybase:1
+
+server   Adaptive Server Enterprise/16.0 SP02 PL02/EBF 25320 SMP/P/x86_64/Enterprise Linux/ase160sp02plx/2492/64-bit/FBO/Sat Nov 21 04:05:39 2015 
+isql     SAP CTISQL Utility/16.0 SP02 PL02/P-EBF25244/DRV.16.0.02.02/Linux Intel/Linux 2.6.18-128.el5 i686/BUILD1600-010/OPT/Mon Sep 28 05:41:56 2015
+machine  CentOS Linux release 7.2.1511 (Core) , in Docker (Docker Desktop, 8 CPUs, 7888 MB)
+dumps    the Backup Server:
+  Backup Server: 3.42.1.1: DUMP is complete (database sales).
+  Backup Server: 3.42.1.1: DUMP is complete (database sales).
+  Backup Server: 4.141.2.40: [11] The 'open' call failed for database/archive device while working on stripe device '/opt/sybase/none/ro.dmp' with error number 2 (No such file or directory). Refer to yo
+  Msg 8009, Level 16, State 1:
+set up   logins vigil_monitor (mon_role) and vigil_nomon; monitoring and the error log pipe on
+         databases sales (a Rep Agent for REPSRV, a replication server that is not there), fill (6 MB of log), ro (read only), forload (made for load)
+trouble  fill: inserting until its log is full; sales: a row held with its transaction open, a session waiting for it, two sessions that deadlock; 17 idle sessions
+the error log, as ASE wrote it:
+  00:0002:00000:00018:2026/11/29 10:47:53.07 server  Started Rep Agent on database, 'sales' (dbid = 4)  
+  00:0002:00000:00018:2026/11/29 10:47:53.08 server  RepAgent(4): Failed to connect to Replication Server. Please check the Replication Server, username, and password specified to sp_config_rep_agent. R
+  00:0002:00000:00018:2026/11/29 10:47:53.08 server  RepAgent(4): This Rep Agent Thread is aborting due to an unrecoverable communications or Replication Server error.
+  00:0002:00000:00018:2026/11/29 10:47:53.08 server  Rep Agent Thread for database 'sales' (dbid = 4) terminated abnormally with error. (major 92, minor 61)
+  00:0002:00000:00021:2026/11/29 10:48:01.48 server  Space available in segment 'logsegment' has fallen critically low in database 'fill'. All future modifications to this database will be suspended unt
+  00:0002:00000:00022:2026/11/29 10:48:01.52 server  Stored procedure 'sp_thresholdaction' not found. Specify owner.objectname or use sp_help to check whether the object exists (sp_help may produce lots
+  00:0002:00000:00006:2026/11/29 10:48:30.46 server  1 task(s) are sleeping waiting for space to become available in the log segment for database fill.
+  00:0002:00000:00006:2026/11/29 10:48:40.30 server  1 task(s) are sleeping waiting for space to become available in the log segment for database fill.
+
+# The status job.
+
+$ bash packs/sybase/linux/status.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
+metric up 1
+metric info 1 server=ASE1 version=16.0_SP02_PL02
+metric uptime_seconds 102
+metric engines 1
+metric connections 21
+metric connections_max 25
+metric connections_pct 84.00
+metric blocked 1
+metric longest_blocked_seconds 66
+metric blockers 1
+metric open_transactions 2
+metric oldest_transaction_seconds 70
+metric monitoring 1
+metric transactions_count 1729
+metric deadlocks_count 1
+metric lock_waits_count 1
+metric cache_hit_pct 99.18 cache=default_data_cache
+metric cache_logical_reads_count 63409 cache=default_data_cache
+metric cache_physical_reads_count 517 cache=default_data_cache
+metric resource_used_pct 0.96 resource=additional_network_memory
+metric resource_reuse_count 0 resource=additional_network_memory
+metric resource_used_pct 0.00 resource=audit_queue_size
+metric resource_reuse_count 0 resource=audit_queue_size
+metric resource_used_pct 0.00 resource=compression_info_pool_siz
+metric resource_reuse_count 0 resource=compression_info_pool_siz
+metric resource_used_pct 0.00 resource=disk_i_o_structures
+metric resource_reuse_count 0 resource=disk_i_o_structures
+metric resource_used_pct 3.17 resource=heap_memory_per_user
+metric resource_reuse_count 0 resource=heap_memory_per_user
+(... every resource, used and reused)
+  PASS  it runs as vigil, with mon_role only
+  PASS  up; the server by name, its version
+  PASS  uptime and engines read
+  PASS  most connections taken: 20 or more of the 25 allowed
+  PASS  one session blocked, for seconds, by one head
+  PASS  open transactions: the held row, and the filling log; the oldest in seconds
+  PASS  monitoring on; the deadlock counted; transactions counted
+  PASS  the data cache: its hit rate, its reads, those from disk
+  PASS  each resource against its limit: user connections, as the connections say
+  PASS  max online engines, at 100 by design, left out
+
+# The databases job.
+
+$ bash packs/sybase/linux/databases.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
+metric databases 10
+metric online 1 db=master state=online
+metric online 1 db=model state=online
+metric online 1 db=tempdb state=online
+metric online 1 db=sybsystemdb state=online
+metric online 1 db=sybsystemprocs state=online
+metric online 1 db=sybpcidb state=online
+metric online 1 db=sales state=online
+metric online 1 db=fill state=online
+metric online 1 db=ro state=read_only
+metric online 0 db=forload state=loading
+metric data_used_pct 10.01 db=master
+metric data_used_pct 4.18 db=tempdb
+metric data_used_pct 55.33 db=model
+metric data_used_pct 22.78 db=sales
+metric data_used_pct 68.29 db=fill
+metric data_used_pct 54.81 db=ro
+metric data_used_pct 29.16 db=sybsystemdb
+metric data_used_pct 66.70 db=sybsystemprocs
+metric data_used_pct 6.61 db=sybpcidb
+metric data_free_bytes 283066368 db=master
+metric data_free_bytes 349650944 db=tempdb
+metric data_free_bytes 11239424 db=model
+metric data_free_bytes 48578560 db=sales
+metric data_free_bytes 7979008 db=fill
+metric data_free_bytes 11370496 db=ro
+metric data_free_bytes 35651584 db=sybsystemdb
+metric data_free_bytes 64241664 db=sybsystemprocs
+metric data_free_bytes 376029184 db=sybpcidb
+metric log_used_pct 1.01 db=sales
+metric log_used_pct 91.79 db=fill
+metric log_used_pct 3.12 db=ro
+metric log_free_bytes 20758528 db=sales
+metric log_free_bytes 344064 db=fill
+metric log_free_bytes 4063232 db=ro
+metric log_full 0 db=master
+metric log_full 0 db=model
+metric log_full 0 db=tempdb
+metric log_full 0 db=sybsystemdb
+metric log_full 0 db=sybsystemprocs
+metric log_full 0 db=sybpcidb
+metric log_full 0 db=sales
+metric log_full 1 db=fill
+metric log_full 0 db=ro
+metric tran_dump_seconds 85 db=fill
+metric tran_dump_seconds 85 db=ro
+metric tran_dump_seconds 79 db=sales
+metric oldest_transaction_seconds 75 db=sales
+metric replication_hold_seconds 84 db=sales
+metric rep_agent_running 0 db=sales
+metric device_size_bytes 402653184 device=master
+metric device_size_bytes 192937984 device=sysprocsdev
+metric device_size_bytes 25165824 device=systemdbdev
+metric device_size_bytes 340787200 device=tempdbdev
+metric device_size_bytes 402653184 device=sybpcidbdev_data
+metric device_size_bytes 167772160 device=app_data
+metric device_size_bytes 62914560 device=app_log
+metric device_used_pct 96.87 device=master
+metric device_used_pct 100.00 device=sysprocsdev
+metric device_used_pct 100.00 device=systemdbdev
+metric device_used_pct 99.69 device=tempdbdev
+metric device_used_pct 100.00 device=sybpcidbdev_data
+metric device_used_pct 82.50 device=app_data
+metric device_used_pct 53.33 device=app_log
+metric log_suspended_processes 0 db=master
+metric log_suspended_processes 0 db=sybsystemdb
+metric log_suspended_processes 0 db=model
+metric log_suspended_processes 0 db=tempdb
+metric log_suspended_processes 0 db=sybsystemprocs
+metric log_suspended_processes 0 db=sybpcidb
+metric log_suspended_processes 0 db=sales
+metric log_suspended_processes 1 db=fill
+metric log_suspended_processes 0 db=ro
+metric log_suspended_processes 0 db=forload
+metric backup_failed 0 db=master
+metric backup_failed 0 db=sybsystemdb
+metric backup_failed 0 db=model
+metric backup_failed 0 db=tempdb
+metric backup_failed 0 db=sybsystemprocs
+metric backup_failed 0 db=sybpcidb
+metric backup_failed 0 db=sales
+metric backup_failed 0 db=fill
+metric backup_failed 1 db=ro
+metric backup_failed 0 db=forload
+metric backup_running 0 db=master
+metric backup_running 0 db=sybsystemdb
+metric backup_running 0 db=model
+metric backup_running 0 db=tempdb
+metric backup_running 0 db=sybsystemprocs
+metric backup_running 0 db=sybpcidb
+metric backup_running 0 db=sales
+metric backup_running 0 db=fill
+metric backup_running 0 db=ro
+metric backup_running 0 db=forload
+metric last_backup_seconds 82 db=sales
+metric last_backup_seconds 79 db=ro
+  PASS  it runs
+  PASS  every database counted
+  PASS  sales online; ro online, read only; forload not, loading
+  PASS  sales: its data and log read, each from its own pieces
+  PASS  fill: its log full (at its last-chance threshold, short of 100), and a task waiting for it
+  PASS  sales: dumped, and its log: seconds ago; none running
+  PASS  fill: never dumped, its log kept for dumps: the time since it was made
+  PASS  master (data and log together): data only, no log of its own
+  PASS  sales: the held row is its oldest transaction
+  PASS  sales: replicated, its Rep Agent stopped, its log held since
+  PASS  app_data: 160 MB, of which the databases took 132 MB (83%)
+  PASS  the dump of ro failed, and is read failed; that of sales did not
+
+# The errors job: the last 5 minutes of the error log.
+
+$ bash packs/sybase/linux/errors.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
+metric readable 1
+metric messages 20
+metric errors 3
+metric severe_errors 1
+metric log_suspends 3
+metric error_count 1 number=2812 severity=16
+metric error_count 1 number=9214 severity=16
+metric error_count 1 number=9261 severity=20
+  PASS  it runs; the error log readable
+  PASS  the log at its last-chance threshold, and the task waiting for it
+  PASS  sp_thresholdaction, which the threshold calls, not found (2812, severity 16)
+  PASS  the failed dump is not in the error log: its error (8009) went to whoever ran it
+  PASS  the Rep Agent: its connection failed (9214), and it aborted (9261, severity 20: severe)
+
+# A wrong password, nothing listening, a login without mon_role.
+
+$ bash packs/sybase/linux/status.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
+status: the server refused the login: Msg 4002, Level 14, State 1: Login failed. CT-LIBRARY error: 
+exit 1
+  PASS  a wrong password: the run fails, and says the login was refused
+
+$ bash packs/sybase/linux/status.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5999)
+metric up 0 reason=unreachable
+  PASS  nothing listening: up 0, unreachable, the run succeeding
+
+$ bash packs/sybase/linux/status.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
+metric up 1
+metric info 1 server=ASE1 version=16.0_SP02_PL02
+metric uptime_seconds 117
+metric engines 1
+metric connections 21
+metric connections_max 25
+metric connections_pct 84.00
+metric blocked 1
+metric longest_blocked_seconds 81
+metric blockers 1
+metric open_transactions 2
+metric oldest_transaction_seconds 85
+metric monitoring 0
+  PASS  without mon_role: monitoring 0, no resources, the rest read
+
+$ bash packs/sybase/linux/databases.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
+metric databases 10
+metric online 1 db=master state=online
+metric online 1 db=model state=online
+metric online 1 db=tempdb state=online
+metric online 1 db=sybsystemdb state=online
+metric online 1 db=sybsystemprocs state=online
+metric online 1 db=sybpcidb state=online
+metric online 1 db=sales state=online
+metric online 1 db=fill state=online
+metric online 1 db=ro state=read_only
+metric online 0 db=forload state=loading
+metric data_used_pct 10.01 db=master
+metric data_used_pct 4.18 db=tempdb
+metric data_used_pct 55.33 db=model
+metric data_used_pct 22.78 db=sales
+metric data_used_pct 68.29 db=fill
+metric data_used_pct 54.81 db=ro
+metric data_used_pct 29.16 db=sybsystemdb
+metric data_used_pct 66.70 db=sybsystemprocs
+metric data_used_pct 6.61 db=sybpcidb
+metric data_free_bytes 283066368 db=master
+metric data_free_bytes 349650944 db=tempdb
+metric data_free_bytes 11239424 db=model
+metric data_free_bytes 48578560 db=sales
+metric data_free_bytes 7979008 db=fill
+metric data_free_bytes 11370496 db=ro
+metric data_free_bytes 35651584 db=sybsystemdb
+metric data_free_bytes 64241664 db=sybsystemprocs
+metric data_free_bytes 376029184 db=sybpcidb
+metric log_used_pct 1.01 db=sales
+metric log_used_pct 91.79 db=fill
+metric log_used_pct 3.12 db=ro
+metric log_free_bytes 20758528 db=sales
+metric log_free_bytes 344064 db=fill
+metric log_free_bytes 4063232 db=ro
+metric log_full 0 db=master
+metric log_full 0 db=model
+metric log_full 0 db=tempdb
+metric log_full 0 db=sybsystemdb
+metric log_full 0 db=sybsystemprocs
+metric log_full 0 db=sybpcidb
+metric log_full 0 db=sales
+metric log_full 1 db=fill
+metric log_full 0 db=ro
+metric tran_dump_seconds 97 db=fill
+metric tran_dump_seconds 97 db=ro
+metric tran_dump_seconds 91 db=sales
+metric oldest_transaction_seconds 87 db=sales
+metric replication_hold_seconds 96 db=sales
+metric rep_agent_running 0 db=sales
+metric device_size_bytes 402653184 device=master
+metric device_size_bytes 192937984 device=sysprocsdev
+metric device_size_bytes 25165824 device=systemdbdev
+metric device_size_bytes 340787200 device=tempdbdev
+metric device_size_bytes 402653184 device=sybpcidbdev_data
+metric device_size_bytes 167772160 device=app_data
+metric device_size_bytes 62914560 device=app_log
+metric device_used_pct 96.87 device=master
+metric device_used_pct 100.00 device=sysprocsdev
+metric device_used_pct 100.00 device=systemdbdev
+metric device_used_pct 99.69 device=tempdbdev
+metric device_used_pct 100.00 device=sybpcidbdev_data
+metric device_used_pct 82.50 device=app_data
+metric device_used_pct 53.33 device=app_log
+  PASS  without mon_role, the databases still read, but for what needs it
+
+$ bash packs/sybase/linux/errors.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
+metric readable 0
+  PASS  without mon_role, the error log not readable, and said so
+
+# The password on no command line, while a job runs.
+  PASS  the password is on no process's command line
+
+# The pack through Vigil, in the container, as vigil.
+bash 4.2.46(1)-release on Linux
+  PASS  init
+  PASS  the packs are off until enabled
+  SKIP  postgres: set VIGIL_IT_PG_HOST and VIGIL_IT_PG_PASSWORD
+  SKIP  mysql: set VIGIL_IT_MYSQL_HOST and VIGIL_IT_MYSQL_PASSWORD
+  SKIP  redis: set VIGIL_IT_REDIS_HOST and VIGIL_IT_REDIS_PASSWORD
+  SKIP  mssql: set VIGIL_IT_MSSQL_HOST and VIGIL_IT_MSSQL_PASSWORD
+  SKIP  kafka: set VIGIL_IT_KAFKA_BOOTSTRAP, VIGIL_IT_KAFKA_PASSWORD and VIGIL_IT_KAFKA_HOME
+  SKIP  jvm: set VIGIL_IT_JVM_TARGETS and VIGIL_IT_JVM_PASSWORD (scripts/run-jvm.sh sets them up)
+  SKIP  a pack on the probe: set VIGIL_IT_PROBE_PACK (scripts/run-tomcat.sh, run-jetty.sh, run-activemq.sh, run-artemis.sh set it up)
+  SKIP  jenkins: set VIGIL_IT_JENKINS_URL and VIGIL_IT_JENKINS_TOKEN (scripts/run-jenkins.sh sets them up)
+  SKIP  elasticsearch: set VIGIL_IT_ES_URL and VIGIL_IT_ES_PASSWORD (scripts/run-elasticsearch.sh sets them up)
+  SKIP  opensearch: set VIGIL_IT_OS_URL and VIGIL_IT_OS_PASSWORD (scripts/run-opensearch.sh sets them up)
+  SKIP  cockroachdb: set VIGIL_IT_CRDB_URL and VIGIL_IT_CRDB_PASSWORD (scripts/run-cockroachdb.sh sets them up)
+  SKIP  clickhouse: set VIGIL_IT_CLICKHOUSE_URL and VIGIL_IT_CLICKHOUSE_PASSWORD (scripts/run-clickhouse.sh sets them up)
+  SKIP  mongodb: set VIGIL_IT_MONGODB_URL and VIGIL_IT_MONGODB_PASSWORD (scripts/run-mongodb.sh sets them up)
+  SKIP  oracle: set VIGIL_IT_ORACLE_HOST, VIGIL_IT_ORACLE_SERVICE and VIGIL_IT_ORACLE_PASSWORD (scripts/run-oracle.sh sets them up)
+  SKIP  zookeeper: set VIGIL_IT_ZOOKEEPER_SERVERS (scripts/run-zookeeper.sh sets it up)
+  SKIP  rabbitmq: set VIGIL_IT_RABBITMQ_TARGETS (scripts/run-rabbitmq.sh sets it up)
+  SKIP  beam: set VIGIL_IT_BEAM_DIST and VIGIL_IT_BEAM_COOKIE (scripts/run-beam.sh sets them up)
+  SKIP  nginx: set VIGIL_IT_NGINX_URL
+  SKIP  nginx: set VIGIL_IT_WEB_NGINX (scripts/run-web.sh sets it up)
+  SKIP  httpd: set VIGIL_IT_WEB_HTTPD (scripts/run-web.sh sets it up)
+  SKIP  caddy: set VIGIL_IT_WEB_CADDY (scripts/run-web.sh sets it up)
+  SKIP  haproxy: set VIGIL_IT_WEB_HAPROXY (scripts/run-web.sh sets it up)
+  SKIP  phpfpm: set VIGIL_IT_WEB_PHPFPM (scripts/run-web.sh sets it up)
+  SKIP  prometheus: set VIGIL_IT_OBS_PROMETHEUS (scripts/run-obs.sh sets it up)
+  SKIP  alertmanager: set VIGIL_IT_OBS_ALERTMANAGER (scripts/run-obs.sh sets it up)
+  SKIP  grafana: set VIGIL_IT_OBS_GRAFANA (scripts/run-obs.sh sets it up)
+  SKIP  loki: set VIGIL_IT_OBS_LOKI (scripts/run-obs.sh sets it up)
+  SKIP  mimir: set VIGIL_IT_OBS_MIMIR (scripts/run-obs.sh sets it up)
+  SKIP  tempo: set VIGIL_IT_OBS_TEMPO (scripts/run-obs.sh sets it up)
+  SKIP  otelcol: set VIGIL_IT_OBS_OTELCOL (scripts/run-obs.sh sets it up)
+  SKIP  victoriametrics: set VIGIL_IT_OBS_VICTORIAMETRICS (scripts/run-obs.sh sets it up)
+  SKIP  victorialogs: set VIGIL_IT_OBS_VICTORIALOGS (scripts/run-obs.sh sets it up)
+  SKIP  etcd: set VIGIL_IT_OBS_ETCD (scripts/run-obs.sh sets it up)
+  SKIP  openbao: set VIGIL_IT_OBS_OPENBAO (scripts/run-obs.sh sets it up)
+  SKIP  traefik: set VIGIL_IT_OBS_TRAEFIK (scripts/run-obs.sh sets it up)
+  SKIP  nats: set VIGIL_IT_OBS_NATS (scripts/run-obs.sh sets it up)
+  SKIP  docker: set VIGIL_IT_DOCKER (scripts/run-containers.sh docker sets it up)
+  SKIP  podman: set VIGIL_IT_PODMAN (scripts/run-containers.sh podman sets it up)
+  SKIP  sqlite: set VIGIL_IT_SQLITE (scripts/run-sqlite.sh sets it up)
+  SKIP  tls: set VIGIL_IT_TLS (scripts/run-tls.sh sets it up)
+  SKIP  http: set VIGIL_IT_HTTP (scripts/run-http.sh sets it up)
+  SKIP  tcp: set VIGIL_IT_TCP (scripts/run-http.sh sets it up)
+  SKIP  dns: set VIGIL_IT_DNS (scripts/run-dns.sh sets it up)
+  SKIP  ntp: set VIGIL_IT_NTP (scripts/run-ntp.sh sets it up)
+  SKIP  systemd: set VIGIL_IT_SYSTEMD (scripts/run-systemd.sh runs it in its machine)
+  PASS  sybase: off until enabled
+  PASS  sybase: enabled
+        on: sybase_status
+        on: sybase_databases
+        on: sybase_errors
+        needs secret:SYBASE_MONITOR_PASSWORD: not set: vigil secret set SYBASE_MONITOR_PASSWORD, as the account Vigil runs as
+        needs a login with mon_role, as sa: create login vigil_monitor with password '...'; grant role mon_role to vigil_monitor; and sp_configure 'enable monitoring', 1
+        needs for sybase_errors, the error log pipe, as sa: sp_configure 'errorlog pipe max messages', 1000; sp_configure 'errorlog pipe active', 1
+        needs isql: SAP Open Client on this machine (SYBASE, or SYBASE_ISQL in the jobs' env lines, when it is not on the PATH)
+        settings in vigil.config: SYBASE_SERVER=localhost:5000 SYBASE_USER=vigil_monitor SYBASE_ERRORLOG_SECONDS=300
+  PASS  sybase: its jobs are on
+  PASS  sybase: it names the secret it needs, not set
+  PASS  sybase: the password is a secret reference, on every job
+  PASS  sybase: precheck is happy
+  PASS  sybase: every job runs
+  PASS  sybase: up, by name and version
+  PASS  sybase: a session blocked
+  PASS  sybase: a database whose log is full
+  PASS  sybase: the password in no log, no metric, no state file
+  SKIP  wireguard: set VIGIL_IT_WIREGUARD (scripts/run-wireguard.sh runs it in its hub)
+  PASS  sybase: metrics reach the backend, each database by name
+14 passed, 0 failed
+
+33 passed, 0 failed
+evidence: reports/runs/2026-11-29/windows/pack-sybase
