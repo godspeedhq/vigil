@@ -158,7 +158,7 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 | `borg.stats.repository_stored_bytes` | Against the space it has | Above `repository_original_bytes`: data kept from interrupted backups |  | 302 MB stored for 6 MB in complete archives: the interrupted backup's 300 MB, kept for its checkpoint |
 | `borg.stats.last_size_limit_pct` | Below 50 | Past 50 | Past 80: split the backup | 0 |
 | `borg.repository.locked`, `lock_seconds` | 0 between backups; while one runs, about as long as it takes | Past your longest backup | Hours with no backup running: a stale lock, and every backup fails | 1, and seconds, for the backup killed in a container named "gone"; the next backup refused |
-| `borg.repository.quota_used_pct` | Below 80 | Past 80 | Near 100: backups are refused | 150.12 for a 10 MB quota: Borg refused the backup at 11.26 MB, and the refused data stays on disk until `borg compact` |
+| `borg.repository.quota_used_pct` | Below 80 | Past 80 | Near 100: backups are refused | 129.23 for a 10 MB quota: Borg refused the backup at 10.98 MB, and the refused data stays on disk until `borg compact` |
 | `borg.repository.filesystem_used_pct` | Below 80 | Past 80 | Past 95 | the test machine's disk |
 
 ## How it was tested
@@ -174,7 +174,7 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 - **A reader that shares the backups' cache waits on it**, `--bypass-lock` or not ("Failed to create/acquire the lock …/cache/…"): hence `BORG_MONITOR_DIR`. With a folder of its own and `--bypass-lock`, it read in half a second while a backup ran, and the backup finished undisturbed.
 - **A read while a backup writes failed once** in six test runs, as the server replayed the backup's newest segments ("Replaying segments", exit 2). Read again, it worked; 75 more reads during backups, over SSH and on disk, all worked. The jobs try once more, ten seconds on, and say Borg's last word when that fails too.
 - **A quota given to `borg init` over SSH is not kept**: the repository's config said 0, and a backup past it went through. Made on the server, the quota held. Over SSH, `borg serve --storage-quota` is the server's own, and the repository's config does not show it.
-- **The data of a backup that failed stays**: 15 MB on disk for a 10 MB quota refused at 11.26 MB; 300 MB kept for the interrupted backup's checkpoint.
+- **The data of a backup that failed stays**: 12.9 MB on disk for a 10 MB quota refused at 10.98 MB; 300 MB kept for the interrupted backup's checkpoint.
 - **An unknown unencrypted repository asks a question**, and a job has nobody to answer it: the jobs answer yes for it (the monitor is new to the repository, not the backups), and no for a repository that has moved.
 - **Borg prints times in the reader's time zone**: the same archive read in New York time and in UTC was the same age.
 - **A backup killed in a container of another name leaves its lock**: Borg could not tell its process had gone, and refused the next backup.
