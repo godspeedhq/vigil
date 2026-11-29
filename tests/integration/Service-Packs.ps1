@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats', 'influxdb')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2', 'memcached') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2270,6 +2270,61 @@ try {
             Start-Sleep -Seconds 3
         }
         Test-Equal "${p}: metrics reach the backend, each tablespace by name" 'True' ([string](($prom -match "(?m)^${p}_up\{") -and ($prom -match "(?m)^${p}_storage_tablespace_normal\{.*tablespace=")))
+    }
+    # --- memcached ---------------------------------------------------------
+    # A Memcached server, through Vigil; with TLS against the CA given; and a
+    # port nothing listens on, read as up 0 (scripts/run-memcached.sh holds
+    # its servers with VIGIL_IT_MEMCACHED_HOLD, reached through a tunnel).
+    if (-not $env:VIGIL_IT_MEMCACHED_HOST) { Write-Host '  SKIP  memcached: set VIGIL_IT_MEMCACHED_HOST (scripts/run-memcached.sh starts its servers)' }
+    else {
+        $p = 'memcached'
+        foreach ($v in 'HOST', 'PORT', 'TLS', 'CACERT') { Remove-Item "Env:\MEMCACHED_$v" -ErrorAction SilentlyContinue }
+        $mport = if ($env:VIGIL_IT_MEMCACHED_PORT) { $env:VIGIL_IT_MEMCACHED_PORT } else { '11211' }
+        Write-Host "${p}: $($env:VIGIL_IT_MEMCACHED_HOST):$mport"
+        $on = {
+            $list = (Invoke-Vigil pack list).Text
+            (@($list.Split("`n") | Where-Object { $_ -match "^\s*${p}_\w+\s" } | ForEach-Object { ($_.Trim() -split '\s+')[1] })) -join ' '
+        }
+        Test-Equal "${p}: off until enabled" 'off off' (& $on)
+        $r = Invoke-Vigil pack enable $p
+        Test-Equal "${p}: enabled" '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal "${p}: its jobs are on" 'on on' (& $on)
+        Set-Env 'MEMCACHED_HOST' $env:VIGIL_IT_MEMCACHED_HOST
+        Set-Env 'MEMCACHED_PORT' $mport
+        $failed = @()
+        foreach ($j in 'status', 'memory') {
+            $r = Invoke-Vigil run "${p}_$j"
+            if ($r.Code -ne 0) { $failed += $j; Write-Host ($r.Text -replace '(?m)^', '        ') }
+        }
+        Test-Equal "${p}: every job runs" '' ($failed -join ' ')
+        Test-Equal "${p}: up, its gets counted, its limit read" '1 True True' "$(Get-Printed "${p}_status" up) $([string]([double](Get-Printed "${p}_status" gets_count) -ge 1)) $([string]([double](Get-Printed "${p}_memory" max_bytes) -ge 1))"
+        if ($env:VIGIL_IT_MEMCACHED_TLS_HOST) {
+            # The jobs' TLS lines, as an operator adds them under MEMCACHED_PORT.
+            $cfg = Join-Path $root 'config\vigil.config'
+            $lines = New-Object System.Collections.Generic.List[string]
+            foreach ($l in [System.IO.File]::ReadAllLines($cfg)) {
+                $lines.Add($l)
+                if ($l -match '^env\s*=\s*MEMCACHED_PORT=') {
+                    $lines.Add('env         = MEMCACHED_TLS=1')
+                    if ($env:VIGIL_IT_MEMCACHED_CACERT) { $lines.Add('env         = MEMCACHED_CACERT=' + $env:VIGIL_IT_MEMCACHED_CACERT) }
+                }
+            }
+            [System.IO.File]::WriteAllLines($cfg, [string[]]$lines)
+            Set-Env 'MEMCACHED_HOST' $env:VIGIL_IT_MEMCACHED_TLS_HOST
+            Set-Env 'MEMCACHED_PORT' $env:VIGIL_IT_MEMCACHED_TLS_PORT
+            $r = Invoke-Vigil run "${p}_status"
+            Test-Equal "${p}, TLS: runs, and reads it up" '0 1' "$($r.Code) $(Get-Printed "${p}_status" up)"
+            if ($r.Code -ne 0) { Write-Host ($r.Text -replace '(?m)^', '        ') }
+            Test-Equal "${p}, TLS: memory runs" '0' ([string](Invoke-Vigil run "${p}_memory").Code)
+            [System.IO.File]::WriteAllLines($cfg, [string[]]@([System.IO.File]::ReadAllLines($cfg) | Where-Object { $_ -notmatch '^env\s*=\s*MEMCACHED_(TLS|CACERT)=' }))
+        }
+        if ($env:VIGIL_IT_MEMCACHED_DOWN_PORT) {
+            Set-Env 'MEMCACHED_HOST' $env:VIGIL_IT_MEMCACHED_HOST
+            Set-Env 'MEMCACHED_PORT' $env:VIGIL_IT_MEMCACHED_DOWN_PORT
+            $r = Invoke-Vigil run "${p}_status"
+            Test-Equal "${p}, nothing listening: the run succeeds, up 0" '0 0' "$($r.Code) $(Get-Printed "${p}_status" up)"
+        }
     }
 }
 finally {

@@ -1,0 +1,172 @@
+== pack-memcached-macos
+date     2026-11-29
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    39c323d (deployed copy)
+servers  run-memcached.sh's servers, held on the Fedora test machine, through SSH tunnels on 127.0.0.1:21211 to 21218
+bash 3.2.57(1)-release; LibreSSL 2.8.3
+
+$ MEMCACHED_PORT=21211 bash packs/memcached/macos/memory.sh
+metric up 1
+metric used_bytes 7059456
+metric max_bytes 8388608 evictions=on
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 1696
+metric evicted_unfetched_count 1696
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 0
+metric last_evicted_idle_seconds 0
+metric oldest_item_seconds 70
+  PASS  full: every page taken, items evicted, evictions on
+
+$ MEMCACHED_PORT=21212 bash packs/memcached/macos/status.sh
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 76
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric rejected_connections_count 0
+metric listen_disabled_count 0
+metric connections_total_count 15
+metric threads 4
+metric gets_count 170
+metric sets_count 120
+metric hits_count 100
+metric misses_count 70
+metric expired_gets_count 20
+metric hit_pct 58
+metric store_no_memory_count 0
+metric store_too_large_count 1
+metric read_bytes_count 2162845
+metric written_bytes_count 69258
+  PASS  roomy: 100 hits, 70 misses (20 expired), hit_pct 58, one item too large
+
+$ MEMCACHED_PORT=21212 bash packs/memcached/macos/memory.sh
+metric up 1
+metric used_bytes 56192
+metric max_bytes 67108864 evictions=on
+metric used_pct 0
+metric allocated_bytes 1048576
+metric allocated_pct 1
+metric items 100
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 0
+metric oldest_item_seconds 70
+  PASS  roomy: its 100 items, its oldest unused for minutes
+
+$ MEMCACHED_PORT=21213 bash packs/memcached/macos/memory.sh
+metric up 1
+metric used_bytes 7058349
+metric max_bytes 8388608 evictions=off
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 1696
+metric oldest_item_seconds 67
+  PASS  noevict: evictions off, stores refused
+
+$ MEMCACHED_PORT=21214 bash packs/memcached/macos/status.sh
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 78
+metric accepting 1
+metric connections 2
+metric max_connections 32
+metric connections_pct 6
+metric rejected_connections_count 24
+metric listen_disabled_count 0
+metric connections_total_count 23
+metric threads 1
+metric gets_count 0
+metric sets_count 0
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric store_no_memory_count 0
+metric store_too_large_count 0
+metric read_bytes_count 20
+metric written_bytes_count 2238
+  PASS  conns: its limit of 32, connections refused at it
+
+$ MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 MEMCACHED_CACERT=/Users/vigil-test/mc-ca.crt bash packs/memcached/macos/status.sh
+status: LibreSSL 2.8.3 cannot check the server's certificate (its s_client has no -verify_return_error and -verify_hostname): TLS needs OpenSSL 1.1.1 or later; MEMCACHED_OPENSSL names one
+exit 1
+  PASS  tls, with macOS's own openssl (LibreSSL 2.8.3): refused, saying it cannot check the certificate
+
+$ MEMCACHED_PORT=21216 bash packs/memcached/macos/status.sh
+status: 127.0.0.1:21216 refused stats: CLIENT_ERROR unauthenticated (a server that asks for a login, -Y, is not read by this pack)
+exit 1
+  PASS  login: the run fails, and says why
+
+$ MEMCACHED_PORT=21217 bash packs/memcached/macos/status.sh
+metric up 1
+metric info 1 version=1.5.22
+metric uptime_seconds 76
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric listen_disabled_count 0
+metric connections_total_count 7
+metric threads 4
+metric gets_count 0
+metric sets_count 4000
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric read_bytes_count 12118974
+metric written_bytes_count 6811
+  PASS  1.5.22: its version, rejected connections left out
+
+$ MEMCACHED_PORT=21299 bash packs/memcached/macos/status.sh
+metric up 0
+status: cannot reach 127.0.0.1:21299: Connection refused
+  PASS  nothing listening: up 0, the run succeeding
+
+$ MEMCACHED_HOST=10.255.255.1 bash packs/memcached/macos/status.sh
+metric up 0
+packs/memcached/macos/status.sh: line 165: 86720 Terminated: 15          ( talk ) > "$out" 2> "$errf"
+status: cannot reach 10.255.255.1:11211: no answer in 15 seconds
+  PASS  packets dropped: up 0 within 20 seconds
+
+$ MEMCACHED_HOST=nohost.invalid bash packs/memcached/macos/status.sh
+metric up 0
+status: cannot reach nohost.invalid:11211: nodename nor servname provided, or not known
+  PASS  a name that does not resolve: up 0
+
+$ MEMCACHED_PORT=22 bash packs/memcached/macos/status.sh
+status: 127.0.0.1:22 is not Memcached: it answered 'SSH-2.0-OpenSSH_8.6'
+exit 1
+  PASS  a port that is not Memcached (SSH): the run fails
+  PASS  no process of the runs left behind
+13 passed, 0 failed
+
+# The pack through Vigil, against roomy (not TLS: macOS's own openssl cannot check a certificate).
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+memcached at 127.0.0.1:21212
+  PASS  memcached: off until enabled
+  PASS  memcached: enabled
+        on: memcached_status
+        on: memcached_memory
+        settings in vigil.config: MEMCACHED_HOST=127.0.0.1 MEMCACHED_PORT=11211
+  PASS  memcached: its jobs are on
+  PASS  memcached: precheck is happy
+  PASS  memcached: every job runs
+  PASS  memcached: up, its gets counted, its limit read
+  PASS  memcached, nothing listening: the run succeeds, up 0
+9 passed, 0 failed

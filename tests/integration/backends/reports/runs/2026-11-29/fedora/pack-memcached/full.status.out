@@ -1,0 +1,21 @@
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 6
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric rejected_connections_count 0
+metric listen_disabled_count 0
+metric connections_total_count 8
+metric threads 4
+metric gets_count 2
+metric sets_count 4000
+metric hits_count 1
+metric misses_count 1
+metric expired_gets_count 0
+metric hit_pct 50
+metric store_no_memory_count 0
+metric store_too_large_count 0
+metric read_bytes_count 12118992
+metric written_bytes_count 8544

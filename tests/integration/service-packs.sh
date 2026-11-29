@@ -170,6 +170,12 @@
 #                                        and VIGIL_IT_BORG_REPO_PATH (its folder
 #                                        on this machine) (run in the server of
 #                                        scripts/run-borg.sh)
+#   VIGIL_IT_MEMCACHED_HOST, _PORT       a Memcached server for the memcached
+#                                        pack, with optional
+#                                        VIGIL_IT_MEMCACHED_TLS_HOST, _TLS_PORT
+#                                        and _CACERT (one with TLS) and
+#                                        VIGIL_IT_MEMCACHED_DOWN_PORT (nothing
+#                                        listening) (scripts/run-memcached.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -251,7 +257,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats influxdb'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg memcached; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2342,6 +2348,57 @@ else
     check 'borg: the last archive'"'"'s files read' yes "$([ "$(printed borg_stats last_files)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
     check 'borg: its folder read, where it lives' 'yes yes' "$([ "$(printed borg_repository up)" = 1 ] && echo yes || echo no) $([ "$(printed borg_repository disk_bytes)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
     check 'borg: the passphrase in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_BORG_PASSPHRASE" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
+fi
+
+# --- memcached --------------------------------------------------------------
+# A Memcached server, through Vigil; with TLS, against the CA given; and a
+# port nothing listens on, read as up 0 (scripts/run-memcached.sh).
+if [ -z "${VIGIL_IT_MEMCACHED_HOST-}" ]; then
+    printf '  SKIP  memcached: set VIGIL_IT_MEMCACHED_HOST (scripts/run-memcached.sh starts its servers)\n'
+else
+    unset MEMCACHED_HOST MEMCACHED_PORT MEMCACHED_TLS MEMCACHED_CACERT
+    mjobs_on() { vigil pack list | awk '$1 ~ /^memcached_/ { print $2 }' | tr '\n' ' ' | sed 's/ $//'; }
+    # The jobs' TLS lines: MEMCACHED_TLS=$1 and MEMCACHED_CACERT=$2, each left
+    # out when empty, as an operator adds them under MEMCACHED_PORT.
+    mc_tls_env() {
+        awk -v tls="$1" -v ca="$2" '
+            /^env *= MEMCACHED_(TLS|CACERT)=/ { next }
+            { print }
+            /^env *= MEMCACHED_PORT=/ {
+                if (tls != "") print "env         = MEMCACHED_TLS=" tls
+                if (ca != "") print "env         = MEMCACHED_CACERT=" ca
+            }' "$root/config/vigil.config" > "$work/cfg" && cat "$work/cfg" > "$root/config/vigil.config"
+    }
+    printf 'memcached at %s:%s\n' "$VIGIL_IT_MEMCACHED_HOST" "${VIGIL_IT_MEMCACHED_PORT:-11211}"
+    check 'memcached: off until enabled' 'off off' "$(mjobs_on)"
+    out=$(vigil pack enable memcached 2>&1)
+    check 'memcached: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'memcached: its jobs are on' 'on on' "$(mjobs_on)"
+    set_env MEMCACHED_HOST "$VIGIL_IT_MEMCACHED_HOST"
+    set_env MEMCACHED_PORT "${VIGIL_IT_MEMCACHED_PORT:-11211}"
+    check 'memcached: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    [ "$(grep -c FAIL "$work/precheck")" -eq 0 ] || sed 's/^/        /' "$work/precheck"
+    failed=''
+    for j in status memory; do vigil run "memcached_$j" > "$work/out" 2>&1 || { failed="$failed $j"; sed 's/^/        /' "$work/out"; }; done
+    check 'memcached: every job runs' '' "$failed"
+    check 'memcached: up, its gets counted, its limit read' 'yes yes yes' "$([ "$(printed memcached_status up)" = 1 ] && echo yes || echo no) $([ "$(printed memcached_status gets_count)" -ge 1 ] 2> /dev/null && echo yes || echo no) $([ "$(printed memcached_memory max_bytes)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
+    if [ -n "${VIGIL_IT_MEMCACHED_TLS_HOST-}" ]; then
+        set_env MEMCACHED_HOST "$VIGIL_IT_MEMCACHED_TLS_HOST"
+        set_env MEMCACHED_PORT "$VIGIL_IT_MEMCACHED_TLS_PORT"
+        mc_tls_env 1 "${VIGIL_IT_MEMCACHED_CACERT-}"
+        vigil run memcached_status > "$work/out" 2>&1
+        check 'memcached, TLS: runs, and reads it up' '0 1' "$? $(printed memcached_status up)"
+        vigil run memcached_memory > "$work/out" 2>&1
+        check 'memcached, TLS: memory runs' 0 "$?"
+        mc_tls_env '' ''
+    fi
+    if [ -n "${VIGIL_IT_MEMCACHED_DOWN_PORT-}" ]; then
+        set_env MEMCACHED_HOST "$VIGIL_IT_MEMCACHED_HOST"
+        set_env MEMCACHED_PORT "$VIGIL_IT_MEMCACHED_DOWN_PORT"
+        vigil run memcached_status > "$work/out" 2>&1
+        check 'memcached, nothing listening: the run succeeds, up 0' '0 0' "$? $(printed memcached_status up)"
+    fi
 fi
 
 # --- wireguard --------------------------------------------------------------

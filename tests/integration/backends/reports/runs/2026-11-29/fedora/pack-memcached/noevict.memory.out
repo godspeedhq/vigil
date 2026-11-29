@@ -1,0 +1,13 @@
+metric up 1
+metric used_bytes 7058349
+metric max_bytes 8388608 evictions=off
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 1696
+metric oldest_item_seconds 1
