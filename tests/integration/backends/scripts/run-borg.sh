@@ -48,7 +48,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/vigil-borg-it.XXXXXX") || exit 1
 chmod 700 "$work"
 root=$work/none
 dc() { docker compose -p vigil-borg --project-directory "$bk_dir" -f "$bk_dir/$file" "$@"; }
-secrets() { local f; for f in "$work"/secret.*; do [ -f "$f" ] && grep -v '^-----' "$f"; done; }
+# The passphrases and private keys, each line a value the evidence must not
+# hold (the public keys are not secret, and their comments are common words).
+secrets() { local f; for f in "$work"/secret.*; do case $f in *.pub) continue ;; esac; [ -f "$f" ] && grep -v '^-----' "$f"; done; }
 trap 'dc down -v > /dev/null 2>&1; evidence_save $(secrets); rm -rf "$work"' EXIT
 for n in web db stuck quota; do (umask 077 && openssl rand -hex 16 > "$work/secret.pw-$n"); done
 (umask 077 && ssh-keygen -q -t ed25519 -N '' -C backup -f "$work/secret.backup" && ssh-keygen -q -t ed25519 -N '' -C monitor -f "$work/secret.monitor")
