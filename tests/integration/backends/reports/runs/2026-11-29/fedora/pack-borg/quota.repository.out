@@ -1,0 +1,10 @@
+metric up 1
+metric locked 0
+metric lock_seconds 0
+metric last_commit_seconds 86
+metric append_only 0
+metric disk_bytes 12922880
+metric quota_bytes 10000000
+metric quota_used_pct 129.23
+metric filesystem_used_pct 24.59
+metric filesystem_free_bytes 86667759616

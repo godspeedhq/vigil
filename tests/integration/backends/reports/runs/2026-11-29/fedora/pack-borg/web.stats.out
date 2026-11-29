@@ -1,0 +1,10 @@
+metric up 1
+metric last_duration_seconds 0.019992
+metric last_files 40
+metric last_original_bytes 2000000
+metric last_compressed_bytes 2001720
+metric last_deduplicated_bytes 0
+metric last_size_limit_pct 0
+metric repository_stored_bytes 302023460
+metric repository_original_bytes 6050000
+metric repository_chunks 188

@@ -1,0 +1,233 @@
+== pack-borg
+date     2026-11-29T19:37:22Z
+host     fedora
+os       Fedora Linux 44 (Workstation Edition) (Linux 7.3.6-200.fc44.x86_64 x86_64)
+vigil    15e5e7b (deployed copy)
+command  scripts/run-borg.sh
+bash     5.3.9(1)-release
+git      git version 2.56.1
+curl     curl 8.18.0 (x86_64-redhat-linux-gnu) libcurl/8.18.0 OpenSSL/3.5.9 zlib/1.3.1.zlib-ng brotli/1.2.1 libidn2/2.3.8 libpsl/0.21.5 libssh/0.12.2/openssl/zlib nghttp2/1.68.0 ngtcp2/1.22.1 nghttp3/1.19.0 mit-krb5/1.22.2 OpenLDAP/2.6.16
+openssl  OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+ssh      OpenSSH_10.2p1, OpenSSL 3.5.9 29 Sep 2026
+images   (as compose.borg.yaml pins them)
+         vigil-it-borg:1
+
+
+# The server's keys: one for the backups, one append-only for the monitor; the client's, and vigil's.
+borg     borg 1.4.5
+servers  client vigil-it-borg:1; server vigil-it-borg:1
+
+# The client's data, and the repositories, over SSH.
+quota    storage_quota = 10000000
+web      web01-a and web02-a 2 days old, web02-old 3 days old, web01-b now
+db       db-a, 3 days old
+
+# web: a backup of web01, slowed to 8 MB/s, cut short (SIGINT after a checkpoint): a checkpoint is the newest archive.
+         web02-old
+         web01-a
+         web02-a
+         web01-b
+         web01-c.checkpoint
+
+# stuck: a backup killed (SIGKILL), once it holds the lock, in a container of another host name; its lock stays.
+         lock: {"exclusive": [["gone@173470448256970", 8, 0]]}
+stuck    the next backup: exit 2: Failed to create/acquire the lock /repos/stuck/lock.exclusive (timeout).
+
+# quota: a backup past its 10 MB quota.
+quota    exit 2: The storage quota (10.00 MB) has been exceeded (10.98 MB). Try deleting some archives.
+
+# private: a repository made with Borg's default umask (077), on the server.
+         drwx------. 1 borg borg 92 Nov 29 19:38 /repos/private
+
+# web, from the client, with the monitor's append-only key.
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 4
+metric checkpoints 1
+metric last_archive_seconds 59
+metric last_interrupted 1
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/stats.sh   (client, as vigil)
+metric up 1
+metric last_duration_seconds 0.019992
+metric last_files 40
+metric last_original_bytes 2000000
+metric last_compressed_bytes 2001720
+metric last_deduplicated_bytes 0
+metric last_size_limit_pct 0
+metric repository_stored_bytes 302023460
+metric repository_original_bytes 6050000
+metric repository_chunks 188
+  PASS  web: up; repokey; its 4 archives, the checkpoint apart
+  PASS  web: the last complete archive (web01-b) minutes old; the last backup interrupted
+  PASS  web: stats of web01-b, the last complete one: 40 files, 2 MB
+  PASS  web: web01-b added next to nothing: web01-a had the same files (deduplicated)
+  PASS  web: the repository stores more than its archives hold: the interrupted backup's 300 MB, kept for its checkpoint
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' BORG_ARCHIVES_GLOB='web02-*' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 2
+metric checkpoints 0
+metric last_archive_seconds 172869
+metric last_interrupted 0
+  PASS  web, BORG_ARCHIVES_GLOB=web02-*: its 2 archives, the last 2 days old, not interrupted
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' BORG_ARCHIVES_GLOB='web02-*' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 2
+metric checkpoints 0
+metric last_archive_seconds 172870
+metric last_interrupted 0
+  PASS  web, read in New York time: the same age
+
+# db: its last archive 3 days old.
+
+$ BORG_REPO=ssh://borg@backup/repos/db BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 1
+metric checkpoints 0
+metric last_archive_seconds 259267
+metric last_interrupted 0
+  PASS  db: 1 archive, 3 days old
+
+# plain: no encryption, no passphrase.
+
+$ BORG_REPO=ssh://borg@backup/repos/plain BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 1
+metric info 1 encryption=none borg=1.4.5
+metric archives 1
+metric checkpoints 0
+metric last_archive_seconds 73
+metric last_interrupted 0
+  PASS  plain: read with no passphrase; encryption none
+
+# A backup running while the pack reads: neither waits on the other.
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 4
+metric checkpoints 1
+metric last_archive_seconds 73
+metric last_interrupted 1
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/stats.sh   (client, as vigil)
+metric up 1
+metric last_duration_seconds 3.117087
+metric last_files 2
+metric last_original_bytes 300050000
+metric last_compressed_bytes 300055504
+metric last_deduplicated_bytes 0
+metric last_size_limit_pct 0
+metric repository_stored_bytes 302030023
+metric repository_original_bytes 306100000
+metric repository_chunks 190
+  PASS  while a backup runs: archives and stats read
+  PASS  and the backup finishes, undisturbed
+
+# Where the repositories live: the server, as vigil (in the group borg).
+
+$ BORG_REPO_PATH=/repos/web bash packs/borg/linux/repository.sh   (server, as vigil)
+metric up 1
+metric locked 0
+metric lock_seconds 0
+metric last_commit_seconds 3
+metric append_only 0
+metric disk_bytes 302333952
+metric quota_bytes 0
+metric filesystem_used_pct 24.59
+metric filesystem_free_bytes 86667759616
+  PASS  web: up, not locked, committed minutes ago, its size read, not append-only
+  PASS  web: its size on disk
+
+$ BORG_REPO_PATH=/repos/stuck bash packs/borg/linux/repository.sh   (server, as vigil)
+metric up 1
+metric locked 1
+metric lock_seconds 28
+metric last_commit_seconds 86
+metric append_only 0
+metric disk_bytes 9940992
+metric quota_bytes 0
+metric filesystem_used_pct 24.59
+metric filesystem_free_bytes 86667759616
+  PASS  stuck: locked, for as long as the lock has been there
+  PASS  stuck: and the next backup was refused for it
+
+$ BORG_REPO_PATH=/repos/quota bash packs/borg/linux/repository.sh   (server, as vigil)
+metric up 1
+metric locked 0
+metric lock_seconds 0
+metric last_commit_seconds 86
+metric append_only 0
+metric disk_bytes 12922880
+metric quota_bytes 10000000
+metric quota_used_pct 129.23
+metric filesystem_used_pct 24.59
+metric filesystem_free_bytes 86667759616
+  PASS  quota: its 10 MB quota, past 90% used
+  PASS  the file system under them read
+
+$ BORG_REPO_PATH=/repos/private bash packs/borg/linux/repository.sh   (server, as vigil)
+repository: /repos/private cannot be read by vigil: give it read access (packs/borg/README.md)
+exit 1
+  PASS  private: made with umask 077: the run fails, saying vigil cannot read it
+
+$ BORG_REPO_PATH=/repos/nope bash packs/borg/linux/repository.sh   (server, as vigil)
+metric up 0 reason=missing
+repository: /repos/nope holds no Borg repository (no config)
+  PASS  a folder with no repository: up 0, missing
+
+# Wrong passphrase, no such repository, no such host, nothing listening.
+
+$ BORG_REPO=ssh://borg@backup/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+archives: borg list failed (exit 2): Passphrase supplied in BORG_PASSPHRASE, by BORG_PASSCOMMAND, or via BORG_PASSPHRASE_FD is incorrect.
+exit 1
+  PASS  a wrong passphrase: the run fails, and says so
+
+$ BORG_REPO=ssh://borg@backup/repos/nope BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 0 reason=missing
+archives: Repository ssh://borg@backup/repos/nope does not exist.
+  PASS  a repository not there: up 0, missing
+
+$ BORG_REPO=ssh://borg@nohost.invalid/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/archives.sh   (client, as vigil)
+metric up 0 reason=unreachable
+  PASS  a host not there: up 0, unreachable
+
+$ BORG_REPO=ssh://borg@backup:2299/repos/web BORG_RSH='ssh -i /home/vigil/.ssh/monitor -o BatchMode=yes' bash packs/borg/linux/stats.sh   (client, as vigil)
+metric up 0 reason=unreachable
+  PASS  nothing listening: up 0, unreachable
+  PASS  the passphrases and keys: in nothing the jobs printed
+
+# The pack through Vigil, on the server, as vigil: web over SSH (to itself), and its folder.
+bash 5.3.9(1)-release on Linux
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  borg: off until enabled
+  PASS  borg: enabled
+        on: borg_archives
+        on: borg_stats
+        on: borg_repository
+        needs secret:BORG_PASSPHRASE: not set: vigil secret set BORG_PASSPHRASE, as the account Vigil runs as
+        needs for archives and stats: the repository's passphrase (vigil secret set BORG_PASSPHRASE); over SSH, a key the server lets run borg serve --append-only (BORG_RSH); packs/borg/README.md
+        needs for repository, on the machine where the repository lives: read access to its folder for the account Vigil runs as (packs/borg/README.md)
+        settings in vigil.config: BORG_REPO= BORG_RSH= BORG_ARCHIVES_GLOB= BORG_MONITOR_DIR= BORG_REPO_PATH=
+  PASS  borg: its jobs are on
+  PASS  borg: it names the secret it needs, not set
+  PASS  borg: the passphrase is a secret reference, on the jobs that read the repository
+  PASS  borg: precheck is happy
+  PASS  borg: every job runs
+  PASS  borg: the repository answers, its archives listed
+  PASS  borg: the last archive's files read
+  PASS  borg: its folder read, where it lives
+  PASS  borg: the passphrase in no log, no metric, no state file
+13 passed, 0 failed
+hold     the server stays up (SSH on 127.0.0.1:2222) until /home/vigil-test/bg.hold is deleted
+24 passed, 0 failed
+evidence: console.txt holds a credential: do not publish it
+evidence: console.txt holds a credential: do not publish it
+evidence: reports/runs/2026-11-29/fedora/pack-borg
