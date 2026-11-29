@@ -1,0 +1,7 @@
+metric last_full_backup_seconds 145
+metric last_backup_seconds 145
+metric backup_failed 1 sqlcode=-2036
+metric backups_failed_24h 1
+metric archive_logging 1
+metric last_log_archive_seconds 6
+metric log_archives_failed_24h 0

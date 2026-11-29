@@ -1,0 +1,63 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# IBM Db2 for the db2 pack (scripts/run-db2.sh): Db2 Community Edition, as
+# IBM publishes it (icr.io/db2_community/db2), pinned.
+# - db2a: the HADR primary, with TESTDB, on 127.0.0.1:50000.
+# - db2b: its HADR standby (scripts/run-db2.sh restores TESTDB there and
+#   starts HADR), on 127.0.0.1:50001.
+# - client: where the pack runs: Fedora with IBM's Data Server Driver for
+#   ODBC and CLI (clidriver), downloaded from IBM and checked against the
+#   checksum below (IBM changes it with each driver it publishes: the build
+#   then fails, and says so).
+# The instance owner's password is the run's own (DB2_INSTANCE_PASSWORD).
+# Each Db2 asks some 2 GB of memory; the first start takes minutes.
+
+x-db2: &db2
+  image: icr.io/db2_community/db2@sha256:8819c196d520b02669422122e60c80c39f83cc9b82e4e36c9a233eb8d634cc8e
+  privileged: true
+  mem_limit: 2560m
+  volumes: ["backup:/backup"]
+
+services:
+  db2a:
+    <<: *db2
+    hostname: db2a
+    environment:
+      LICENSE: accept
+      DB2INSTANCE: db2inst1
+      DB2INST1_PASSWORD: ${DB2_INSTANCE_PASSWORD:?the instance owner's password}
+      DBNAME: TESTDB
+      PERSISTENT_HOME: "false"
+    ports: ["127.0.0.1:50000:50000"]
+  db2b:
+    <<: *db2
+    hostname: db2b
+    environment:
+      LICENSE: accept
+      DB2INSTANCE: db2inst1
+      DB2INST1_PASSWORD: ${DB2_INSTANCE_PASSWORD:?the instance owner's password}
+      PERSISTENT_HOME: "false"
+    ports: ["127.0.0.1:50001:50000"]
+  client:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM fedora:44
+        ARG CLIDRIVER_SHA256=77b754d19be2cd5c55f6feb8bd951c2b17aa6646289944855612c5a2ac555f55
+        RUN dnf -y -q install libxcrypt-compat findutils procps-ng diffutils && dnf clean all \
+         && curl -sSf -o /tmp/cli.tgz https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/linuxx64_odbc_cli.tar.gz \
+         && echo "$$CLIDRIVER_SHA256  /tmp/cli.tgz" | sha256sum -c - \
+         && tar -xzf /tmp/cli.tgz -C /opt && rm -f /tmp/cli.tgz \
+         && useradd -m vigil
+    image: vigil-it-db2-client:1
+    command: ["sleep", "infinity"]
+
+volumes:
+  backup: {}

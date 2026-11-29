@@ -1,0 +1,141 @@
+== pack-db2-windows
+date     2026-11-29
+host     the HP test machine (Windows 11), as an account that is not an administrator, over SSH
+vigil    38946f9 (deployed copy)
+servers  run-db2.sh's Db2 12.1.6.0 on the Fedora test machine, held (VIGIL_IT_DB2_HOLD), through SSH tunnels: db2a (the HADR primary, TRBDB and TESTDB) on 127.0.0.1:50000, db2b (the standby) on 50001
+
+Windows 10.0.26300.0; IBM Data Server Driver for ODBC and CLI DB2 v12.1.4000.3294
+
+## powershell.exe 5.1.26100.10068
+  PASS  powershell.exe: status: runs; up; a lock waited on, by one head
+  PASS  powershell.exe: status: the deadlock and the escalation counted
+  PASS  powershell.exe: storage: SMALL full; LDTS backup pending; the log nearly full
+  PASS  powershell.exe: backups: the last failed (SQL2036N)
+  PASS  powershell.exe: diag: the full log notified (ADM1822)
+  PASS  powershell.exe: hadr: the standby connected, in peer state
+  PASS  powershell.exe: hadr: the standby asked: it says so
+  PASS  powershell.exe: a wrong password: the run fails, and says the login was refused
+  PASS  powershell.exe: nothing listening: up 0, unreachable
+
+## pwsh.exe 7.6.10
+  PASS  pwsh.exe: status: runs; up; a lock waited on, by one head
+  PASS  pwsh.exe: status: the deadlock and the escalation counted
+  PASS  pwsh.exe: storage: SMALL full; LDTS backup pending; the log nearly full
+  PASS  pwsh.exe: backups: the last failed (SQL2036N)
+  PASS  pwsh.exe: diag: the full log notified (ADM1822)
+  PASS  pwsh.exe: hadr: the standby connected, in peer state
+  PASS  pwsh.exe: hadr: the standby asked: it says so
+  PASS  pwsh.exe: a wrong password: the run fails, and says the login was refused
+  PASS  pwsh.exe: nothing listening: up 0, unreachable
+
+## The pack through Vigil, under powershell.exe
+PowerShell 5.1.26100.10068
+  PASS  init
+  PASS  the pack is off until enabled
+db2: 127.0.0.1:50000/TRBDB as vigilmon
+  PASS  db2: off until enabled
+  PASS  db2: enabled
+        on: db2_status
+        on: db2_storage
+        on: db2_backups
+        on: db2_diag
+        on: db2_hadr
+        needs secret:DB2_MONITOR_PASSWORD: not set: vigil secret set DB2_MONITOR_PASSWORD, as the account Vigil runs as (an elevated prompt for a system install)
+        needs a user with the role VIGIL_MONITOR, in each database: EXECUTE on SYSPROC.MON_GET_DATABASE, _INSTANCE, _TRANSACTION_LOG, _TABLESPACE, _CONTAINER, _BUFFERPOOL, _UNIT_OF_WORK, _APPL_LOCKWAIT, _HADR and PD_GET_DIAG_HIST; SELECT on SYSIBMADM.DB_HISTORY, DBCFG and ENV_INST_INFO (packs/db2/README.md has the grants)
+        needs db2cli: IBM Data Server Driver for ODBC and CLI on this machine (DB2_CLIDRIVER, its folder, in the jobs' env lines, when it is not on the PATH)
+        settings in vigil.config: DB2_HOST=localhost DB2_PORT=50000 DB2_DATABASE= DB2_USER=vigilmon DB2_DIAG_SECONDS=300
+  PASS  db2: its jobs are on
+  PASS  db2: the password is a secret reference, on every job
+  note  db2: this logon cannot use the secret store (it has no password): the jobs take the password by env:VIGIL_IT_DB2_PASSWORD
+  PASS  db2: precheck is happy
+  PASS  db2: every job runs
+  PASS  db2: up; an application waiting for a lock
+  PASS  db2: the log nearly full
+        metric up 1
+        metric info 1 database=TRBDB instance=db2inst1 version=DB2_v12.1.6.0
+        metric uptime_seconds 916
+        metric active 1 status=ACTIVE
+        metric activated 1 activation=explicit
+        metric connections 4
+        metric executing 2
+        metric lock_waiting 1
+        metric longest_lock_wait_seconds 289
+        metric blockers 1
+        metric locks_held 1230
+        metric lock_list_used_pct 161.18
+        metric transactions 3
+        metric oldest_transaction_seconds 292
+        metric lock_waits_count 2
+        metric lock_timeouts_count 0
+        metric deadlocks_count 1
+        metric lock_escalations_count 2
+        metric commits_count 182
+        metric rollbacks_count 58
+        metric sorts_count 67
+        metric sort_overflows_count 0
+        metric package_cache_hit_pct 76.79
+        metric bufferpool_hit_pct 95.76 bufferpool=IBMDEFAULTBP
+  PASS  db2: a wrong password fails the run
+  PASS  db2: and says why
+  PASS  db2: a database that does not answer still runs
+  PASS  db2: and reads as up 0
+  PASS  db2: the password is written nowhere
+  PASS  db2: metrics reach the backend, each tablespace by name
+16 passed, 0 failed
+
+## The pack through Vigil, under pwsh.exe
+PowerShell 7.6.10
+  PASS  init
+  PASS  the pack is off until enabled
+db2: 127.0.0.1:50000/TRBDB as vigilmon
+  PASS  db2: off until enabled
+  PASS  db2: enabled
+        on: db2_status
+        on: db2_storage
+        on: db2_backups
+        on: db2_diag
+        on: db2_hadr
+        needs secret:DB2_MONITOR_PASSWORD: not set: vigil secret set DB2_MONITOR_PASSWORD, as the account Vigil runs as (an elevated prompt for a system install)
+        needs a user with the role VIGIL_MONITOR, in each database: EXECUTE on SYSPROC.MON_GET_DATABASE, _INSTANCE, _TRANSACTION_LOG, _TABLESPACE, _CONTAINER, _BUFFERPOOL, _UNIT_OF_WORK, _APPL_LOCKWAIT, _HADR and PD_GET_DIAG_HIST; SELECT on SYSIBMADM.DB_HISTORY, DBCFG and ENV_INST_INFO (packs/db2/README.md has the grants)
+        needs db2cli: IBM Data Server Driver for ODBC and CLI on this machine (DB2_CLIDRIVER, its folder, in the jobs' env lines, when it is not on the PATH)
+        settings in vigil.config: DB2_HOST=localhost DB2_PORT=50000 DB2_DATABASE= DB2_USER=vigilmon DB2_DIAG_SECONDS=300
+  PASS  db2: its jobs are on
+  PASS  db2: the password is a secret reference, on every job
+  note  db2: this logon cannot use the secret store (it has no password): the jobs take the password by env:VIGIL_IT_DB2_PASSWORD
+  PASS  db2: precheck is happy
+  PASS  db2: every job runs
+  PASS  db2: up; an application waiting for a lock
+  PASS  db2: the log nearly full
+        metric up 1
+        metric info 1 database=TRBDB instance=db2inst1 version=DB2_v12.1.6.0
+        metric uptime_seconds 996
+        metric active 1 status=ACTIVE
+        metric activated 1 activation=explicit
+        metric connections 4
+        metric executing 2
+        metric lock_waiting 1
+        metric longest_lock_wait_seconds 369
+        metric blockers 1
+        metric locks_held 1230
+        metric lock_list_used_pct 161.18
+        metric transactions 3
+        metric oldest_transaction_seconds 372
+        metric lock_waits_count 2
+        metric lock_timeouts_count 0
+        metric deadlocks_count 1
+        metric lock_escalations_count 2
+        metric commits_count 189
+        metric rollbacks_count 65
+        metric sorts_count 78
+        metric sort_overflows_count 0
+        metric package_cache_hit_pct 79.21
+        metric bufferpool_hit_pct 95.76 bufferpool=IBMDEFAULTBP
+  PASS  db2: a wrong password fails the run
+  PASS  db2: and says why
+  PASS  db2: a database that does not answer still runs
+  PASS  db2: and reads as up 0
+  PASS  db2: the password is written nowhere
+  PASS  db2: metrics reach the backend, each tablespace by name
+16 passed, 0 failed
+
+18 passed, 0 failed

@@ -75,6 +75,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`podman`](podman/README.md) | Podman: whether it answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one's CPU, memory against its limit, network and disk, and the disk it uses (images, containers, volumes) | [packs/podman/README.md](podman/README.md) |
 | [`ntp`](ntp/README.md) | This machine's clock against NTP servers: ahead or behind by how much, the round trip, each server's stratum, unsynchronised servers and kisses of death | [packs/ntp/README.md](ntp/README.md) |
 | [`sqlite`](sqlite/README.md) | SQLite databases, from their files: there or not, size and free pages, a write-ahead log that keeps growing, a rollback journal left in use, and, when asked, `PRAGMA quick_check` | [packs/sqlite/README.md](sqlite/README.md) |
+| [`db2`](db2/README.md) | IBM Db2 11.5 and 12.1, with IBM's free CLI driver: up and activated, lock waits and their heads, deadlocks, escalations, transactions, buffer pools; tablespaces, file systems, the log and what holds it; backups and archived logs; the diagnostic log; HADR standbys, peer or not, how far behind, the commits they cost | [packs/db2/README.md](db2/README.md) |
 | [`dns`](dns/README.md) | DNS names: resolved or not, why not (no such name, no record, the server failing, refusing or silent), how many answers, the value expected, how long the server took | [packs/dns/README.md](dns/README.md) |
 | [`http`](http/README.md) | HTTP and HTTPS URLs: up or not, the status code, why not (an error status, refused, timeout, TLS, not HTTP), how long the answer took | [packs/http/README.md](http/README.md) |
 | [`tls`](tls/README.md) | TLS certificates of any host and port: days until expiry, within its dates, trusted, for the right name; the handshake, why it failed, how long it took, the TLS version | [packs/tls/README.md](tls/README.md) |
@@ -350,6 +351,12 @@ This machine's clock, against the NTP servers you list: for each, how far this c
 SQLite databases, the files an application keeps them in: each one there or not, its size, its free pages (space a `VACUUM` would give back), its write-ahead log (one that keeps growing is a reader that never lets a checkpoint finish), and a rollback journal still in use long after a transaction should have ended. It reads each database's first 100 bytes and the sizes and times of its files, with no SQLite library and no lock: nothing the application can notice. Only when asked, once a day, `PRAGMA quick_check`, read-only, with `sqlite3`. Linux, macOS and Windows.
 
 **Its page: [packs/sqlite/README.md](sqlite/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
+
+### db2
+
+IBM Db2 for Linux, UNIX and Windows, 11.5 and 12.1, read with IBM's own CLI driver (free, no login) as a user with one role: whether the database answers and how it was started, who waits on whose lock and the heads, deadlocks and lock escalations, transactions, buffer pools; each tablespace, normal or why not, its space and the file system under it; the transaction log and the transaction holding it; backups and archived logs from the database's own history; the diagnostic log's administration notifications; and HADR: each standby connected and in peer state or not, how far behind, and how long the primary's commits waited for it. Linux, macOS and Windows.
+
+**Its page: [packs/db2/README.md](db2/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 
 ### dns
 

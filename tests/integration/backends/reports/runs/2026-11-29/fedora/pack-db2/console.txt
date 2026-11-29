@@ -1,0 +1,279 @@
+== pack-db2
+date     2026-11-29T15:08:27Z
+host     fedora
+os       Fedora Linux 44 (Workstation Edition) (Linux 7.3.6-200.fc44.x86_64 x86_64)
+vigil    38946f9 (deployed copy)
+command  scripts/run-db2.sh
+bash     5.3.9(1)-release
+git      git version 2.56.1
+curl     curl 8.18.0 (x86_64-redhat-linux-gnu) libcurl/8.18.0 OpenSSL/3.5.9 zlib/1.3.1.zlib-ng brotli/1.2.1 libidn2/2.3.8 libpsl/0.21.5 libssh/0.12.2/openssl/zlib nghttp2/1.68.0 ngtcp2/1.22.1 nghttp3/1.19.0 mit-krb5/1.22.2 OpenLDAP/2.6.16
+openssl  OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+ssh      OpenSSH_10.2p1, OpenSSL 3.5.9 29 Sep 2026
+images   (as compose.db2.yaml pins them)
+         icr.io/db2_community/db2@sha256:8819c196d520b02669422122e60c80c39f83cc9b82e4e36c9a233eb8d634cc8e
+         vigil-it-db2-client:1
+
+server   DB2 v12.1.6.0
+driver   DB2 v12.1.4.0 (IBM Data Server Driver for ODBC and CLI)
+machine  Red Hat Enterprise Linux 9.8 (Plow), in Docker (Fedora Linux 44 (Workstation Edition), 4 CPUs, 7806 MB)
+set up   user vigilmon (the role VIGIL_MONITOR, as the README grants it) and norole; TRBDB: logs of 3 + 2 MB, archived; SMALL (2 MB, no growing); LDTS
+hadr     TESTDB: db2a primary, db2b standby, NEARSYNC: PEER
+trouble  TRBDB: a row held with its transaction open, a session waiting for it, two that deadlock, 3000 rows updated with a small lock list
+
+# The status job, on TRBDB.
+
+$ bash packs/db2/linux/status.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric up 1
+metric info 1 database=TRBDB instance=db2inst1 version=DB2_v12.1.6.0
+metric uptime_seconds 653
+metric active 1 status=ACTIVE
+metric activated 1 activation=explicit
+metric connections 3
+metric executing 2
+metric lock_waiting 1
+metric longest_lock_wait_seconds 26
+metric blockers 1
+metric locks_held 9
+metric lock_list_used_pct 7.31
+metric transactions 2
+metric oldest_transaction_seconds 29
+metric lock_waits_count 2
+metric lock_timeouts_count 0
+metric deadlocks_count 1
+metric lock_escalations_count 2
+metric commits_count 74
+metric rollbacks_count 7
+metric sorts_count 6
+metric sort_overflows_count 0
+metric package_cache_hit_pct 64.07
+metric bufferpool_hit_pct 89.28 bufferpool=IBMDEFAULTBP
+  PASS  it runs as vigil, with the role only
+  PASS  up; the database, its instance, its version
+  PASS  active, and activated by someone
+  PASS  one application waiting for a lock, for seconds, held by one head
+  PASS  the transactions open: the held row, and the waiter; the oldest in seconds
+  PASS  the deadlock counted; the lock escalation counted; lock waits counted
+  PASS  locks held; the lock list in use read
+  PASS  commits counted; a buffer pool's hit rate
+trouble  TRBDB: SMALL filled (SQL0289N); LDTS loaded COPY NO; a backup to /backup/none (SQL2036N); the log filled and held (its last insert: SQL0964C)
+
+# The storage job, on TRBDB.
+
+$ bash packs/db2/linux/storage.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric tablespaces 6
+metric tablespace_normal 1 tablespace=SYSCATSPACE state=NORMAL
+metric tablespace_normal 1 tablespace=TEMPSPACE1 state=NORMAL
+metric tablespace_normal 1 tablespace=USERSPACE1 state=NORMAL
+metric tablespace_normal 1 tablespace=SMALL state=NORMAL
+metric tablespace_normal 0 tablespace=LDTS state=BACKUP_PENDING
+metric tablespace_normal 1 tablespace=SYSTOOLSPACE state=NORMAL
+metric tablespace_used_pct 96.74 tablespace=SYSCATSPACE auto_resize=yes
+metric tablespace_used_pct 2.74 tablespace=USERSPACE1 auto_resize=yes
+metric tablespace_used_pct 100.00 tablespace=SMALL auto_resize=no
+metric tablespace_used_pct 1.96 tablespace=LDTS auto_resize=yes
+metric tablespace_used_pct 1.75 tablespace=SYSTOOLSPACE auto_resize=yes
+metric tablespace_free_bytes 4374528 tablespace=SYSCATSPACE
+metric tablespace_free_bytes 32505856 tablespace=USERSPACE1
+metric tablespace_free_bytes 0 tablespace=SMALL
+metric tablespace_free_bytes 32768000 tablespace=LDTS
+metric tablespace_free_bytes 32948224 tablespace=SYSTOOLSPACE
+metric containers_inaccessible 0
+metric filesystem_used_pct 29.62 tablespace=LDTS
+metric filesystem_used_pct 29.62 tablespace=SMALL
+metric filesystem_used_pct 29.62 tablespace=SYSCATSPACE
+metric filesystem_used_pct 29.62 tablespace=SYSTOOLSPACE
+metric filesystem_used_pct 29.62 tablespace=TEMPSPACE1
+metric filesystem_used_pct 29.62 tablespace=USERSPACE1
+metric log_used_pct 98.91
+metric log_used_bytes 5160759
+metric log_available_bytes 56521
+metric secondary_logs 2
+metric log_holder_seconds 39 application=db2bp
+metric backup_pending 0
+metric restore_pending 0
+metric rollfwd_pending 0
+  PASS  it runs
+  PASS  SMALL: normal, full, cannot grow
+  PASS  LDTS: not normal, waiting for a backup (the LOAD COPY NO)
+  PASS  the log nearly full, secondary logs taken, held by the transaction that filled it
+  PASS  the file system under each tablespace read; every container reachable; nothing pending
+
+# The backups job, on TRBDB.
+
+$ bash packs/db2/linux/backups.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric last_full_backup_seconds 145
+metric last_backup_seconds 145
+metric backup_failed 1 sqlcode=-2036
+metric backups_failed_24h 1
+metric archive_logging 1
+metric last_log_archive_seconds 6
+metric log_archives_failed_24h 0
+  PASS  it runs
+  PASS  the last full backup: the offline one at the setup, minutes ago
+  PASS  the last backup failed, and says how (SQL2036N)
+  PASS  logs archived; a log archived since
+
+# The diag job: the last 5 minutes of the diagnostic log.
+
+$ bash packs/db2/linux/diag.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric records 463
+metric critical 0
+metric severe 3
+metric errors 50
+metric warnings 52
+metric notifications 26
+metric notification_count 18 message=ADM6044 level=error
+metric notification_count 4 message=ADM5502 level=warning
+metric notification_count 2 message=ADM1822 level=warning
+metric notification_count 2 message=ADM1823 level=error
+  PASS  it runs; records read
+  PASS  the notifications: the full log (ADM1822), the full tablespace (ADM6044), the lock escalation (ADM5502)
+
+# HADR, on TESTDB: db2a the primary, db2b the standby.
+
+$ bash packs/db2/linux/hadr.sh   (as vigil; DB2_DATABASE=TESTDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric role 1 role=primary
+metric standbys 1
+metric connected 1 standby=db2b status=CONNECTED
+metric peer 1 standby=db2b state=PEER syncmode=NEARSYNC
+metric log_gap_bytes 0 standby=db2b
+metric replay_gap_bytes 0 standby=db2b
+metric log_lag_seconds 0 standby=db2b
+metric replay_lag_seconds 0 standby=db2b
+metric heartbeats_missed 0 standby=db2b
+metric spool_used_pct 0.00 standby=db2b
+metric commit_wait_ms_count 0 standby=db2b
+  PASS  it runs; the primary, one standby, connected, in peer state
+  PASS  caught up: no time behind
+trouble  db2b paused (its network cut, as it were) while db2a writes
+
+$ bash packs/db2/linux/hadr.sh   (as vigil; DB2_DATABASE=TESTDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric role 1 role=primary
+metric standbys 1
+metric connected 0 standby=db2b status=DISCONNECTED
+metric peer 0 standby=db2b state=DISCONNECTED syncmode=NEARSYNC
+metric log_gap_bytes 60 standby=db2b
+metric replay_gap_bytes 0 standby=db2b
+metric log_lag_seconds 160 standby=db2b
+metric replay_lag_seconds 160 standby=db2b
+metric heartbeats_missed 4 standby=db2b
+metric spool_used_pct 0.00 standby=db2b
+metric commit_wait_ms_count 26667 standby=db2b
+  PASS  the standby cut off: not connected, not in peer state
+  PASS  the primary's commits waited for it, seconds
+
+$ bash packs/db2/linux/hadr.sh   (as vigil; DB2_DATABASE=TESTDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric role 1 role=primary
+metric standbys 1
+metric connected 1 standby=db2b status=CONNECTED
+metric peer 1 standby=db2b state=PEER syncmode=NEARSYNC
+metric log_gap_bytes 60 standby=db2b
+metric replay_gap_bytes 0 standby=db2b
+metric log_lag_seconds 28 standby=db2b
+metric replay_lag_seconds 160 standby=db2b
+metric heartbeats_missed 4 standby=db2b
+metric spool_used_pct 5.00 standby=db2b
+metric commit_wait_ms_count 26667 standby=db2b
+  PASS  the standby back: connected, in peer state
+
+$ bash packs/db2/linux/hadr.sh   (as vigil; DB2_DATABASE=TESTDB DB2_HOST=db2b DB2_USER=vigilmon)
+metric role 1 role=standby
+  PASS  the standby asked: it says so, and nothing more
+
+# A wrong password, nothing listening, a user without the role.
+
+$ bash packs/db2/linux/status.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=vigilmon)
+status: the database refused the login: SQL30082N Security processing failed with reason "24" ("USERNAME AND/OR PASSWORD INVALID"). SQLSTATE=08001 
+exit 1
+  PASS  a wrong password: the run fails, and says the login was refused
+
+$ bash packs/db2/linux/status.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=vigilmon)
+metric up 0 reason=unreachable
+  PASS  nothing listening: up 0, unreachable, the run succeeding
+
+$ bash packs/db2/linux/status.sh   (as vigil; DB2_DATABASE=TRBDB DB2_HOST=db2a DB2_USER=norole)
+status: the query failed: SQL1060N User "NOROLE " does not have the CONNECT privilege. SQLSTATE=08004 
+exit 1
+  PASS  a user without the role: refused at its connection (SQL1060N, no CONNECT), and says so
+
+# The password on no command line, while a job runs.
+  PASS  the password is on no process's command line
+
+# The pack through Vigil, in the client, as vigil.
+bash 5.3.9(1)-release on Linux
+  PASS  init
+  PASS  the packs are off until enabled
+  SKIP  postgres: set VIGIL_IT_PG_HOST and VIGIL_IT_PG_PASSWORD
+  SKIP  mysql: set VIGIL_IT_MYSQL_HOST and VIGIL_IT_MYSQL_PASSWORD
+  SKIP  redis: set VIGIL_IT_REDIS_HOST and VIGIL_IT_REDIS_PASSWORD
+  SKIP  mssql: set VIGIL_IT_MSSQL_HOST and VIGIL_IT_MSSQL_PASSWORD
+  SKIP  kafka: set VIGIL_IT_KAFKA_BOOTSTRAP, VIGIL_IT_KAFKA_PASSWORD and VIGIL_IT_KAFKA_HOME
+  SKIP  jvm: set VIGIL_IT_JVM_TARGETS and VIGIL_IT_JVM_PASSWORD (scripts/run-jvm.sh sets them up)
+  SKIP  a pack on the probe: set VIGIL_IT_PROBE_PACK (scripts/run-tomcat.sh, run-jetty.sh, run-activemq.sh, run-artemis.sh set it up)
+  SKIP  jenkins: set VIGIL_IT_JENKINS_URL and VIGIL_IT_JENKINS_TOKEN (scripts/run-jenkins.sh sets them up)
+  SKIP  elasticsearch: set VIGIL_IT_ES_URL and VIGIL_IT_ES_PASSWORD (scripts/run-elasticsearch.sh sets them up)
+  SKIP  opensearch: set VIGIL_IT_OS_URL and VIGIL_IT_OS_PASSWORD (scripts/run-opensearch.sh sets them up)
+  SKIP  cockroachdb: set VIGIL_IT_CRDB_URL and VIGIL_IT_CRDB_PASSWORD (scripts/run-cockroachdb.sh sets them up)
+  SKIP  clickhouse: set VIGIL_IT_CLICKHOUSE_URL and VIGIL_IT_CLICKHOUSE_PASSWORD (scripts/run-clickhouse.sh sets them up)
+  SKIP  mongodb: set VIGIL_IT_MONGODB_URL and VIGIL_IT_MONGODB_PASSWORD (scripts/run-mongodb.sh sets them up)
+  SKIP  oracle: set VIGIL_IT_ORACLE_HOST, VIGIL_IT_ORACLE_SERVICE and VIGIL_IT_ORACLE_PASSWORD (scripts/run-oracle.sh sets them up)
+  SKIP  zookeeper: set VIGIL_IT_ZOOKEEPER_SERVERS (scripts/run-zookeeper.sh sets it up)
+  SKIP  rabbitmq: set VIGIL_IT_RABBITMQ_TARGETS (scripts/run-rabbitmq.sh sets it up)
+  SKIP  beam: set VIGIL_IT_BEAM_DIST and VIGIL_IT_BEAM_COOKIE (scripts/run-beam.sh sets them up)
+  SKIP  nginx: set VIGIL_IT_NGINX_URL
+  SKIP  nginx: set VIGIL_IT_WEB_NGINX (scripts/run-web.sh sets it up)
+  SKIP  httpd: set VIGIL_IT_WEB_HTTPD (scripts/run-web.sh sets it up)
+  SKIP  caddy: set VIGIL_IT_WEB_CADDY (scripts/run-web.sh sets it up)
+  SKIP  haproxy: set VIGIL_IT_WEB_HAPROXY (scripts/run-web.sh sets it up)
+  SKIP  phpfpm: set VIGIL_IT_WEB_PHPFPM (scripts/run-web.sh sets it up)
+  SKIP  prometheus: set VIGIL_IT_OBS_PROMETHEUS (scripts/run-obs.sh sets it up)
+  SKIP  alertmanager: set VIGIL_IT_OBS_ALERTMANAGER (scripts/run-obs.sh sets it up)
+  SKIP  grafana: set VIGIL_IT_OBS_GRAFANA (scripts/run-obs.sh sets it up)
+  SKIP  loki: set VIGIL_IT_OBS_LOKI (scripts/run-obs.sh sets it up)
+  SKIP  mimir: set VIGIL_IT_OBS_MIMIR (scripts/run-obs.sh sets it up)
+  SKIP  tempo: set VIGIL_IT_OBS_TEMPO (scripts/run-obs.sh sets it up)
+  SKIP  otelcol: set VIGIL_IT_OBS_OTELCOL (scripts/run-obs.sh sets it up)
+  SKIP  victoriametrics: set VIGIL_IT_OBS_VICTORIAMETRICS (scripts/run-obs.sh sets it up)
+  SKIP  victorialogs: set VIGIL_IT_OBS_VICTORIALOGS (scripts/run-obs.sh sets it up)
+  SKIP  etcd: set VIGIL_IT_OBS_ETCD (scripts/run-obs.sh sets it up)
+  SKIP  openbao: set VIGIL_IT_OBS_OPENBAO (scripts/run-obs.sh sets it up)
+  SKIP  traefik: set VIGIL_IT_OBS_TRAEFIK (scripts/run-obs.sh sets it up)
+  SKIP  nats: set VIGIL_IT_OBS_NATS (scripts/run-obs.sh sets it up)
+  SKIP  docker: set VIGIL_IT_DOCKER (scripts/run-containers.sh docker sets it up)
+  SKIP  podman: set VIGIL_IT_PODMAN (scripts/run-containers.sh podman sets it up)
+  SKIP  sqlite: set VIGIL_IT_SQLITE (scripts/run-sqlite.sh sets it up)
+  SKIP  tls: set VIGIL_IT_TLS (scripts/run-tls.sh sets it up)
+  SKIP  http: set VIGIL_IT_HTTP (scripts/run-http.sh sets it up)
+  SKIP  tcp: set VIGIL_IT_TCP (scripts/run-http.sh sets it up)
+  SKIP  dns: set VIGIL_IT_DNS (scripts/run-dns.sh sets it up)
+  SKIP  ntp: set VIGIL_IT_NTP (scripts/run-ntp.sh sets it up)
+  SKIP  systemd: set VIGIL_IT_SYSTEMD (scripts/run-systemd.sh runs it in its machine)
+  SKIP  sybase: set VIGIL_IT_SYBASE_SERVER and VIGIL_IT_SYBASE_PASSWORD (scripts/run-sybase.sh runs it in its container)
+  PASS  db2: off until enabled
+  PASS  db2: enabled
+        on: db2_status
+        on: db2_storage
+        on: db2_backups
+        on: db2_diag
+        on: db2_hadr
+        needs secret:DB2_MONITOR_PASSWORD: not set: vigil secret set DB2_MONITOR_PASSWORD, as the account Vigil runs as
+        needs a user with the role VIGIL_MONITOR, in each database: EXECUTE on SYSPROC.MON_GET_DATABASE, _INSTANCE, _TRANSACTION_LOG, _TABLESPACE, _CONTAINER, _BUFFERPOOL, _UNIT_OF_WORK, _APPL_LOCKWAIT, _HADR and PD_GET_DIAG_HIST; SELECT on SYSIBMADM.DB_HISTORY, DBCFG and ENV_INST_INFO (packs/db2/README.md has the grants)
+        needs db2cli: IBM Data Server Driver for ODBC and CLI on this machine (DB2_CLIDRIVER, its folder, in the jobs' env lines, when it is not on the PATH)
+        settings in vigil.config: DB2_HOST=localhost DB2_PORT=50000 DB2_DATABASE= DB2_USER=vigilmon DB2_DIAG_SECONDS=300
+  PASS  db2: its jobs are on
+  PASS  db2: it names the secret it needs, not set
+  PASS  db2: the password is a secret reference, on every job
+  PASS  db2: precheck is happy
+  PASS  db2: every job runs
+  PASS  db2: up
+  PASS  db2: an application waiting for a lock
+  PASS  db2: the log nearly full
+  PASS  db2: the password in no log, no metric, no state file
+  SKIP  wireguard: set VIGIL_IT_WIREGUARD (scripts/run-wireguard.sh runs it in its hub)
+  PASS  db2: metrics reach the backend, each tablespace by name
+14 passed, 0 failed
+
+hold     the servers stay up (db2a 50000, db2b 50001) until /home/vigil-test/db2-hold is deleted
+
+29 passed, 0 failed
+evidence: reports/runs/2026-11-29/fedora/pack-db2
