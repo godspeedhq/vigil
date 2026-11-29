@@ -1,0 +1,457 @@
+== pack-memcached-windows
+date     2026-11-29
+host     the HP test machine (Windows 11), as an account that is not an administrator, over SSH
+vigil    39c323d (deployed copy)
+servers  run-memcached.sh's servers, held on the Fedora test machine, through SSH tunnels on 127.0.0.1:21211 to 21218
+
+Windows 10.0.26300.0
+
+## powershell.exe 5.1.26100.10068
+
+$ MEMCACHED_PORT=21211 powershell.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 7059456
+metric max_bytes 8388608 evictions=on
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 1696
+metric evicted_unfetched_count 1696
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 0
+metric last_evicted_idle_seconds 0
+metric oldest_item_seconds 147
+exit 0
+  PASS  powershell.exe: full: every page taken, items evicted, evictions on
+
+$ MEMCACHED_PORT=21212 powershell.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 153
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric rejected_connections_count 0
+metric listen_disabled_count 0
+metric connections_total_count 19
+metric threads 4
+metric gets_count 170
+metric sets_count 120
+metric hits_count 100
+metric misses_count 70
+metric expired_gets_count 20
+metric hit_pct 58
+metric store_no_memory_count 0
+metric store_too_large_count 1
+metric read_bytes_count 2162981
+metric written_bytes_count 84737
+exit 0
+  PASS  powershell.exe: roomy: 100 hits, 70 misses (20 expired), hit_pct 58, one item too large
+
+$ MEMCACHED_PORT=21212 powershell.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 56192
+metric max_bytes 67108864 evictions=on
+metric used_pct 0
+metric allocated_bytes 1048576
+metric allocated_pct 1
+metric items 100
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 0
+metric oldest_item_seconds 148
+exit 0
+  PASS  powershell.exe: roomy: its 100 items, its oldest unused for minutes
+
+$ MEMCACHED_PORT=21213 powershell.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 7058349
+metric max_bytes 8388608 evictions=off
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 1696
+metric oldest_item_seconds 147
+exit 0
+  PASS  powershell.exe: noevict: evictions off, stores refused
+
+$ MEMCACHED_PORT=21214 powershell.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 158
+metric accepting 1
+metric connections 2
+metric max_connections 32
+metric connections_pct 6
+metric rejected_connections_count 24
+metric listen_disabled_count 0
+metric connections_total_count 24
+metric threads 1
+metric gets_count 0
+metric sets_count 0
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric store_no_memory_count 0
+metric store_too_large_count 0
+metric read_bytes_count 33
+metric written_bytes_count 4481
+exit 0
+  PASS  powershell.exe: conns: its limit of 32, connections refused at it
+
+$ MEMCACHED_CACERT=C:\Users\vigil-test\mc-ca.crt MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 powershell.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 157
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric rejected_connections_count 0
+metric listen_disabled_count 0
+metric connections_total_count 11
+metric threads 4
+metric gets_count 0
+metric sets_count 0
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric store_no_memory_count 0
+metric store_too_large_count 0
+metric read_bytes_count 156
+metric written_bytes_count 15756
+exit 0
+  PASS  powershell.exe: tls: read through TLS, the CA given
+
+$ MEMCACHED_CACERT=C:\Users\vigil-test\mc-ca.crt MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 powershell.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 0
+metric max_bytes 67108864 evictions=on
+metric used_pct 0
+metric allocated_bytes 0
+metric allocated_pct 0
+metric items 0
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+exit 0
+  PASS  powershell.exe: tls: memory read through it
+
+$ MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 powershell.exe -File packs\memcached\windows\status.ps1
+status: the TLS handshake failed: The remote certificate is invalid according to the validation procedure.
+exit 1
+  PASS  powershell.exe: tls, no CA given: the run fails
+
+$ MEMCACHED_CACERT=C:\Users\vigil-test\mc-ca.crt MEMCACHED_HOST=127.0.0.1 MEMCACHED_PORT=21215 MEMCACHED_TLS=1 powershell.exe -File packs\memcached\windows\status.ps1
+status: the TLS handshake failed: The remote certificate is invalid according to the validation procedure.
+exit 1
+  PASS  powershell.exe: tls, by an address the certificate does not name: the run fails
+
+$ MEMCACHED_PORT=21215 powershell.exe -File packs\memcached\windows\status.ps1
+status: 127.0.0.1:21215 did not answer stats
+exit 1
+  PASS  powershell.exe: tls, asked without TLS: the run fails
+
+$ MEMCACHED_PORT=21216 powershell.exe -File packs\memcached\windows\status.ps1
+status: 127.0.0.1:21216 refused stats: CLIENT_ERROR unauthenticated (a server that asks for a login, -Y, is not read by this pack)
+exit 1
+  PASS  powershell.exe: login: the run fails, and says why
+
+$ MEMCACHED_PORT=21217 powershell.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.5.22
+metric uptime_seconds 159
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric listen_disabled_count 0
+metric connections_total_count 8
+metric threads 4
+metric gets_count 0
+metric sets_count 4000
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric read_bytes_count 12118987
+metric written_bytes_count 8747
+exit 0
+  PASS  powershell.exe: 1.5.22: its version, rejected connections left out
+
+$ MEMCACHED_PORT=21299 powershell.exe -File packs\memcached\windows\status.ps1
+metric up 0
+status: cannot reach the server: No connection could be made because the target machine actively refused it 127.0.0.1:21299
+exit 0
+  PASS  powershell.exe: nothing listening: up 0, the run succeeding
+
+$ MEMCACHED_PORT=21299 powershell.exe -File packs\memcached\windows\memory.ps1
+metric up 0
+exit 0
+  PASS  powershell.exe: nothing listening: memory reads up 0 too, and succeeds
+
+$ MEMCACHED_HOST=10.255.255.1 powershell.exe -File packs\memcached\windows\status.ps1
+metric up 0
+status: cannot reach the server: no answer in 15 seconds
+exit 0
+  PASS  powershell.exe: packets dropped: up 0 within 20 seconds
+
+$ MEMCACHED_HOST=nohost.invalid powershell.exe -File packs\memcached\windows\status.ps1
+metric up 0
+status: cannot reach the server: No such host is known
+exit 0
+  PASS  powershell.exe: a name that does not resolve: up 0
+
+## pwsh.exe 7.6.10
+
+$ MEMCACHED_PORT=21211 pwsh.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 7059456
+metric max_bytes 8388608 evictions=on
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 1696
+metric evicted_unfetched_count 1696
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 0
+metric last_evicted_idle_seconds 0
+metric oldest_item_seconds 176
+exit 0
+  PASS  pwsh.exe: full: every page taken, items evicted, evictions on
+
+$ MEMCACHED_PORT=21212 pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 182
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric rejected_connections_count 0
+metric listen_disabled_count 0
+metric connections_total_count 21
+metric threads 4
+metric gets_count 170
+metric sets_count 120
+metric hits_count 100
+metric misses_count 70
+metric expired_gets_count 20
+metric hit_pct 58
+metric store_no_memory_count 0
+metric store_too_large_count 1
+metric read_bytes_count 2163049
+metric written_bytes_count 92478
+exit 0
+  PASS  pwsh.exe: roomy: 100 hits, 70 misses (20 expired), hit_pct 58, one item too large
+
+$ MEMCACHED_PORT=21212 pwsh.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 56192
+metric max_bytes 67108864 evictions=on
+metric used_pct 0
+metric allocated_bytes 1048576
+metric allocated_pct 1
+metric items 100
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 0
+metric oldest_item_seconds 176
+exit 0
+  PASS  pwsh.exe: roomy: its 100 items, its oldest unused for minutes
+
+$ MEMCACHED_PORT=21213 pwsh.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 7058349
+metric max_bytes 8388608 evictions=off
+metric used_pct 84
+metric allocated_bytes 8388608
+metric allocated_pct 100
+metric items 2304
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+metric outofmemory_count 1696
+metric oldest_item_seconds 174
+exit 0
+  PASS  pwsh.exe: noevict: evictions off, stores refused
+
+$ MEMCACHED_PORT=21214 pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 185
+metric accepting 1
+metric connections 2
+metric max_connections 32
+metric connections_pct 6
+metric rejected_connections_count 24
+metric listen_disabled_count 0
+metric connections_total_count 25
+metric threads 1
+metric gets_count 0
+metric sets_count 0
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric store_no_memory_count 0
+metric store_too_large_count 0
+metric read_bytes_count 46
+metric written_bytes_count 6725
+exit 0
+  PASS  pwsh.exe: conns: its limit of 32, connections refused at it
+
+$ MEMCACHED_CACERT=C:\Users\vigil-test\mc-ca.crt MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.6.45
+metric uptime_seconds 186
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric rejected_connections_count 0
+metric listen_disabled_count 0
+metric connections_total_count 16
+metric threads 4
+metric gets_count 0
+metric sets_count 0
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric store_no_memory_count 0
+metric store_too_large_count 0
+metric read_bytes_count 224
+metric written_bytes_count 22478
+exit 0
+  PASS  pwsh.exe: tls: read through TLS, the CA given
+
+$ MEMCACHED_CACERT=C:\Users\vigil-test\mc-ca.crt MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 pwsh.exe -File packs\memcached\windows\memory.ps1
+metric up 1
+metric used_bytes 0
+metric max_bytes 67108864 evictions=on
+metric used_pct 0
+metric allocated_bytes 0
+metric allocated_pct 0
+metric items 0
+metric evictions_count 0
+metric evicted_unfetched_count 0
+metric expired_unfetched_count 0
+metric reclaimed_count 0
+exit 0
+  PASS  pwsh.exe: tls: memory read through it
+
+$ MEMCACHED_HOST=localhost MEMCACHED_PORT=21215 MEMCACHED_TLS=1 pwsh.exe -File packs\memcached\windows\status.ps1
+status: the TLS handshake failed: The remote certificate is invalid because of errors in the certificate chain: PartialChain
+exit 1
+  PASS  pwsh.exe: tls, no CA given: the run fails
+
+$ MEMCACHED_CACERT=C:\Users\vigil-test\mc-ca.crt MEMCACHED_HOST=127.0.0.1 MEMCACHED_PORT=21215 MEMCACHED_TLS=1 pwsh.exe -File packs\memcached\windows\status.ps1
+status: the TLS handshake failed: The remote certificate was rejected by the provided RemoteCertificateValidationCallback.
+exit 1
+  PASS  pwsh.exe: tls, by an address the certificate does not name: the run fails
+
+$ MEMCACHED_PORT=21215 pwsh.exe -File packs\memcached\windows\status.ps1
+status: 127.0.0.1:21215 did not answer stats
+exit 1
+  PASS  pwsh.exe: tls, asked without TLS: the run fails
+
+$ MEMCACHED_PORT=21216 pwsh.exe -File packs\memcached\windows\status.ps1
+status: 127.0.0.1:21216 refused stats: CLIENT_ERROR unauthenticated (a server that asks for a login, -Y, is not read by this pack)
+exit 1
+  PASS  pwsh.exe: login: the run fails, and says why
+
+$ MEMCACHED_PORT=21217 pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 1
+metric info 1 version=1.5.22
+metric uptime_seconds 193
+metric accepting 1
+metric connections 2
+metric max_connections 1024
+metric connections_pct 0
+metric listen_disabled_count 0
+metric connections_total_count 9
+metric threads 4
+metric gets_count 0
+metric sets_count 4000
+metric hits_count 0
+metric misses_count 0
+metric expired_gets_count 0
+metric read_bytes_count 12119000
+metric written_bytes_count 10684
+exit 0
+  PASS  pwsh.exe: 1.5.22: its version, rejected connections left out
+
+$ MEMCACHED_PORT=21299 pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 0
+status: cannot reach the server: No connection could be made because the target machine actively refused it.
+exit 0
+  PASS  pwsh.exe: nothing listening: up 0, the run succeeding
+
+$ MEMCACHED_PORT=21299 pwsh.exe -File packs\memcached\windows\memory.ps1
+metric up 0
+exit 0
+  PASS  pwsh.exe: nothing listening: memory reads up 0 too, and succeeds
+
+$ MEMCACHED_HOST=10.255.255.1 pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 0
+status: cannot reach the server: no answer in 15 seconds
+exit 0
+  PASS  pwsh.exe: packets dropped: up 0 within 20 seconds
+
+$ MEMCACHED_HOST=nohost.invalid pwsh.exe -File packs\memcached\windows\status.ps1
+metric up 0
+status: cannot reach the server: No such host is known.
+exit 0
+  PASS  pwsh.exe: a name that does not resolve: up 0
+
+32 passed, 0 failed
+
+## The pack through Vigil, under powershell.exe
+PowerShell 5.1.26100.10068
+  PASS  init
+  PASS  the pack is off until enabled
+memcached: 127.0.0.1:21212
+  PASS  memcached: off until enabled
+  PASS  memcached: enabled
+        on: memcached_status
+        on: memcached_memory
+        settings in vigil.config: MEMCACHED_HOST=127.0.0.1 MEMCACHED_PORT=11211
+  PASS  memcached: its jobs are on
+  PASS  memcached: every job runs
+  PASS  memcached: up, its gets counted, its limit read
+  PASS  memcached, TLS: runs, and reads it up
+  PASS  memcached, TLS: memory runs
+  PASS  memcached, nothing listening: the run succeeds, up 0
+10 passed, 0 failed
+
+## The pack through Vigil, under pwsh.exe
+PowerShell 7.6.10
+  PASS  init
+  PASS  the pack is off until enabled
+memcached: 127.0.0.1:21212
+  PASS  memcached: off until enabled
+  PASS  memcached: enabled
+        on: memcached_status
+        on: memcached_memory
+        settings in vigil.config: MEMCACHED_HOST=127.0.0.1 MEMCACHED_PORT=11211
+  PASS  memcached: its jobs are on
+  PASS  memcached: every job runs
+  PASS  memcached: up, its gets counted, its limit read
+  PASS  memcached, TLS: runs, and reads it up
+  PASS  memcached, TLS: memory runs
+  PASS  memcached, nothing listening: the run succeeds, up 0
+10 passed, 0 failed
