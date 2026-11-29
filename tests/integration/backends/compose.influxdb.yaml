@@ -1,0 +1,52 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# InfluxDB for the influxdb pack (scripts/run-influxdb.sh), as InfluxData
+# publishes it, pinned:
+# - i1: InfluxDB 1.11, authentication on, at most 100 series a database, on
+#   127.0.0.1:18086.
+# - i2: InfluxDB 2.10, set up by the run (its own setup on start can fail:
+#   see run-influxdb.sh), on 127.0.0.1:18087.
+# - i3: InfluxDB 3 Core, every page behind a token, as it ships, on
+#   127.0.0.1:18181; i3o: the same with its health, ping, ready and metrics
+#   pages open (--disable-authz), on 127.0.0.1:18182. InfluxDB 3 needs a
+#   processor with AVX2 (x86-64-v3): elsewhere they stop at once (exit 132).
+# The passwords are the run's own (INFLUXDB_V1_PASSWORD).
+
+x-v3: &v3
+  image: influxdb@sha256:9eb55d1873ea629e497179cc465d1d345a78f4bce5c5bc318d3d3ac0b8647022
+  mem_limit: 1g
+  profiles: [v3]
+
+services:
+  i1:
+    image: influxdb@sha256:300a2bb2fd9d66c476c4bd7ca3ce6135d485151cce19b605ef7ab2a000fa1845
+    mem_limit: 512m
+    profiles: [v1v2]
+    environment:
+      INFLUXDB_HTTP_AUTH_ENABLED: "true"
+      INFLUXDB_ADMIN_USER: admin
+      INFLUXDB_ADMIN_PASSWORD: ${INFLUXDB_V1_PASSWORD:?the admin password}
+      INFLUXDB_DATA_MAX_SERIES_PER_DATABASE: "100"
+      INFLUXDB_CONTINUOUS_QUERIES_RUN_INTERVAL: 10s
+    ports: ["127.0.0.1:18086:8086"]
+  i2:
+    image: influxdb@sha256:94e98bf5a07587c91bac4f6059aa2ddc172cd246bbd296852a30654192a38a03
+    mem_limit: 768m
+    profiles: [v1v2]
+    ports: ["127.0.0.1:18087:8086"]
+  i3:
+    <<: *v3
+    command: [influxdb3, serve, --node-id, i3, --object-store, file, --data-dir, /var/lib/influxdb3]
+    ports: ["127.0.0.1:18181:8181"]
+  i3o:
+    <<: *v3
+    command: [influxdb3, serve, --node-id, i3o, --object-store, file, --data-dir, /var/lib/influxdb3,
+              --disable-authz, "health,ping,ready,metrics"]
+    ports: ["127.0.0.1:18182:8181"]

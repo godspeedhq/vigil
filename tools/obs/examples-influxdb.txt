@@ -1,0 +1,49 @@
+# Each job's example output, from scripts/run-influxdb.sh (2026-11-29): for its
+# script's header. status, queries and tasks: InfluxDB 2.10; writes and
+# storage: InfluxDB 1.11.
+== status
+metric up 1
+metric info 1 version=2.10.1 line=2.x
+metric health 1
+metric health_checks_failed 0
+metric ready 1
+metric uptime_seconds 38
+== writes
+metric up 1
+metric points_written_count 400
+metric points_failed_count 0
+metric points_dropped_count 151
+metric write_requests_count 9
+metric write_bytes_count 9265
+metric write_requests_active 0
+metric write_errors_count 1
+metric write_timeouts_count 0
+== queries
+metric up 1
+metric queries_count 7
+metric queries_failed_count 4
+metric queries_active 0
+metric query_avg_ms 6.183516
+metric client_errors_count 4
+metric server_errors_count 0
+== storage
+metric up 1
+metric databases 3
+metric series 46
+metric series_max_database 26
+metric measurements 14
+metric shards 3
+metric disk_bytes 11686
+metric wal_bytes 11686
+metric cache_bytes 52831
+metric cache_writes_failed_count 0
+metric wal_writes_failed_count 0
+metric compactions_failed_count 0
+== tasks
+metric up 1
+metric task_runs_count 3
+metric task_runs_failed_count 3
+metric task_runs_active 0
+metric task_workers_busy_pct 0
+metric task_queue_used_pct 0
+metric task_schedule_failures_count 0
