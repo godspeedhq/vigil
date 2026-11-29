@@ -1,13 +1,14 @@
 metric up 1
 metric info 1 server=ASE1 version=16.0_SP02_PL02
-metric uptime_seconds 59
+metric uptime_seconds 85
 metric engines 1
 metric connections 21
 metric connections_max 25
 metric connections_pct 84.00
 metric blocked 1
-metric longest_blocked_seconds 40
+metric longest_blocked_seconds 67
 metric blockers 1
-metric open_transactions 2
-metric oldest_transaction_seconds 43
+metric open_transactions 3
+metric oldest_transaction_seconds 70
 metric monitoring 0
+metric statement_monitoring 0

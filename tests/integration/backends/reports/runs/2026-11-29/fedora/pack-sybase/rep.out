@@ -3,7 +3,7 @@ Password:
 
 (1 row affected)
 Configuration option changed. ASE need not be rebooted since the option is dynamic.
-Changing the value of 'enable rep agent threads' to '1' increases the amount of memory ASE uses by 11362 K.
+Changing the value of 'enable rep agent threads' to '1' increases the amount of memory ASE uses by 11348 K.
 (return status = 0)
 Replication Agent enabled for database 'sales'. The Replication Agent thread needs to be started using sp_start_rep_agent.
 (return status = 0)

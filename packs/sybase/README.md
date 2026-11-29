@@ -274,21 +274,21 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 | --- | --- | --- | --- | --- |
 | `sybase.up` | 1 |  | 0: `reason` says why | `reason=unreachable` with nothing listening |
 | `sybase.connections_pct` | Below 80 | Above 80 | Near 100: logins are refused | 84 (21 of the 25 Developer Edition allows) |
-| `sybase.longest_blocked_seconds` | 0 or brief | Above 60 | Above 300 | 64, one session waiting for a row another held |
+| `sybase.longest_blocked_seconds` | 0 or brief | Above 60 | Above 300 | 65, one session waiting for a row another held |
 | `sybase.oldest_transaction_seconds` | Minutes | Above 600 | Above 3600 while a log fills | 67, the transaction left open |
 | `sybase.deadlocks_count` | Steady | Rising |  | 1, two sessions each holding the row the other wanted |
 | `sybase.resource_used_pct` (by `resource`) | Below 80 | Above 80 | Near 100 | 100 for open databases (13 made, on a server set for 12), 84 for user connections |
 | `sybase.resource_reuse_count` (by `resource`) | Steady | Rising: the resource is too small |  | 2 for open databases: one closed to open another |
 | `sybase.cache_hit_pct` (by `cache`) | Above 95 | Below 90 |  | 98.18 |
 | `sybase.procedure_cache_stalls_count` | Steady | Rising: the cache is too small |  | 0 |
-| `sybase.longest_statement_seconds` | What your work takes | Far past it |  | 67, the transaction left open |
+| `sybase.longest_statement_seconds` | What your work takes | Far past it |  | 68, the transaction left open |
 | `sybase.database.online` (by `db`) | 1 |  | 0 for a database in use: `state` says why | `state=loading` (made for load); 1 with `state=read_only` |
 | `sybase.database.log_full` (by `db`) | 0 |  | 1 | 1 for the database whose log was filled, at 91.79% (its last-chance threshold) |
 | `sybase.database.log_suspended_processes` (by `db`) | 0 |  | Above 0 | 1, the task that filled it, waiting |
 | `sybase.database.log_used_pct` (by `db`) | Below 50, falling after each dump | Above 50, or not falling | Above 85 | 91.79 full; 1.01 for the database dumped |
 | `sybase.database.rep_agent_running` (by `db`) | 1 |  | 0 | 0, the Rep Agent stopped (its replication server not there) |
-| `sybase.database.replication_hold_seconds` (by `db`) | Seconds | Minutes | Rising while the log fills | 72 and rising |
-| `sybase.database.tran_dump_seconds` (by `db`) | Within your dump schedule | Past it |  | 68 after a dump |
+| `sybase.database.replication_hold_seconds` (by `db`) | Seconds | Minutes | Rising while the log fills | 73 and rising |
+| `sybase.database.tran_dump_seconds` (by `db`) | Within your dump schedule | Past it |  | 69 after a dump |
 | `sybase.database.backup_failed` (by `db`) | 0 |  | 1 | 1 for a dump to a folder that is not there |
 | `sybase.database.device_used_pct` (by `device`) | Room to grow | Above 90 | 100 for a device the databases grow on | 82.50 |
 | `sybase.errorlog.severe_errors` | 0 |  | Above 0 | 1: the Rep Agent aborting (9261, severity 20) |
@@ -296,7 +296,7 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 | `sybase.errorlog.error_count` (by `number`) | None | Any |  | 2812 (`sp_thresholdaction` not found), 9214 (the Rep Agent's connection) |
 | `sybase.maintenance.checkstorage_hard_faults` (by `db`) | 0 |  | Above 0 | 2, where 16 pages were written over on disk; 0 for a sound database |
 | `sybase.maintenance.checkstorage_soft_faults` (by `db`) | 0 | Above 0: check again |  | 0 |
-| `sybase.maintenance.checkstorage_seconds` (by `db`) | Within your check schedule | Past it |  | 74 |
+| `sybase.maintenance.checkstorage_seconds` (by `db`) | Within your check schedule | Past it |  | 75 |
 | `sybase.maintenance.threshold_procedure` | 1 |  | 0 where logs can fill | 0, then 1 once one was made |
 | `sybase.maintenance.auditing` | 1 where it must be on |  | 0 where it must be on | 1 |
 | `sybase.maintenance.audit_last_event_seconds` | What the server's activity makes | Minutes on a busy server | Far past it: auditing stopped writing | 0 |

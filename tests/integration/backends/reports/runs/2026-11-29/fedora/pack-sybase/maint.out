@@ -1,0 +1,14 @@
+metric threshold_procedure 0
+metric dbcc_readable 1
+metric checkstorage_seconds 75 db=sales
+metric checkstorage_seconds 74 db=broken
+metric checkstorage_hard_faults 0 db=sales
+metric checkstorage_soft_faults 0 db=sales
+metric checkstorage_aborted 0 db=sales
+metric checkstorage_hard_faults 2 db=broken
+metric checkstorage_soft_faults 0 db=broken
+metric checkstorage_aborted 0 db=broken
+metric auditing 1
+metric audit_readable 1
+metric audit_last_event_seconds 0
+metric audit_failed_logins 1

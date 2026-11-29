@@ -1,8 +1,8 @@
 == pack-sybase
-date     2026-11-29T11:36:38Z
+date     2026-11-29T12:19:59Z
 host     fedora
 os       Fedora Linux 44 (Workstation Edition) (Linux 7.3.6-200.fc44.x86_64 x86_64)
-vigil    93be90b (deployed copy)
+vigil    0c9a7d9 (deployed copy)
 command  scripts/run-sybase.sh
 bash     5.3.9(1)-release
 git      git version 2.56.1
@@ -15,6 +15,9 @@ images   (as compose.sybase.yaml pins them)
 server   Adaptive Server Enterprise/16.0 SP02 PL02/EBF 25320 SMP/P/x86_64/Enterprise Linux/ase160sp02plx/2492/64-bit/FBO/Sat Nov 21 04:05:39 2015 
 isql     SAP CTISQL Utility/16.0 SP02 PL02/P-EBF25244/DRV.16.0.02.02/Linux Intel/Linux 2.6.18-128.el5 i686/BUILD1600-010/OPT/Mon Sep 28 05:41:56 2015
 machine  CentOS Linux release 7.2.1511 (Core) , in Docker (Fedora Linux 44 (Workstation Edition), 4 CPUs, 7806 MB)
+whole    dbccdb (checkstorage: sales, and broken, 16 of its pages written over on disk); sybsecurity (auditing logins); the server started again
+  DBCC CHECKSTORAGE for database 'sales' sequence 1 completed at Nov 29 2026 12:21PM. 0 faults and 0 suspect conditions were located. 0 checks were aborted. You s
+  DBCC CHECKSTORAGE for database 'broken' sequence 1 completed at Nov 29 2026 12:21PM. 2 faults and 0 suspect conditions were located. 0 checks were aborted. You 
 dumps    the Backup Server:
   Backup Server: 3.42.1.1: DUMP is complete (database sales).
   Backup Server: 3.42.1.1: DUMP is complete (database sales).
@@ -24,37 +27,45 @@ set up   logins vigil_monitor (mon_role) and vigil_nomon; monitoring and the err
          databases sales (a Rep Agent for REPSRV, a replication server that is not there), fill (6 MB of log), ro (read only), forload (made for load)
 trouble  fill: inserting until its log is full; sales: a row held with its transaction open, a session waiting for it, two sessions that deadlock; 17 idle sessions
 the error log, as ASE wrote it:
-  00:0002:00000:00018:2026/11/29 11:36:58.73 server  Started Rep Agent on database, 'sales' (dbid = 4)  
-  00:0002:00000:00018:2026/11/29 11:36:58.73 server  RepAgent(4): Failed to connect to Replication Server. Please check the Replication Server, username, and password specified to sp_config_rep_agent. R
-  00:0002:00000:00018:2026/11/29 11:36:58.73 server  RepAgent(4): This Rep Agent Thread is aborting due to an unrecoverable communications or Replication Server error.
-  00:0002:00000:00018:2026/11/29 11:36:58.73 server  Rep Agent Thread for database 'sales' (dbid = 4) terminated abnormally with error. (major 92, minor 61)
-  00:0002:00000:00021:2026/11/29 11:37:17.14 server  Space available in segment 'logsegment' has fallen critically low in database 'fill'. All future modifications to this database will be suspended unt
-  00:0002:00000:00043:2026/11/29 11:37:17.23 server  Stored procedure 'sp_thresholdaction' not found. Specify owner.objectname or use sp_help to check whether the object exists (sp_help may produce lots
-  00:0002:00000:00006:2026/11/29 11:37:22.36 server  1 task(s) are sleeping waiting for space to become available in the log segment for database fill.
+  00:0006:00000:00021:2026/11/29 12:21:30.06 server  Started Rep Agent on database, 'sales' (dbid = 4)  
+  00:0006:00000:00021:2026/11/29 12:21:30.06 server  RepAgent(4): Failed to connect to Replication Server. Please check the Replication Server, username, and password specified to sp_config_rep_agent. R
+  00:0006:00000:00021:2026/11/29 12:21:30.06 server  RepAgent(4): This Rep Agent Thread is aborting due to an unrecoverable communications or Replication Server error.
+  00:0006:00000:00021:2026/11/29 12:21:30.06 server  Rep Agent Thread for database 'sales' (dbid = 4) terminated abnormally with error. (major 92, minor 61)
+  00:0006:00000:00024:2026/11/29 12:21:52.30 server  Space available in segment 'logsegment' has fallen critically low in database 'fill'. All future modifications to this database will be suspended unt
+  00:0006:00000:00046:2026/11/29 12:21:52.32 server  Stored procedure 'sp_thresholdaction' not found. Specify owner.objectname or use sp_help to check whether the object exists (sp_help may produce lots
+  00:0006:00000:00006:2026/11/29 12:22:21.45 server  1 task(s) are sleeping waiting for space to become available in the log segment for database fill.
+  00:0006:00000:00006:2026/11/29 12:22:29.01 server  1 task(s) are sleeping waiting for space to become available in the log segment for database fill.
 
 # The status job.
 
 $ bash packs/sybase/linux/status.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
 metric up 1
 metric info 1 server=ASE1 version=16.0_SP02_PL02
-metric uptime_seconds 57
+metric uptime_seconds 82
 metric engines 1
 metric connections 21
 metric connections_max 25
 metric connections_pct 84.00
 metric blocked 1
-metric longest_blocked_seconds 39
+metric longest_blocked_seconds 65
 metric blockers 1
-metric open_transactions 2
-metric oldest_transaction_seconds 41
+metric open_transactions 3
+metric oldest_transaction_seconds 67
 metric monitoring 1
-metric transactions_count 1731
+metric transactions_count 1767
 metric deadlocks_count 1
 metric lock_waits_count 1
-metric cache_hit_pct 99.26 cache=default_data_cache
-metric cache_logical_reads_count 67882 cache=default_data_cache
-metric cache_physical_reads_count 500 cache=default_data_cache
-metric resource_used_pct 0.96 resource=additional_network_memory
+metric cache_hit_pct 98.18 cache=default_data_cache
+metric cache_logical_reads_count 84920 cache=default_data_cache
+metric cache_physical_reads_count 1542 cache=default_data_cache
+metric procedure_cache_hit_pct 80.23
+metric procedure_cache_requests_count 86
+metric procedure_cache_loads_count 17
+metric procedure_cache_stalls_count 0
+metric statement_monitoring 1
+metric statements_running 20
+metric longest_statement_seconds 68
+metric resource_used_pct 0.97 resource=additional_network_memory
 metric resource_reuse_count 0 resource=additional_network_memory
 metric resource_used_pct 0.00 resource=audit_queue_size
 metric resource_reuse_count 0 resource=audit_queue_size
@@ -62,7 +73,7 @@ metric resource_used_pct 0.00 resource=compression_info_pool_siz
 metric resource_reuse_count 0 resource=compression_info_pool_siz
 metric resource_used_pct 0.00 resource=disk_i_o_structures
 metric resource_reuse_count 0 resource=disk_i_o_structures
-metric resource_used_pct 2.91 resource=heap_memory_per_user
+metric resource_used_pct 3.34 resource=heap_memory_per_user
 metric resource_reuse_count 0 resource=heap_memory_per_user
 (... every resource, used and reused)
   PASS  it runs as vigil, with mon_role only
@@ -73,13 +84,15 @@ metric resource_reuse_count 0 resource=heap_memory_per_user
   PASS  open transactions: the held row, and the filling log; the oldest in seconds
   PASS  monitoring on; the deadlock counted; transactions counted
   PASS  the data cache: its hit rate, its reads, those from disk
+  PASS  the procedure cache: its hit rate, requests, loads
+  PASS  statements running; the longest, the held row's, for seconds
   PASS  each resource against its limit: user connections, as the connections say
   PASS  max online engines, at 100 by design, left out
 
 # The databases job.
 
 $ bash packs/sybase/linux/databases.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
-metric databases 10
+metric databases 13
 metric online 1 db=master state=online
 metric online 1 db=model state=online
 metric online 1 db=tempdb state=online
@@ -89,6 +102,9 @@ metric online 1 db=sybpcidb state=online
 metric online 1 db=sales state=online
 metric online 1 db=fill state=online
 metric online 1 db=ro state=read_only
+metric online 1 db=dbccdb state=online
+metric online 1 db=broken state=online
+metric online 1 db=sybsecurity state=online
 metric online 0 db=forload state=loading
 metric data_used_pct 10.01 db=master
 metric data_used_pct 4.18 db=tempdb
@@ -96,24 +112,32 @@ metric data_used_pct 55.33 db=model
 metric data_used_pct 22.78 db=sales
 metric data_used_pct 68.29 db=fill
 metric data_used_pct 54.81 db=ro
+metric data_used_pct 62.25 db=broken
 metric data_used_pct 29.16 db=sybsystemdb
-metric data_used_pct 66.70 db=sybsystemprocs
+metric data_used_pct 68.05 db=sybsystemprocs
 metric data_used_pct 6.61 db=sybpcidb
+metric data_used_pct 55.70 db=dbccdb
+metric data_used_pct 34.29 db=sybsecurity
 metric data_free_bytes 283066368 db=master
 metric data_free_bytes 349650944 db=tempdb
 metric data_free_bytes 11239424 db=model
 metric data_free_bytes 48578560 db=sales
 metric data_free_bytes 7979008 db=fill
 metric data_free_bytes 11370496 db=ro
+metric data_free_bytes 12664832 db=broken
 metric data_free_bytes 35651584 db=sybsystemdb
-metric data_free_bytes 64241664 db=sybsystemprocs
+metric data_free_bytes 61636608 db=sybsystemprocs
 metric data_free_bytes 376029184 db=sybpcidb
+metric data_free_bytes 37158912 db=dbccdb
+metric data_free_bytes 27557888 db=sybsecurity
 metric log_used_pct 1.01 db=sales
 metric log_used_pct 91.79 db=fill
 metric log_used_pct 3.12 db=ro
+metric log_used_pct 1.07 db=sybsecurity
 metric log_free_bytes 20758528 db=sales
 metric log_free_bytes 344064 db=fill
 metric log_free_bytes 4063232 db=ro
+metric log_free_bytes 16596992 db=sybsecurity
 metric log_full 0 db=master
 metric log_full 0 db=model
 metric log_full 0 db=tempdb
@@ -123,11 +147,15 @@ metric log_full 0 db=sybpcidb
 metric log_full 0 db=sales
 metric log_full 1 db=fill
 metric log_full 0 db=ro
-metric tran_dump_seconds 49 db=fill
-metric tran_dump_seconds 48 db=ro
-metric tran_dump_seconds 42 db=sales
-metric oldest_transaction_seconds 42 db=sales
-metric replication_hold_seconds 46 db=sales
+metric log_full 0 db=dbccdb
+metric log_full 0 db=broken
+metric log_full 0 db=sybsecurity
+metric tran_dump_seconds 143 db=fill
+metric tran_dump_seconds 142 db=ro
+metric tran_dump_seconds 69 db=sales
+metric tran_dump_seconds 85 db=sybsecurity
+metric oldest_transaction_seconds 68 db=sales
+metric replication_hold_seconds 73 db=sales
 metric rep_agent_running 0 db=sales
 metric device_size_bytes 402653184 device=master
 metric device_size_bytes 192937984 device=sysprocsdev
@@ -136,6 +164,10 @@ metric device_size_bytes 340787200 device=tempdbdev
 metric device_size_bytes 402653184 device=sybpcidbdev_data
 metric device_size_bytes 167772160 device=app_data
 metric device_size_bytes 62914560 device=app_log
+metric device_size_bytes 104857600 device=dbcc_dev
+metric device_size_bytes 41943040 device=broken_dev
+metric device_size_bytes 52428800 device=sec_data
+metric device_size_bytes 20971520 device=sec_log
 metric device_used_pct 96.87 device=master
 metric device_used_pct 100.00 device=sysprocsdev
 metric device_used_pct 100.00 device=systemdbdev
@@ -143,38 +175,48 @@ metric device_used_pct 99.69 device=tempdbdev
 metric device_used_pct 100.00 device=sybpcidbdev_data
 metric device_used_pct 82.50 device=app_data
 metric device_used_pct 53.33 device=app_log
+metric device_used_pct 80.00 device=dbcc_dev
+metric device_used_pct 80.00 device=broken_dev
+metric device_used_pct 80.00 device=sec_data
+metric device_used_pct 80.00 device=sec_log
 metric log_suspended_processes 0 db=master
 metric log_suspended_processes 0 db=sybsystemdb
 metric log_suspended_processes 0 db=model
 metric log_suspended_processes 0 db=tempdb
+metric log_suspended_processes 0 db=sybsecurity
 metric log_suspended_processes 0 db=sybsystemprocs
-metric log_suspended_processes 0 db=sybpcidb
 metric log_suspended_processes 0 db=sales
 metric log_suspended_processes 1 db=fill
 metric log_suspended_processes 0 db=ro
-metric log_suspended_processes 0 db=forload
+metric log_suspended_processes 0 db=broken
+metric log_suspended_processes 0 db=sybpcidb
+metric log_suspended_processes 0 db=dbccdb
 metric backup_failed 0 db=master
 metric backup_failed 0 db=sybsystemdb
 metric backup_failed 0 db=model
 metric backup_failed 0 db=tempdb
+metric backup_failed 0 db=sybsecurity
 metric backup_failed 0 db=sybsystemprocs
-metric backup_failed 0 db=sybpcidb
 metric backup_failed 0 db=sales
 metric backup_failed 0 db=fill
 metric backup_failed 1 db=ro
-metric backup_failed 0 db=forload
+metric backup_failed 0 db=broken
+metric backup_failed 0 db=sybpcidb
+metric backup_failed 0 db=dbccdb
 metric backup_running 0 db=master
 metric backup_running 0 db=sybsystemdb
 metric backup_running 0 db=model
 metric backup_running 0 db=tempdb
+metric backup_running 0 db=sybsecurity
 metric backup_running 0 db=sybsystemprocs
-metric backup_running 0 db=sybpcidb
 metric backup_running 0 db=sales
 metric backup_running 0 db=fill
 metric backup_running 0 db=ro
-metric backup_running 0 db=forload
-metric last_backup_seconds 45 db=sales
-metric last_backup_seconds 42 db=ro
+metric backup_running 0 db=broken
+metric backup_running 0 db=sybpcidb
+metric backup_running 0 db=dbccdb
+metric last_backup_seconds 72 db=sales
+metric last_backup_seconds 69 db=ro
   PASS  it runs
   PASS  every database counted
   PASS  sales online; ro online, read only; forload not, loading
@@ -192,10 +234,10 @@ metric last_backup_seconds 42 db=ro
 
 $ bash packs/sybase/linux/errors.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
 metric readable 1
-metric messages 19
+metric messages 319
 metric errors 3
 metric severe_errors 1
-metric log_suspends 2
+metric log_suspends 3
 metric error_count 1 number=2812 severity=16
 metric error_count 1 number=9214 severity=16
 metric error_count 1 number=9261 severity=20
@@ -204,6 +246,55 @@ metric error_count 1 number=9261 severity=20
   PASS  sp_thresholdaction, which the threshold calls, not found (2812, severity 16)
   PASS  the failed dump is not in the error log: its error (8009) went to whoever ran it
   PASS  the Rep Agent: its connection failed (9214), and it aborted (9261, severity 20: severe)
+
+# The maintenance job: checkstorage, the threshold procedure, auditing.
+(a login with a wrong password, for the audit)
+
+$ bash packs/sybase/linux/maintenance.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
+metric threshold_procedure 0
+metric dbcc_readable 1
+metric checkstorage_seconds 75 db=sales
+metric checkstorage_seconds 74 db=broken
+metric checkstorage_hard_faults 0 db=sales
+metric checkstorage_soft_faults 0 db=sales
+metric checkstorage_aborted 0 db=sales
+metric checkstorage_hard_faults 2 db=broken
+metric checkstorage_soft_faults 0 db=broken
+metric checkstorage_aborted 0 db=broken
+metric auditing 1
+metric audit_readable 1
+metric audit_last_event_seconds 0
+metric audit_failed_logins 1
+  PASS  it runs; dbccdb and the audit table readable
+  PASS  sales: checked, minutes ago at most; no fault, nothing aborted
+  PASS  broken: hard faults where its pages were written over; its soft faults and checks aborted read too
+  PASS  auditing on, writing: its last event seconds ago
+  PASS  the failed login (the wrong password, above) audited
+  PASS  no sp_thresholdaction: the full log's threshold called nothing
+
+$ bash packs/sybase/linux/maintenance.sh   (as vigil; SYBASE_USER=vigil_monitor SYBASE_SERVER=localhost:5000)
+metric threshold_procedure 1
+metric dbcc_readable 1
+metric checkstorage_seconds 75 db=sales
+metric checkstorage_seconds 74 db=broken
+metric checkstorage_hard_faults 0 db=sales
+metric checkstorage_soft_faults 0 db=sales
+metric checkstorage_aborted 0 db=sales
+metric checkstorage_hard_faults 2 db=broken
+metric checkstorage_soft_faults 0 db=broken
+metric checkstorage_aborted 0 db=broken
+metric auditing 1
+metric audit_readable 1
+metric audit_last_event_seconds 0
+metric audit_failed_logins 1
+  PASS  sp_thresholdaction made: read there
+
+$ bash packs/sybase/linux/maintenance.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
+metric threshold_procedure 1
+metric dbcc_readable 0
+metric auditing 1
+metric audit_readable 0
+  PASS  a login that is no user in dbccdb or sybsecurity: those parts not readable, and the rest read
 
 # A wrong password, nothing listening, a login without mon_role.
 
@@ -219,21 +310,22 @@ metric up 0 reason=unreachable
 $ bash packs/sybase/linux/status.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
 metric up 1
 metric info 1 server=ASE1 version=16.0_SP02_PL02
-metric uptime_seconds 59
+metric uptime_seconds 85
 metric engines 1
 metric connections 21
 metric connections_max 25
 metric connections_pct 84.00
 metric blocked 1
-metric longest_blocked_seconds 40
+metric longest_blocked_seconds 67
 metric blockers 1
-metric open_transactions 2
-metric oldest_transaction_seconds 43
+metric open_transactions 3
+metric oldest_transaction_seconds 70
 metric monitoring 0
+metric statement_monitoring 0
   PASS  without mon_role: monitoring 0, no resources, the rest read
 
 $ bash packs/sybase/linux/databases.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
-metric databases 10
+metric databases 13
 metric online 1 db=master state=online
 metric online 1 db=model state=online
 metric online 1 db=tempdb state=online
@@ -243,31 +335,42 @@ metric online 1 db=sybpcidb state=online
 metric online 1 db=sales state=online
 metric online 1 db=fill state=online
 metric online 1 db=ro state=read_only
+metric online 1 db=dbccdb state=online
+metric online 1 db=broken state=online
+metric online 1 db=sybsecurity state=online
 metric online 0 db=forload state=loading
 metric data_used_pct 10.01 db=master
-metric data_used_pct 4.18 db=tempdb
+metric data_used_pct 4.21 db=tempdb
 metric data_used_pct 55.33 db=model
 metric data_used_pct 22.78 db=sales
 metric data_used_pct 68.29 db=fill
 metric data_used_pct 54.81 db=ro
+metric data_used_pct 62.25 db=broken
 metric data_used_pct 29.16 db=sybsystemdb
-metric data_used_pct 66.70 db=sybsystemprocs
+metric data_used_pct 68.12 db=sybsystemprocs
 metric data_used_pct 6.61 db=sybpcidb
+metric data_used_pct 55.70 db=dbccdb
+metric data_used_pct 34.29 db=sybsecurity
 metric data_free_bytes 283066368 db=master
-metric data_free_bytes 349650944 db=tempdb
+metric data_free_bytes 349519872 db=tempdb
 metric data_free_bytes 11239424 db=model
 metric data_free_bytes 48578560 db=sales
 metric data_free_bytes 7979008 db=fill
 metric data_free_bytes 11370496 db=ro
+metric data_free_bytes 12664832 db=broken
 metric data_free_bytes 35651584 db=sybsystemdb
-metric data_free_bytes 64241664 db=sybsystemprocs
+metric data_free_bytes 61505536 db=sybsystemprocs
 metric data_free_bytes 376029184 db=sybpcidb
+metric data_free_bytes 37158912 db=dbccdb
+metric data_free_bytes 27557888 db=sybsecurity
 metric log_used_pct 1.01 db=sales
 metric log_used_pct 91.79 db=fill
 metric log_used_pct 3.12 db=ro
+metric log_used_pct 1.07 db=sybsecurity
 metric log_free_bytes 20758528 db=sales
 metric log_free_bytes 344064 db=fill
 metric log_free_bytes 4063232 db=ro
+metric log_free_bytes 16596992 db=sybsecurity
 metric log_full 0 db=master
 metric log_full 0 db=model
 metric log_full 0 db=tempdb
@@ -277,11 +380,16 @@ metric log_full 0 db=sybpcidb
 metric log_full 0 db=sales
 metric log_full 1 db=fill
 metric log_full 0 db=ro
-metric tran_dump_seconds 51 db=fill
-metric tran_dump_seconds 50 db=ro
-metric tran_dump_seconds 44 db=sales
-metric oldest_transaction_seconds 44 db=sales
-metric replication_hold_seconds 48 db=sales
+metric log_full 0 db=dbccdb
+metric log_full 0 db=broken
+metric log_full 0 db=sybsecurity
+metric tran_dump_seconds 145 db=fill
+metric tran_dump_seconds 144 db=ro
+metric tran_dump_seconds 71 db=sales
+metric tran_dump_seconds 87 db=sybsecurity
+metric oldest_transaction_seconds 70 db=sales
+metric oldest_transaction_seconds 1 db=sybsecurity
+metric replication_hold_seconds 75 db=sales
 metric rep_agent_running 0 db=sales
 metric device_size_bytes 402653184 device=master
 metric device_size_bytes 192937984 device=sysprocsdev
@@ -290,6 +398,10 @@ metric device_size_bytes 340787200 device=tempdbdev
 metric device_size_bytes 402653184 device=sybpcidbdev_data
 metric device_size_bytes 167772160 device=app_data
 metric device_size_bytes 62914560 device=app_log
+metric device_size_bytes 104857600 device=dbcc_dev
+metric device_size_bytes 41943040 device=broken_dev
+metric device_size_bytes 52428800 device=sec_data
+metric device_size_bytes 20971520 device=sec_log
 metric device_used_pct 96.87 device=master
 metric device_used_pct 100.00 device=sysprocsdev
 metric device_used_pct 100.00 device=systemdbdev
@@ -297,6 +409,10 @@ metric device_used_pct 99.69 device=tempdbdev
 metric device_used_pct 100.00 device=sybpcidbdev_data
 metric device_used_pct 82.50 device=app_data
 metric device_used_pct 53.33 device=app_log
+metric device_used_pct 80.00 device=dbcc_dev
+metric device_used_pct 80.00 device=broken_dev
+metric device_used_pct 80.00 device=sec_data
+metric device_used_pct 80.00 device=sec_log
   PASS  without mon_role, the databases still read, but for what needs it
 
 $ bash packs/sybase/linux/errors.sh   (as vigil; SYBASE_USER=vigil_nomon SYBASE_SERVER=localhost:5000)
@@ -360,11 +476,15 @@ bash 4.2.46(1)-release on Linux
         on: sybase_status
         on: sybase_databases
         on: sybase_errors
+        on: sybase_maintenance
         needs secret:SYBASE_MONITOR_PASSWORD: not set: vigil secret set SYBASE_MONITOR_PASSWORD, as the account Vigil runs as
         needs a login with mon_role, as sa: create login vigil_monitor with password '...'; grant role mon_role to vigil_monitor; and sp_configure 'enable monitoring', 1
         needs for sybase_errors, the error log pipe, as sa: sp_configure 'errorlog pipe max messages', 1000; sp_configure 'errorlog pipe active', 1
+        needs for the statements running (sybase_status), as sa: sp_configure 'statement statistics active', 1; 'per object statistics active', 1; 'wait event timing', 1
+        needs for dbcc checkstorage (sybase_maintenance), as sa, in dbccdb: sp_adduser vigil_monitor; grant select on dbcc_operation_log to vigil_monitor; grant select on dbcc_operation_results to vigil_monitor
+        needs for auditing (sybase_maintenance), as the System Security Officer, in sybsecurity: sp_adduser vigil_monitor; grant select on each audit table (sysaudits_01 ...) to vigil_monitor
         needs isql: SAP Open Client on this machine (SYBASE, or SYBASE_ISQL in the jobs' env lines, when it is not on the PATH)
-        settings in vigil.config: SYBASE_SERVER=localhost:5000 SYBASE_USER=vigil_monitor SYBASE_ERRORLOG_SECONDS=300
+        settings in vigil.config: SYBASE_SERVER=localhost:5000 SYBASE_USER=vigil_monitor SYBASE_ERRORLOG_SECONDS=300 SYBASE_AUDIT_SECONDS=900
   PASS  sybase: its jobs are on
   PASS  sybase: it names the secret it needs, not set
   PASS  sybase: the password is a secret reference, on every job
@@ -378,5 +498,5 @@ bash 4.2.46(1)-release on Linux
   PASS  sybase: metrics reach the backend, each database by name
 14 passed, 0 failed
 
-33 passed, 0 failed
+43 passed, 0 failed
 evidence: reports/runs/2026-11-29/fedora/pack-sybase
