@@ -164,6 +164,12 @@
 #                                        spaces, with VIGIL_IT_SYSTEMD_FAILED (a
 #                                        unit that has failed) (run in the
 #                                        machine of scripts/run-systemd.sh)
+#   VIGIL_IT_BORG_REPO                   a BorgBackup repository for the borg
+#                                        pack, with VIGIL_IT_BORG_RSH (its
+#                                        ssh command), VIGIL_IT_BORG_PASSPHRASE
+#                                        and VIGIL_IT_BORG_REPO_PATH (its folder
+#                                        on this machine) (run in the server of
+#                                        scripts/run-borg.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -245,7 +251,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats influxdb'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2301,6 +2307,41 @@ else
     check 'db2: an application waiting for a lock' yes "$(awk -v b="$(printed db2_status lock_waiting)" 'BEGIN { print (b > 0) ? "yes" : "no" }')"
     check 'db2: the log nearly full' yes "$(awk -v b="$(printed db2_storage log_used_pct)" 'BEGIN { print (b > 80) ? "yes" : "no" }')"
     check 'db2: the password in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_DB2_PASSWORD" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
+fi
+
+# --- borg -------------------------------------------------------------------
+# A BorgBackup repository over SSH, and its folder on this machine, through
+# Vigil, as scripts/run-borg.sh sets it up, on its server.
+if [ -z "${VIGIL_IT_BORG_REPO-}" ] || [ -z "${VIGIL_IT_BORG_PASSPHRASE-}" ] || [ -z "${VIGIL_IT_BORG_REPO_PATH-}" ]; then
+    printf '  SKIP  borg: set VIGIL_IT_BORG_REPO, VIGIL_IT_BORG_PASSPHRASE and VIGIL_IT_BORG_REPO_PATH (scripts/run-borg.sh runs it on its server)\n'
+elif ! command -v borg > /dev/null 2>&1; then
+    printf '  SKIP  borg: borg is not installed here\n'
+else
+    unset BORG_REPO BORG_RSH BORG_PASSPHRASE BORG_REPO_PATH BORG_ARCHIVES_GLOB BORG_MONITOR_DIR
+    bjobs=$(sed -n 's/^\[job\.\(.*\)\]$/\1/p' "$repo/packs/borg/pack.config")
+    bn=$(printf '%s\n' $bjobs | wc -l | tr -d ' ')
+    bjobs_on() { vigil pack list | awk '$1 ~ /^borg_/ { print $2 }' | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//'; }
+    check 'borg: off until enabled' "off=$bn" "$(bjobs_on)"
+    out=$(vigil pack enable borg 2>&1)
+    check 'borg: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'borg: its jobs are on' "on=$bn" "$(bjobs_on)"
+    check 'borg: it names the secret it needs, not set' yes "$(printf '%s\n' "$out" | grep -q 'needs secret:BORG_PASSPHRASE: not set' && echo yes || echo no)"
+    check 'borg: the passphrase is a secret reference, on the jobs that read the repository' 2 "$(grep -c '^secret *= BORG_PASSPHRASE=secret:BORG_PASSPHRASE' "$root/config/vigil.config")"
+    printf '%s' "$VIGIL_IT_BORG_PASSPHRASE" | vigil secret set BORG_PASSPHRASE --stdin > /dev/null
+    set_env BORG_REPO "$VIGIL_IT_BORG_REPO"
+    set_env BORG_RSH "${VIGIL_IT_BORG_RSH-}"
+    set_env BORG_REPO_PATH "$VIGIL_IT_BORG_REPO_PATH"
+    set_env BORG_MONITOR_DIR "$work/borg-monitor"
+    check 'borg: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    [ "$(grep -c FAIL "$work/precheck")" -eq 0 ] || sed 's/^/        /' "$work/precheck"
+    failed=''
+    for j in $bjobs; do vigil run "borg_$j" > "$work/out" 2>&1 || { failed="$failed $j"; sed 's/^/        /' "$work/out"; }; done
+    check 'borg: every job runs' '' "$failed"
+    check 'borg: the repository answers, its archives listed' 'yes yes' "$([ "$(printed borg_archives up)" = 1 ] && echo yes || echo no) $([ "$(printed borg_archives archives)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
+    check 'borg: the last archive'"'"'s files read' yes "$([ "$(printed borg_stats last_files)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
+    check 'borg: its folder read, where it lives' 'yes yes' "$([ "$(printed borg_repository up)" = 1 ] && echo yes || echo no) $([ "$(printed borg_repository disk_bytes)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
+    check 'borg: the passphrase in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_BORG_PASSPHRASE" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
 fi
 
 # --- wireguard --------------------------------------------------------------

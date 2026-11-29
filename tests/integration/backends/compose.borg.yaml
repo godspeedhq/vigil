@@ -1,0 +1,43 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# BorgBackup for the borg pack (scripts/run-borg.sh), from Fedora's package:
+# - server: "backup", a backup server: sshd, its repositories in /repos, its
+#   account "borg" (keys for the backups, and an append-only one for the
+#   monitor, from scripts/run-borg.sh), and "vigil", in the group borg, for
+#   the pack's repository job. Its SSH on 127.0.0.1:2222, for other
+#   machines' tests.
+# - client: "web01", which makes the backups, over SSH.
+
+x-borg: &borg
+  build:
+    context: .
+    dockerfile_inline: |
+      FROM fedora:44
+      RUN dnf -y -q install borgbackup openssh-server openssh-clients procps-ng findutils diffutils hostname && dnf clean all \
+       && groupadd -g 1500 borg && useradd -m -u 1500 -g borg borg \
+       && useradd -m -u 1501 -G borg vigil \
+       && ssh-keygen -A && mkdir -m 0750 /repos && chown borg:borg /repos
+  image: vigil-it-borg:1
+  mem_limit: 768m
+
+services:
+  server:
+    <<: *borg
+    hostname: backup
+    command: ["/usr/sbin/sshd", "-D", "-e"]
+    ports: ["127.0.0.1:2222:22"]
+    volumes: ["repos:/repos"]
+  client:
+    <<: *borg
+    hostname: web01
+    command: ["sleep", "infinity"]
+
+volumes:
+  repos: {}
