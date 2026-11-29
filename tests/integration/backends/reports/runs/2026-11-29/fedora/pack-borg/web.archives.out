@@ -1,0 +1,6 @@
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 4
+metric checkpoints 1
+metric last_archive_seconds 59
+metric last_interrupted 1

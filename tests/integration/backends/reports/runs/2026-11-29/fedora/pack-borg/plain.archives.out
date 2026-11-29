@@ -1,0 +1,6 @@
+metric up 1
+metric info 1 encryption=none borg=1.4.5
+metric archives 1
+metric checkpoints 0
+metric last_archive_seconds 73
+metric last_interrupted 0

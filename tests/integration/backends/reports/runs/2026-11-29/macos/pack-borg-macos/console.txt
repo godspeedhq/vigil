@@ -1,0 +1,98 @@
+== pack-borg-macos
+date     2026-11-29
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    15e5e7b (deployed copy)
+servers  run-borg.sh's backup server, held on the Fedora test machine, its SSH through a tunnel on 127.0.0.1:2222, read with the monitor's append-only key; and a repository on this Mac
+
+bash 3.2.57(1)-release on macOS 12.7.6; borg 1.4.5 (BorgBackup's own macOS binary)
+
+$ BORG_REPO=ssh://borg@127.0.0.1:2222/repos/web BORG_RSH=ssh -i /Users/vigil-test/bg-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/known_hosts BORG_MONITOR_DIR=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/mon bash packs/borg/macos/archives.sh
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 5
+metric checkpoints 1
+metric last_archive_seconds 186
+metric last_interrupted 0
+  PASS  web: its 5 archives (web01-d, made while the pack read, among them), the checkpoint apart
+  PASS  web: the last complete archive minutes old; not interrupted since
+
+$ BORG_REPO=ssh://borg@127.0.0.1:2222/repos/web BORG_RSH=ssh -i /Users/vigil-test/bg-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/known_hosts BORG_MONITOR_DIR=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/mon bash packs/borg/macos/stats.sh
+metric up 1
+metric last_duration_seconds 3.117087
+metric last_files 2
+metric last_original_bytes 300050000
+metric last_compressed_bytes 300055504
+metric last_deduplicated_bytes 0
+metric last_size_limit_pct 0
+metric repository_stored_bytes 302030023
+metric repository_original_bytes 306100000
+metric repository_chunks 190
+  PASS  web: stats of the last complete archive
+
+$ BORG_REPO=ssh://borg@127.0.0.1:2222/repos/web BORG_RSH=ssh -i /Users/vigil-test/bg-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/known_hosts BORG_MONITOR_DIR=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/mon BORG_ARCHIVES_GLOB=web02-* bash packs/borg/macos/archives.sh
+metric up 1
+metric info 1 encryption=repokey borg=1.4.5
+metric archives 2
+metric checkpoints 0
+metric last_archive_seconds 173072
+metric last_interrupted 0
+  PASS  web02-*: 2 archives, the last 2 days old (dates read with BSD date)
+
+$ BORG_REPO=ssh://borg@127.0.0.1:2222/repos/plain BORG_RSH=ssh -i /Users/vigil-test/bg-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/known_hosts BORG_MONITOR_DIR=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/mon bash packs/borg/macos/archives.sh
+metric up 1
+metric info 1 encryption=none borg=1.4.5
+metric archives 1
+metric checkpoints 0
+metric last_archive_seconds 278
+metric last_interrupted 0
+  PASS  plain: read with no passphrase
+
+$ BORG_REPO=ssh://borg@127.0.0.1:2222/repos/web BORG_RSH=ssh -i /Users/vigil-test/bg-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/known_hosts BORG_MONITOR_DIR=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/mon bash packs/borg/macos/archives.sh
+archives: borg list failed (exit 2): Passphrase supplied in BORG_PASSPHRASE, by BORG_PASSCOMMAND, or via BORG_PASSPHRASE_FD is incorrect.
+exit 1
+  PASS  a wrong passphrase: the run fails, and says so
+
+$ BORG_REPO=ssh://borg@127.0.0.1:2299/repos/web BORG_RSH=ssh -i /Users/vigil-test/bg-key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/known_hosts BORG_MONITOR_DIR=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/mon bash packs/borg/macos/archives.sh
+metric up 0 reason=unreachable
+  PASS  nothing listening: up 0, unreachable
+
+# A repository on this Mac: made, backed up to, then a backup killed holding its lock.
+
+$ BORG_REPO_PATH=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//bg-mac.2gLMTJ/repo bash packs/borg/macos/repository.sh
+metric up 1
+metric locked 1
+metric lock_seconds 4
+metric last_commit_seconds 11
+metric append_only 0
+metric disk_bytes 25219072
+metric quota_bytes 0
+metric filesystem_used_pct 14.46
+metric filesystem_free_bytes 838976217088
+  PASS  this Mac's repository: up, locked (the backup killed), for seconds; committed; its size and its disk read (BSD stat, du, df)
+  PASS  the passphrase and the key: in nothing the jobs printed
+
+# The pack through Vigil: web over the tunnel, and this Mac's repository.
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  borg: off until enabled
+  PASS  borg: enabled
+        on: borg_archives
+        on: borg_stats
+        on: borg_repository
+        needs secret:BORG_PASSPHRASE: not set: vigil secret set BORG_PASSPHRASE, as the account Vigil runs as
+        needs for archives and stats: the repository's passphrase (vigil secret set BORG_PASSPHRASE); over SSH, a key the server lets run borg serve --append-only (BORG_RSH); packs/borg/README.md
+        needs for repository, on the machine where the repository lives: read access to its folder for the account Vigil runs as (packs/borg/README.md)
+        settings in vigil.config: BORG_REPO= BORG_RSH= BORG_ARCHIVES_GLOB= BORG_MONITOR_DIR= BORG_REPO_PATH=
+  PASS  borg: its jobs are on
+  PASS  borg: it names the secret it needs, not set
+  PASS  borg: the passphrase is a secret reference, on the jobs that read the repository
+  PASS  borg: precheck is happy
+  PASS  borg: every job runs
+  PASS  borg: the repository answers, its archives listed
+  PASS  borg: the last archive's files read
+  PASS  borg: its folder read, where it lives
+  PASS  borg: the passphrase in no log, no metric, no state file
+13 passed, 0 failed
+
+9 passed, 0 failed
