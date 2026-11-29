@@ -1,0 +1,64 @@
+metric databases 10
+metric online 1 db=master state=online
+metric online 1 db=model state=online
+metric online 1 db=tempdb state=online
+metric online 1 db=sybsystemdb state=online
+metric online 1 db=sybsystemprocs state=online
+metric online 1 db=sybpcidb state=online
+metric online 1 db=sales state=online
+metric online 1 db=fill state=online
+metric online 1 db=ro state=read_only
+metric online 0 db=forload state=loading
+metric data_used_pct 10.01 db=master
+metric data_used_pct 4.18 db=tempdb
+metric data_used_pct 55.33 db=model
+metric data_used_pct 22.78 db=sales
+metric data_used_pct 68.29 db=fill
+metric data_used_pct 54.81 db=ro
+metric data_used_pct 29.16 db=sybsystemdb
+metric data_used_pct 66.70 db=sybsystemprocs
+metric data_used_pct 6.61 db=sybpcidb
+metric data_free_bytes 283066368 db=master
+metric data_free_bytes 349650944 db=tempdb
+metric data_free_bytes 11239424 db=model
+metric data_free_bytes 48578560 db=sales
+metric data_free_bytes 7979008 db=fill
+metric data_free_bytes 11370496 db=ro
+metric data_free_bytes 35651584 db=sybsystemdb
+metric data_free_bytes 64241664 db=sybsystemprocs
+metric data_free_bytes 376029184 db=sybpcidb
+metric log_used_pct 1.01 db=sales
+metric log_used_pct 91.79 db=fill
+metric log_used_pct 3.12 db=ro
+metric log_free_bytes 20758528 db=sales
+metric log_free_bytes 344064 db=fill
+metric log_free_bytes 4063232 db=ro
+metric log_full 0 db=master
+metric log_full 0 db=model
+metric log_full 0 db=tempdb
+metric log_full 0 db=sybsystemdb
+metric log_full 0 db=sybsystemprocs
+metric log_full 0 db=sybpcidb
+metric log_full 0 db=sales
+metric log_full 1 db=fill
+metric log_full 0 db=ro
+metric tran_dump_seconds 97 db=fill
+metric tran_dump_seconds 97 db=ro
+metric tran_dump_seconds 91 db=sales
+metric oldest_transaction_seconds 87 db=sales
+metric replication_hold_seconds 96 db=sales
+metric rep_agent_running 0 db=sales
+metric device_size_bytes 402653184 device=master
+metric device_size_bytes 192937984 device=sysprocsdev
+metric device_size_bytes 25165824 device=systemdbdev
+metric device_size_bytes 340787200 device=tempdbdev
+metric device_size_bytes 402653184 device=sybpcidbdev_data
+metric device_size_bytes 167772160 device=app_data
+metric device_size_bytes 62914560 device=app_log
+metric device_used_pct 96.87 device=master
+metric device_used_pct 100.00 device=sysprocsdev
+metric device_used_pct 100.00 device=systemdbdev
+metric device_used_pct 99.69 device=tempdbdev
+metric device_used_pct 100.00 device=sybpcidbdev_data
+metric device_used_pct 82.50 device=app_data
+metric device_used_pct 53.33 device=app_log

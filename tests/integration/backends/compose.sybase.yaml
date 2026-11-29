@@ -1,0 +1,31 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# SAP ASE 16.0 for the sybase pack (scripts/run-sybase.sh): one server,
+# ASE1, on 127.0.0.1:15000, from datagrip/sybase (ASE 16.0 SP02 Developer
+# Edition, as SAP's installer built it; SAP publishes no image), pinned,
+# with a start of its own (fixtures/sybase-entrypoint.sh) that names the
+# server, starts its Backup Server (the image has one, not started), and
+# prints no password. It is some 6 GB: pull it once (docker pull
+# datagrip/sybase:16.0). The server asks some 1 GB of memory.
+
+services:
+  ase1:
+    build:
+      context: fixtures
+      dockerfile_inline: |
+        FROM datagrip/sybase@sha256:eaebcdaf257cb929943a7da1b4bcbe663f48eceadb06c742ea3a88dc0b8f57dd
+        COPY sybase-entrypoint.sh /vigil-entrypoint.sh
+        RUN chmod 755 /vigil-entrypoint.sh && useradd -m vigil
+        ENTRYPOINT ["/vigil-entrypoint.sh"]
+    image: vigil-it-sybase:1
+    environment: { ASE_NAME: ASE1 }
+    ports: ["127.0.0.1:15000:5000"]
+    mem_limit: 1536m
+    stop_grace_period: 30s

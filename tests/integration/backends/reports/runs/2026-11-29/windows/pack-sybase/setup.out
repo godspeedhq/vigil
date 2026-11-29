@@ -1,0 +1,36 @@
+Password: 
+ enable monitoring                                                                                                                                                                                                                                                         0           0            1                                                                                                                                                                                                                                                               1                                                                                                                                                                                                                                                    switch               dynamic              
+
+(1 row affected)
+Configuration option changed. ASE need not be rebooted since the option is dynamic.
+Changing the value of 'enable monitoring' to '1' increases the amount of memory ASE uses by 20 K.
+(return status = 0)
+ errorlog pipe max messages                                                                                                                                                                                                                                                0        1071         1000                                                                                                                                                                                                                                                            1000                                                                                                                                                                                                                                                    number               dynamic              
+
+(1 row affected)
+Configuration option changed. ASE need not be rebooted since the option is dynamic.
+Changing the value of 'errorlog pipe max messages' to '1000' increases the amount of memory ASE uses by 2140 K.
+(return status = 0)
+ errorlog pipe active                                                                                                                                                                                                                                                      0           0            1                                                                                                                                                                                                                                                               1                                                                                                                                                                                                                                                    switch               dynamic              
+
+(1 row affected)
+Configuration option changed. ASE need not be rebooted since the option is dynamic.
+Changing the value of 'errorlog pipe active' does not increase the amount of memory Adaptive Server uses.
+(return status = 0)
+CREATE DATABASE: allocating 3840 logical pages (60.0 megabytes) on disk 'app_data' (3840 logical pages requested).
+CREATE DATABASE: allocating 1280 logical pages (20.0 megabytes) on disk 'app_log' (1280 logical pages requested).
+Database 'sales' is now online.
+CREATE DATABASE: allocating 1536 logical pages (24.0 megabytes) on disk 'app_data' (1536 logical pages requested).
+CREATE DATABASE: allocating 256 logical pages (4.0 megabytes) on disk 'app_log' (384 logical pages requested).
+Database 'fill' is now online.
+CREATE DATABASE: allocating 1536 logical pages (24.0 megabytes) on disk 'app_data' (1536 logical pages requested).
+CREATE DATABASE: allocating 256 logical pages (4.0 megabytes) on disk 'app_log' (256 logical pages requested).
+Database 'ro' is now online.
+CREATE DATABASE: allocating 1536 logical pages (24.0 megabytes) on disk 'app_data' (1536 logical pages requested).
+CREATE DATABASE: allocating 256 logical pages (4.0 megabytes) on disk 'app_log' (256 logical pages requested).
+Database option 'read only' turned ON for database 'ro'.
+Running CHECKPOINT on database 'ro' for option 'read only' to take effect.
+(return status = 0)
+(1 row affected)
+(1 row affected)
+(1 row affected)
