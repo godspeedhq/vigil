@@ -1,0 +1,32 @@
+metric tablespaces 6
+metric tablespace_normal 1 tablespace=SYSCATSPACE state=NORMAL
+metric tablespace_normal 1 tablespace=TEMPSPACE1 state=NORMAL
+metric tablespace_normal 1 tablespace=USERSPACE1 state=NORMAL
+metric tablespace_normal 1 tablespace=SMALL state=NORMAL
+metric tablespace_normal 0 tablespace=LDTS state=BACKUP_PENDING
+metric tablespace_normal 1 tablespace=SYSTOOLSPACE state=NORMAL
+metric tablespace_used_pct 96.74 tablespace=SYSCATSPACE auto_resize=yes
+metric tablespace_used_pct 2.74 tablespace=USERSPACE1 auto_resize=yes
+metric tablespace_used_pct 100.00 tablespace=SMALL auto_resize=no
+metric tablespace_used_pct 1.96 tablespace=LDTS auto_resize=yes
+metric tablespace_used_pct 1.75 tablespace=SYSTOOLSPACE auto_resize=yes
+metric tablespace_free_bytes 4374528 tablespace=SYSCATSPACE
+metric tablespace_free_bytes 32505856 tablespace=USERSPACE1
+metric tablespace_free_bytes 0 tablespace=SMALL
+metric tablespace_free_bytes 32768000 tablespace=LDTS
+metric tablespace_free_bytes 32948224 tablespace=SYSTOOLSPACE
+metric containers_inaccessible 0
+metric filesystem_used_pct 29.62 tablespace=LDTS
+metric filesystem_used_pct 29.62 tablespace=SMALL
+metric filesystem_used_pct 29.62 tablespace=SYSCATSPACE
+metric filesystem_used_pct 29.62 tablespace=SYSTOOLSPACE
+metric filesystem_used_pct 29.62 tablespace=TEMPSPACE1
+metric filesystem_used_pct 29.62 tablespace=USERSPACE1
+metric log_used_pct 98.91
+metric log_used_bytes 5160759
+metric log_available_bytes 56521
+metric secondary_logs 2
+metric log_holder_seconds 39 application=db2bp
+metric backup_pending 0
+metric restore_pending 0
+metric rollfwd_pending 0

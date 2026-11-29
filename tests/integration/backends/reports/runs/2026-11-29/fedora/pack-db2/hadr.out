@@ -1,0 +1,11 @@
+metric role 1 role=primary
+metric standbys 1
+metric connected 1 standby=db2b status=CONNECTED
+metric peer 1 standby=db2b state=PEER syncmode=NEARSYNC
+metric log_gap_bytes 0 standby=db2b
+metric replay_gap_bytes 0 standby=db2b
+metric log_lag_seconds 0 standby=db2b
+metric replay_lag_seconds 0 standby=db2b
+metric heartbeats_missed 0 standby=db2b
+metric spool_used_pct 0.00 standby=db2b
+metric commit_wait_ms_count 0 standby=db2b

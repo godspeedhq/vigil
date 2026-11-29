@@ -1,0 +1,146 @@
+== pack-db2-macos
+date     2026-11-29
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    38946f9 (deployed copy)
+servers  run-db2.sh's Db2 12.1.6.0 on the Fedora test machine, held (VIGIL_IT_DB2_HOLD), through SSH tunnels: db2a (the HADR primary, TRBDB and TESTDB) on 127.0.0.1:50000, db2b (the standby) on 50001
+
+bash 3.2.57(1)-release on macOS 12.7.6; IBM Data Server Driver for ODBC and CLI DB2 v11.5.9.0
+
+$ bash packs/db2/macos/status.sh   (DB2_DATABASE=TRBDB DB2_PORT=50000)
+metric up 1
+metric info 1 database=TRBDB instance=db2inst1 version=DB2_v12.1.6.0
+metric uptime_seconds 777
+metric active 1 status=ACTIVE
+metric activated 1 activation=explicit
+metric connections 4
+metric executing 2
+metric lock_waiting 1
+metric longest_lock_wait_seconds 150
+metric blockers 1
+metric locks_held 1230
+metric lock_list_used_pct 161.18
+metric transactions 3
+metric oldest_transaction_seconds 153
+metric lock_waits_count 2
+metric lock_timeouts_count 0
+metric deadlocks_count 1
+metric lock_escalations_count 2
+metric commits_count 145
+metric rollbacks_count 32
+metric sorts_count 39
+metric sort_overflows_count 0
+metric package_cache_hit_pct 69.34
+metric bufferpool_hit_pct 95.70 bufferpool=IBMDEFAULTBP
+  PASS  status: runs; up; a lock waited on, by one head
+  PASS  status: the deadlock and the escalation counted
+
+$ bash packs/db2/macos/storage.sh   (DB2_DATABASE=TRBDB DB2_PORT=50000)
+metric tablespaces 6
+metric tablespace_normal 1 tablespace=SYSCATSPACE state=NORMAL
+metric tablespace_normal 1 tablespace=TEMPSPACE1 state=NORMAL
+metric tablespace_normal 1 tablespace=USERSPACE1 state=NORMAL
+metric tablespace_normal 1 tablespace=SMALL state=NORMAL
+metric tablespace_normal 0 tablespace=LDTS state=BACKUP_PENDING
+metric tablespace_normal 1 tablespace=SYSTOOLSPACE state=NORMAL
+metric tablespace_used_pct 96.74 tablespace=SYSCATSPACE auto_resize=yes
+metric tablespace_used_pct 2.74 tablespace=USERSPACE1 auto_resize=yes
+metric tablespace_used_pct 100.00 tablespace=SMALL auto_resize=no
+metric tablespace_used_pct 1.96 tablespace=LDTS auto_resize=yes
+metric tablespace_used_pct 1.75 tablespace=SYSTOOLSPACE auto_resize=yes
+metric tablespace_free_bytes 4374528 tablespace=SYSCATSPACE
+metric tablespace_free_bytes 32505856 tablespace=USERSPACE1
+metric tablespace_free_bytes 0 tablespace=SMALL
+metric tablespace_free_bytes 32768000 tablespace=LDTS
+metric tablespace_free_bytes 32948224 tablespace=SYSTOOLSPACE
+metric containers_inaccessible 0
+metric filesystem_used_pct 29.63 tablespace=LDTS
+metric filesystem_used_pct 29.63 tablespace=SMALL
+metric filesystem_used_pct 29.63 tablespace=SYSCATSPACE
+metric filesystem_used_pct 29.63 tablespace=SYSTOOLSPACE
+metric filesystem_used_pct 29.63 tablespace=TEMPSPACE1
+metric filesystem_used_pct 29.63 tablespace=USERSPACE1
+metric log_used_pct 98.91
+metric log_used_bytes 5160759
+metric log_available_bytes 56521
+metric secondary_logs 2
+metric log_holder_seconds 153 application=db2bp
+metric backup_pending 0
+metric restore_pending 0
+metric rollfwd_pending 0
+  PASS  storage: SMALL full; LDTS backup pending; the log nearly full
+
+$ bash packs/db2/macos/backups.sh   (DB2_DATABASE=TRBDB DB2_PORT=50000)
+metric last_full_backup_seconds 260
+metric last_backup_seconds 260
+metric backup_failed 1 sqlcode=-2036
+metric backups_failed_24h 1
+metric archive_logging 1
+metric last_log_archive_seconds 121
+metric log_archives_failed_24h 0
+  PASS  backups: the last failed (SQL2036N)
+
+$ bash packs/db2/macos/diag.sh   (DB2_DATABASE=TRBDB DB2_PORT=50000)
+metric records 845
+metric critical 0
+metric severe 5
+metric errors 65
+metric warnings 89
+metric notifications 28
+metric notification_count 18 message=ADM6044 level=error
+metric notification_count 4 message=ADM5502 level=warning
+metric notification_count 2 message=ADM1822 level=warning
+metric notification_count 2 message=ADM7513 level=warning
+metric notification_count 2 message=ADM1823 level=error
+  PASS  diag: the full log notified (ADM1822)
+
+$ bash packs/db2/macos/hadr.sh   (DB2_DATABASE=TESTDB DB2_PORT=50000)
+metric role 1 role=primary
+metric standbys 1
+metric connected 1 standby=db2b status=CONNECTED
+metric peer 1 standby=db2b state=PEER syncmode=NEARSYNC
+metric log_gap_bytes 48 standby=db2b
+metric replay_gap_bytes 0 standby=db2b
+metric log_lag_seconds 0 standby=db2b
+metric replay_lag_seconds 0 standby=db2b
+metric heartbeats_missed 4 standby=db2b
+metric spool_used_pct 0.00 standby=db2b
+metric commit_wait_ms_count 26667 standby=db2b
+  PASS  hadr: the primary; the standby connected, in peer state
+
+$ bash packs/db2/macos/hadr.sh   (DB2_DATABASE=TESTDB DB2_PORT=50001)
+metric role 1 role=standby
+  PASS  hadr: the standby asked: it says so
+
+$ bash packs/db2/macos/status.sh   (a wrong password)
+status: the database refused the login: SQL30082N Security processing failed with reason "24" ("USERNAME AND/OR PASSWORD INVALID"). SQLSTATE=08001 
+exit 1
+  PASS  a wrong password: the run fails, and says the login was refused
+
+# The pack through Vigil.
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  db2: off until enabled
+  PASS  db2: enabled
+        on: db2_status
+        on: db2_storage
+        on: db2_backups
+        on: db2_diag
+        on: db2_hadr
+        needs secret:DB2_MONITOR_PASSWORD: not set: vigil secret set DB2_MONITOR_PASSWORD, as the account Vigil runs as
+        needs a user with the role VIGIL_MONITOR, in each database: EXECUTE on SYSPROC.MON_GET_DATABASE, _INSTANCE, _TRANSACTION_LOG, _TABLESPACE, _CONTAINER, _BUFFERPOOL, _UNIT_OF_WORK, _APPL_LOCKWAIT, _HADR and PD_GET_DIAG_HIST; SELECT on SYSIBMADM.DB_HISTORY, DBCFG and ENV_INST_INFO (packs/db2/README.md has the grants)
+        needs db2cli: IBM Data Server Driver for ODBC and CLI on this machine (DB2_CLIDRIVER, its folder, in the jobs' env lines, when it is not on the PATH)
+        settings in vigil.config: DB2_HOST=localhost DB2_PORT=50000 DB2_DATABASE= DB2_USER=vigilmon DB2_DIAG_SECONDS=300
+  PASS  db2: its jobs are on
+  PASS  db2: it names the secret it needs, not set
+  PASS  db2: the password is a secret reference, on every job
+  PASS  db2: precheck is happy
+  PASS  db2: every job runs
+  PASS  db2: up
+  PASS  db2: an application waiting for a lock
+  PASS  db2: the log nearly full
+  PASS  db2: the password in no log, no metric, no state file
+  PASS  db2: metrics reach the backend, each tablespace by name
+14 passed, 0 failed
+
+8 passed, 0 failed

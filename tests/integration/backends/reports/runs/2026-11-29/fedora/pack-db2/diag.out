@@ -1,0 +1,10 @@
+metric records 463
+metric critical 0
+metric severe 3
+metric errors 50
+metric warnings 52
+metric notifications 26
+metric notification_count 18 message=ADM6044 level=error
+metric notification_count 4 message=ADM5502 level=warning
+metric notification_count 2 message=ADM1822 level=warning
+metric notification_count 2 message=ADM1823 level=error

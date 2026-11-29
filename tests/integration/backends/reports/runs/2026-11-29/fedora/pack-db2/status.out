@@ -1,0 +1,24 @@
+metric up 1
+metric info 1 database=TRBDB instance=db2inst1 version=DB2_v12.1.6.0
+metric uptime_seconds 653
+metric active 1 status=ACTIVE
+metric activated 1 activation=explicit
+metric connections 3
+metric executing 2
+metric lock_waiting 1
+metric longest_lock_wait_seconds 26
+metric blockers 1
+metric locks_held 9
+metric lock_list_used_pct 7.31
+metric transactions 2
+metric oldest_transaction_seconds 29
+metric lock_waits_count 2
+metric lock_timeouts_count 0
+metric deadlocks_count 1
+metric lock_escalations_count 2
+metric commits_count 74
+metric rollbacks_count 7
+metric sorts_count 6
+metric sort_overflows_count 0
+metric package_cache_hit_pct 64.07
+metric bufferpool_hit_pct 89.28 bufferpool=IBMDEFAULTBP
