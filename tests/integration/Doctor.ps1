@@ -169,10 +169,19 @@ try {
     $r = Invoke-Vigil @('precheck')
     Test-Line 'ngen: precheck note' $r.Output "^  note  Windows PowerShell starts without \.NET's native images"
     Test-Line 'ngen: precheck fails while the stand-in is set' $r.Output '^  FAIL  VIGIL_TEST_NGEN_MISSING is set'
+    $r = Invoke-Vigil @('status')
+    # On stderr, which Windows PowerShell 5.1 hands back as an error record,
+    # prefixed and wrapped: its start matched, anywhere in a line.
+    Test-Line 'ngen: status says it too' $r.Output "warning: Windows PowerShell starts without \.NET's native images"
+    [void](Invoke-Vigil @('supervise', '--once'))
+    $sup = @(Get-ChildItem -LiteralPath (Join-Path $root 'logs\supervisor') -Filter '*.log' -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'jobs.log' } | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n"
+    Test-Line 'ngen: the supervisor logs it when it starts' $sup "(?m)^\S+ WARN supervisor Windows PowerShell starts without \.NET's native images: .*ngen\.exe executeQueuedItems"
 }
 finally { Remove-Item Env:VIGIL_TEST_NGEN_MISSING }
 $r = Invoke-Vigil @('precheck')
 Test-Equal 'ngen: no precheck note with native images' '0' "$(@($r.Output -split "`r?`n" | Where-Object { $_ -cmatch 'native images' }).Count)"
+$r = Invoke-Vigil @('status')
+Test-Equal 'ngen: no status warning with native images' '0' "$(@($r.Output -split "`r?`n" | Where-Object { $_ -cmatch 'native images' }).Count)"
 
 Write-Host '== doctor reading while runs write (backlog 54)'
 # Doctor's reader in a loop, in this process, while runs append to the same

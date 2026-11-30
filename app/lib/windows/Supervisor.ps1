@@ -1303,6 +1303,11 @@ function Invoke-VigilSupervisor {
             return ''
         }
         & $log 'INFO' "supervisor started, pid $PID"
+        # Without .NET's native images every Windows PowerShell start
+        # compiles .NET itself, and every run starts one: said here, once a
+        # start, where it is read, as doctor and precheck say it (16.7).
+        $ni = Test-VigilNativeImages
+        if (-not $ni.Ok) { & $log 'WARN' $ni.Text }
         # Crash points are for the tests only (22.4.1).
         if ($env:VIGIL_FAULT) { & $log 'WARN' "VIGIL_FAULT is set ($($env:VIGIL_FAULT)): crash points are for tests only" }
         while ($true) {
