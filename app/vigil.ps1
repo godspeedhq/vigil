@@ -212,6 +212,7 @@ switch ($Command) {
         if ($Rest) { Exit-Usage }
         $r = Invoke-VigilPrecheck -Root $Root -Job $Job
         foreach ($l in $r.Lines) { Write-Output $l }
+        Show-VigilUpdateNotice -Root $Root -App $app
         exit $r.Code
     }
     'doctor' {
