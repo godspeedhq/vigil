@@ -510,9 +510,10 @@ _vigil_logs_ckread() {
     local line
     _ck_state=none _ck_offset=0 _ck_crc='' _ck_n=0 _ck_size=0 _ck_file=''
     [ -e "$_vl_ck" ] || return 0
+    # Unreadable: sent again from the start (13.4.4).
     _ck_state=bad
-    _ck_offset=''
     [ -r "$_vl_ck" ] || return 0
+    _ck_offset=''
     while IFS= read -r line || [ -n "$line" ]; do
         case $line in
             'file '*) _ck_file=${line#*= } ;;
@@ -808,6 +809,9 @@ vigil_logs() {
                 'next_try = '*) next_try=${line#*= } ;;
             esac
         done < "$_vl_dir/forwarder.state"
+        # Not a number: none.
+        [[ $failures =~ $_vigil_logs_num ]] || failures=0
+        [[ $next_try =~ $_vigil_logs_num ]] || next_try=0
     fi
 
     # The active revision (16.5).
