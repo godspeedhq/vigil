@@ -14,6 +14,7 @@ The jobs are in <pack>.py; each job's example output in examples-<pack>.txt.
 Run from the repository: py tools/web/gen.py . (WEB_GEN_DRAFT=1 allows a job
 with no example yet)."""
 import os
+import re
 import sys
 import textwrap
 
@@ -123,18 +124,50 @@ LIB_SH = {'haproxy': haproxy.LIB_SH}
 LIB_SH_HEAD = {
     'haproxy': """# _haproxy.sh - what the haproxy pack's scripts share: asking HAProxy's
 # runtime API (ask, stat) and the tags. Each job's script sources it; it is
-# never run as a job. The request, times, access log and certificate helpers
-# (fetch, epoch_of, changed_since, log_minute, log_times, certs) and needs are
-# not used by any job here.""",
+# never run as a job.""",
     'phpfpm': """# _phpfpm.sh - what the phpfpm pack's scripts share: one request (fetch), the
-# tags and needs. Each job's script sources it; it is never run as a job. The
-# times, access log and certificate helpers (epoch_of, changed_since,
-# log_minute, log_times, certs) are not used by any job here.""",
+# tags and needs. Each job's script sources it; it is never run as a job.""",
 }
 LIB_SH_DEFAULT_HEAD = """# _@p@.sh - what the @p@ pack's scripts share: one request, the tags, the
 # times, the access log and the certificates. Each job's script sources it;
 # it is never run as a job."""
 LIB_PS = {'caddy': caddy.LIB_PS, 'iis': iis.LIB_PS}
+# What _<pack>.ps1 says it holds, where the pack's jobs use less than lib.ps1 has.
+LIB_PS_HEAD = {
+    'iis': "_iis.ps1 - what the iis pack's scripts share on Windows: IIS's performance counters, the tags "
+           "and numbers, and the certificates.",
+}
+LIB_PS_DEFAULT_HEAD = ("_@p@.ps1 - what the @p@ pack's scripts share on Windows: one request, the tags and "
+                       "numbers, the access log and the certificates.")
+# The helpers of lib.sh and lib.ps1 no job of the pack uses: left out of its
+# _<pack>.sh and _<pack>.ps1 (gen.py stops if one is named anywhere in them).
+DROP_SH = {
+    'haproxy': ['needs', 'fetch', 'epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],
+    'phpfpm': ['epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],
+}
+DROP_PS = {
+    'iis': ['Get-Http', 'Props', 'Get-ChangedSince', 'Write-Times', 'Read-LogMinute'],
+}
+
+
+def drop_helpers(t, names):
+    """t without the functions named, nor the comment lines just above each."""
+    lines, out, i = t.split('\n'), [], 0
+    while i < len(lines):
+        m = re.match(r'^(?:function ([\w-]+)\(|(\w+)\(\) \{)', lines[i])
+        if m and (m.group(1) or m.group(2)) in names:
+            while out and out[-1].startswith('#'):
+                out.pop()
+            if lines[i].count('{') != lines[i].count('}'):
+                while lines[i] != '}':
+                    i += 1
+            i += 1
+            if out and out[-1] == '' and i < len(lines) and lines[i] == '':
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return '\n'.join(out)
 
 
 def subst(text, p):
@@ -228,9 +261,22 @@ def lib(name, p):
         if p in LIB_SH_HEAD:
             t = t.replace(LIB_SH_DEFAULT_HEAD, LIB_SH_HEAD[p])
         t = t.replace('@NOTICE@', '\n'.join(('# ' + n).rstrip() for n in NOTICE)) + LIB_SH.get(p, '')
+        drop = DROP_SH.get(p, [])
     else:
+        if p in LIB_PS_HEAD:
+            t = t.replace(LIB_PS_DEFAULT_HEAD, LIB_PS_HEAD[p])
         t = t.replace('@NOTICE@', '\n'.join(('    ' + n).rstrip() for n in NOTICE)) + LIB_PS.get(p, '')
-    return subst(t, p)
+        drop = DROP_PS.get(p, [])
+    return subst(drop_helpers(t, drop), p)
+
+
+def check_dropped(p, files):
+    """Stops when a helper left out of the pack's lib is named in any of its files."""
+    for f in files:
+        text = open(f, encoding='utf-8').read()
+        for name in DROP_SH.get(p, []) + DROP_PS.get(p, []):
+            if re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text):
+                sys.exit('%s: %s is left out of the pack\'s lib, and %s names it' % (p, name, f))
 
 
 def pack_config(p, js):
@@ -309,4 +355,5 @@ for p in only:
         if j['ps']:
             open(os.path.join(out, 'windows', j['job'] + '.ps1'), 'w', encoding='utf-8', newline='\n').write(ps_script(j, p, ex))
     open(os.path.join(out, 'pack.config'), 'w', encoding='utf-8', newline='\n').write(pack_config(p, js))
+    check_dropped(p, [os.path.join(out, o, f) for o in want for f in os.listdir(os.path.join(out, o))])
     print('%s: %d jobs, %d metrics' % (p, len(js), sum(len(j['metrics']) for j in js)))
