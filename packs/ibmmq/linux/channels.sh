@@ -27,7 +27,9 @@
 #
 # Metrics (each tagged channel=<its name> and type=<its type, lower case>):
 #   running            1 when it runs
-#   retrying           1 when it retries
+#   retrying           1 when it is trying to start and not getting there:
+#                      RETRYING, or between its tries BINDING, STARTING,
+#                      INITIALIZING or REQUESTING
 #   stopped            1 when it is stopped
 #   messages           messages it has moved since it started
 #   instances          a client channel's instances: clients connected
@@ -167,6 +169,9 @@ awk "$mqsc_awk"'
     function flush() {
         if (sec == "st" && ("CHANNEL" in attr)) {
             c = attr["CHANNEL"]; st = attr["STATUS"]
+            # Between its tries, a channel that retries reads BINDING,
+            # STARTING, INITIALIZING or REQUESTING: trying, like RETRYING.
+            if (st ~ /^(BINDING|STARTING|INITIALIZING|REQUESTING)$/) st = "RETRYING"
             type[c] = attr["CHLTYPE"]
             inst[c]++
             # The worst of its instances: stopped, then retrying, then the rest.

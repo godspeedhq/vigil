@@ -29,7 +29,9 @@
 
     Metrics (each tagged channel=<its name> and type=<its type, lower case>):
       running            1 when it runs
-      retrying           1 when it retries
+      retrying           1 when it is trying to start and not getting there:
+                         RETRYING, or between its tries BINDING, STARTING,
+                         INITIALIZING or REQUESTING
       stopped            1 when it is stopped
       messages           messages it has moved since it started
       instances          a client channel's instances: clients connected
@@ -202,6 +204,9 @@ foreach ($o in $objs) {
     if ($o.Kind -ne 'AMQ8417I' -or -not $o['CHANNEL']) { continue }
     $c = $o['CHANNEL']
     $st = "$($o['STATUS'])"
+    # Between its tries, a channel that retries reads BINDING, STARTING,
+    # INITIALIZING or REQUESTING: trying, like RETRYING.
+    if ($st -match '^(BINDING|STARTING|INITIALIZING|REQUESTING)$') { $st = 'RETRYING' }
     $type[$c] = "$($o['CHLTYPE'])"
     $inst[$c] = 1 + [int]$inst[$c]
     # The worst of its instances: stopped, then retrying, then the rest.

@@ -62,7 +62,7 @@ It reads one of two ways:
 Each script's header says what its metrics mean and how to read them. Worth knowing:
 
 - **A queue with no reader and a rising depth is the classic outage**: the application that reads it has stopped, and its senders carry on until the queue is full (`depth_pct` 100), when their puts fail (MQRC 2053). `readers` 0, `depth` rising and `oldest_message_seconds` climbing say so before then.
-- **A retrying sender is a queue filling elsewhere**: its messages wait on its transmission queue (`kind=xmit`). MQ itself disabled gets on the transmission queue of our retrying channel (`get_enabled 0`; we did not): on a transmission queue, that is not a fault in itself.
+- **A retrying sender is a queue filling elsewhere**: its messages wait on its transmission queue (`kind=xmit`). MQ itself disabled gets on the transmission queue of our retrying channel (`get_enabled 0`; we did not): on a transmission queue, that is not a fault in itself. Between its tries, a retrying channel reads `BINDING` (or `STARTING`, `INITIALIZING`, `REQUESTING`) for a moment, then `RETRYING` again: `retrying` counts those too, so that it does not flicker to 0 while the channel is as broken as before. A channel starting as it should passes through them in seconds.
 - **The dead-letter queue is where MQ puts what it could not deliver**: `dead_letter_messages` above 0 is always worth a look (IBM's `amqsdlq` sample or `runmqdlq` says why each message is there).
 - **`ibmmq_channels` reads the channels' status alone**: a channel that has not run since the queue manager started has none, and is not listed (inactive: not a fault). A client's `DISPLAY CHANNEL(*)` took 30 seconds to answer in our tests, where `DISPLAY CHSTATUS(*)` took one.
 
@@ -136,6 +136,7 @@ RESULTS
 - **A client that cannot connect says so in its own words** (`AMQ9202E: Remote host not available, retry later`), and `runmqsc` exits 20: the jobs read AMQ9202E, AMQ9204E and AMQ9205E as `up` 0, `reason=unreachable`.
 - **A client's `DISPLAY CHANNEL(*)` took 30 seconds to answer**, every time, where `DISPLAY CHSTATUS(*)` and the queues' displays took one: `ibmmq_channels` reads the status alone.
 - **In bindings, display authority is enough**: `runmqsc` on the queue manager's machine needs no authority on the command queue.
+- **A retrying channel does not always read RETRYING**: on Windows, under PowerShell 7, our first run caught QM1.TO.GONE between two tries, and `retrying` read 0 for a channel that had not stopped failing. `retrying` now counts the states between tries too.
 
 ---
 
