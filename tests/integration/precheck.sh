@@ -81,6 +81,10 @@ check "passes: no configuration problems" yes "$(has '  no problems')"
 check "passes: the job" yes "$(has '  ok    job.show')"
 check "passes: a store credential, by reference" yes "$(has '  ok    secret_store.vault: token secret:VAULT_TOKEN')"
 check "passes: result" yes "$(has 'precheck passed')"
+# In the same order as Precheck.ps1: jobs, credentials, data format, then
+# the directories.
+check "passes: the checks in order" 'job.show|secret_store.vault|data format|no metrics backend|state directory|log directory|spool directory' \
+    "$(printf '%s\n' "$out" | sed -n '/^Checks$/,/^$/p' | grep -e '  ok  ' -e '  note  no metrics' | sed 's/^  [a-z]* *//; s/:.*//' | tr '\n' '|' | sed 's/|$//')"
 check "changes nothing" "config scripts" "$(ls "$root" | tr '\n' ' ' | sed 's/ $//')"
 
 # 2. With a job: its effective settings and their sources.

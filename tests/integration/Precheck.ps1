@@ -89,6 +89,10 @@ try {
     Test-Equal 'passes: the job' 'True' (Test-Has '  ok    job.show')
     Test-Equal 'passes: a store credential, by reference' 'True' (Test-Has '  ok    secret_store.vault: token secret:VAULT_TOKEN')
     Test-Equal 'passes: result' 'True' (Test-Has 'precheck passed')
+    # In the same order as precheck.sh: jobs, credentials, data format, then
+    # the directories.
+    $checks = @($script:lines | Select-Object -Skip ([array]::IndexOf($script:lines, 'Checks') + 1) | Where-Object { $_ -cmatch '^  (ok  |note  no metrics)' } | ForEach-Object { ($_ -creplace '^  [a-z]+ +', '').Split(':')[0] })
+    Test-Equal 'passes: the checks in order' 'job.show|secret_store.vault|data format|no metrics backend|state directory|log directory|spool directory' ($checks -join '|')
     Test-Equal 'changes nothing' 'config scripts' ((Get-ChildItem -LiteralPath $root | ForEach-Object { $_.Name } | Sort-Object) -join ' ')
 
     # 2. With a job: its effective settings and their sources.

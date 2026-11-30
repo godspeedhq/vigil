@@ -284,7 +284,7 @@ _vigil_pc_dir() {
 }
 
 vigil_precheck() {
-    local only=${2-} id s i end value sec statedir
+    local only=${2-} id s i end value sec statedir pointer
     local LC_ALL=C
     local -a _pc_jobs
     _pc_failed=0
@@ -334,32 +334,11 @@ vigil_precheck() {
     # The state directory is always this file's (6.8).
     _vigil_wk_dir vigil state_dir state
     statedir=$_vw_dir
-    if ! vigil_format_check "$app" "$statedir"; then
-        _vigil_pc_fail "data format: $_vf_error"
-    elif [ "$_vf_stored" -lt "$_vf_current" ]; then
-        _vigil_pc_ok "data format: $_vf_stored, moves to $_vf_current when the supervisor starts"
-    else
-        _vigil_pc_ok "data format: $_vf_stored"
-    fi
-    # Said of the configuration in force. A pointer file (6.8) names no
-    # backend and need not: the configuration it points to does, and is
-    # looked at below, once it has been fetched.
     _vigil_wk_get vigil config_source ''
-    if [ -z "$_vw_value" ]; then
-        case $'\n'"${VIGIL_CFG_SEC_NAME[*]-}"$'\n' in
-            *backend.*) ;;
-            *) printf '  note  no metrics backend: metrics go nowhere until you add one\n' ;;
-        esac
-    fi
+    pointer=$_vw_value
+    _pc_fetched=0
     if vigil_fetch_mode; then
-        _pc_fetched=0
         _vigil_pc_fetch "$only" "$statedir"
-        if [ "$_pc_fetched" = 1 ]; then
-            case $'\n'"${VIGIL_CFG_SEC_NAME[*]-}"$'\n' in
-                *backend.*) ;;
-                *) printf '  note  no metrics backend: metrics go nowhere until you add one\n' ;;
-            esac
-        fi
     else
         _vigil_pc_jobs
         for id in ${_pc_jobs[@]+"${_pc_jobs[@]}"}; do
@@ -410,6 +389,23 @@ vigil_precheck() {
         esac
         s=$((s + 1))
     done
+
+    if ! vigil_format_check "$app" "$statedir"; then
+        _vigil_pc_fail "data format: $_vf_error"
+    elif [ "$_vf_stored" -lt "$_vf_current" ]; then
+        _vigil_pc_ok "data format: $_vf_stored, moves to $_vf_current when the supervisor starts"
+    else
+        _vigil_pc_ok "data format: $_vf_stored"
+    fi
+    # Said of the configuration in force. A pointer file (6.8) names no
+    # backend and need not: the configuration it points to does, and that is
+    # the one parsed once it has been fetched. Until then, nothing is said.
+    if [ -z "$pointer" ] || [ "$_pc_fetched" = 1 ]; then
+        case $'\n'"${VIGIL_CFG_SEC_NAME[*]-}"$'\n' in
+            *backend.*) ;;
+            *) printf '  note  no metrics backend: metrics go nowhere until you add one\n' ;;
+        esac
+    fi
 
     _vigil_pc_dir 'state directory' "$statedir"
     _vigil_wk_dir log dir logs
