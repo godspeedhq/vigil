@@ -174,7 +174,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | leaders                | of those, the ones it leads                                             |
 | term                   | the queue's Raft term: it rises at each election of a new leader,       |
 |                        | tagged node=<its name>, vhost=<its vhost>, queue=<its name> and         |
-|                        | role=<leader or follower> (the metadata store: system=rabbit_khepri)    |
+|                        | role=<leader or follower; member when the page does not say> (the       |
+|                        | metadata store: system=rabbit_khepri)                                   |
 | commit_latency_seconds | how long the last command took to commit                                |
 | commit_lag             | log entries written here and not yet committed                          |
 | apply_lag              | entries committed and not yet applied here                              |
