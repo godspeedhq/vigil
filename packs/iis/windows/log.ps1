@@ -132,10 +132,19 @@ function Read-W3C([string]$f) {
     }
     return @{ Readable = $true; Lines = $lines; Fields = $fields; Complete = (-not $cut -or ($before -and $lines.Count -gt 0)) }
 }
+# A folder this account may not list is a log it may not read; a folder
+# that is not there is no log yet. .NET is asked: PowerShell 7's
+# Get-ChildItem -Filter says nothing when it may not list.
+function Test-Listable([string]$d) {
+    if (-not (Test-Path -LiteralPath $d)) { return $true }
+    try { [void][IO.Directory]::GetFileSystemEntries($d); return $true } catch { return $false }
+}
 $sites = @(Get-ChildItem -LiteralPath $dir -Directory -Filter 'W3SVC*' -ErrorAction SilentlyContinue | Sort-Object Name)
 $readable = 1; $complete = 1; $shown = 0
+if (-not (Test-Listable $dir)) { $readable = 0 }
 $out = New-Object System.Collections.Generic.List[string]
 foreach ($s in $sites) {
+    if (-not (Test-Listable $s.FullName)) { $readable = 0; continue }
     $f = @(Get-ChildItem -LiteralPath $s.FullName -File -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc)
     if (-not $f.Count) { continue }
     $r = Read-W3C $f[-1].FullName
