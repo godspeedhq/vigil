@@ -236,7 +236,7 @@ if [ "${VIGIL_IT_RESTIC_STALE:-1}" != 0 ]; then
     say "stuck, again: its lock stale (31 minutes on: $((left > 0 ? left : 0)) seconds to wait)."
     [ "$left" -gt 0 ] && sleep "$left"
     job locks stuck.stale stuck '' RESTIC_REPOSITORY=/repos/stuck
-    check 'stuck: its lock stale now, not refreshed for 31 minutes' '1 1 yes' "$(val stuck.stale exclusive_locks '') $(val stuck.stale stale_locks '') $(least stuck.stale oldest_lock_seconds '' 1860)"
+    check 'stuck: its lock stale now, not refreshed for more than restic'"'"'s 30 minutes' '1 1 yes' "$(val stuck.stale exclusive_locks '') $(val stuck.stale stale_locks '') $(least stuck.stale oldest_lock_seconds '' 1800)"
     as root stuck '' 'restic -r /repos/stuck backup /data/site' > "$work/stuck.stale.next" 2>&1
     printf '  a backup now: exit %s: %s\n' "$?" "$(grep -m 1 -i 'locked' "$work/stuck.stale.next")"
     check 'stuck: a stale lock still refuses the backup (restic leaves it to unlock)' yes "$(grep -qi 'locked exclusively' "$work/stuck.stale.next" && echo yes || echo no)"
