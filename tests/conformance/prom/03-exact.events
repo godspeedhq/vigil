@@ -1,0 +1,9 @@
+1793304990 big 1 count host=db01
+1793304990 huge 1 count host=db01
+1793304990 neg 3 count host=db01
+1793304990 odd 2 count host=db01
+1793304990 down 5 count host=db01
+1793304990 down -7 count host=db01
+1793304990 dash 5- count host=db01
+1793304990 lone - count host=db01
+1793304990 twice 1 gauge host=db01 k=b k=a

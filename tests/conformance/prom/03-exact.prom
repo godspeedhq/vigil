@@ -1,0 +1,8 @@
+# TYPE big_total counter
+big_total{host="db01"} 9007199254740993
+# TYPE huge_total counter
+huge_total{host="db01"} 99999999999999999999999999999999
+# TYPE neg_total counter
+neg_total{host="db01"} -3
+# TYPE odd_total counter
+odd_total{host="db01"} 1.5
