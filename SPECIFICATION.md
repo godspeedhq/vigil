@@ -2642,7 +2642,7 @@ Vigil v1 is ready when:
 - [x] The supervisor runs on Windows PowerShell 5.1, Linux bash and macOS bash 3.2.
 - [x] User-mode and system-mode installation work on all three platforms.
 - [x] The one-line installers and the reviewed manual path work on all three platforms, verify checksums, and never overwrite `config/` or `scripts/` on upgrade.
-- [x] `vigil uninstall` removes everything (or keeps `config/` and `scripts/` with `--keep-config`), and refuses a folder that is not a Vigil root.
+- [x] `vigil uninstall` removes everything (or keeps `config/`, `scripts/` and `packs/` with `--keep-config`), and refuses a folder that is not a Vigil root.
 - [x] A job added to `vigil.config` is scheduled without a restart, and a pointer file switches the instance to its fetched configuration.
 - [x] Configuration and scripts are fetched from `local`, `git`, `https` and `sftp` sources; a failed fetch or an invalid candidate leaves the last valid configuration active, including across a restart.
 - [x] For pinned sources, a script version changes on a host only when its configuration changes (a branch moves by design, §24); running jobs are never interrupted by an activation.

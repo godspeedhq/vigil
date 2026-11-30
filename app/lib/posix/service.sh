@@ -635,7 +635,7 @@ vigil_uninstall() {
         printf '  the %s service registration (%s mode)\n' "$_vs_os" "$_vs_mode"
     [ -n "$_vs_pids" ] && printf '  running Vigil processes:%s\n' "$_vs_pids"
     if [ "$keep" = 1 ]; then
-        printf '  %s, except config/ and scripts/ (%s scripts kept)\n' "$root" "$n"
+        printf '  %s, except config/, scripts/ and packs/ (%s scripts kept)\n' "$root" "$n"
     else
         printf '  %s, including config/ and scripts/ (%s scripts)\n' "$root" "$n"
     fi
@@ -694,7 +694,7 @@ vigil_uninstall() {
             [ -e "$p" ] || continue
             case ${p##*/} in config | scripts | packs) ;; *) rm -rf "$p" ;; esac
         done
-        printf 'removed Vigil; kept %s/config and %s/scripts\n' "$root" "$root"
+        printf 'removed Vigil; kept %s/config, %s/scripts and %s/packs\n' "$root" "$root" "$root"
     else
         rm -rf "$root" || return 1
         printf 'removed Vigil\n'

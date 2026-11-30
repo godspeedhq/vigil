@@ -149,6 +149,7 @@ New-Root $r
 [System.IO.File]::WriteAllText((Join-Path $r 'scripts\a.ps1'), 'x')
 [void](Invoke-Vigil $r @('init', '--no-pack'))
 Test-Equal 'uninstall --keep-config succeeds' '0' "$(Invoke-Vigil $r @('uninstall', '--yes', '--keep-config'))"
+Test-Equal 'it says it will keep the packs too' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (1 scripts kept)")"
 for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath (Join-Path $r 'app')); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'keeps config and scripts' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 Test-Equal 'keeps the configuration itself' 'True' "$(Test-Path -LiteralPath (Join-Path $r 'config\vigil.config'))"
