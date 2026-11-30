@@ -1,0 +1,127 @@
+== pack-restic-macos
+date     2026-11-30
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    8b27a00 (deployed copy)
+servers  run-restic.sh's REST server, held on the Fedora test machine, through an SSH tunnel on 127.0.0.1:28000, as its user monitor; and a repository on this Mac
+bash 3.2.57(1)-release; restic 0.20.0 compiled with go1.27.4 on darwin/amd64
+
+# web, on the REST server.
+
+$ RESTIC_REPOSITORY=rest:http://127.0.0.1:28000/web bash packs/restic/macos/snapshots.sh
+metric up 1
+metric info 1 restic=0.20.0
+metric snapshots 4
+metric hosts 2
+metric last_snapshot_seconds 89
+metric last_duration_seconds 15.0
+metric last_files 4
+metric last_bytes 2400008
+metric last_files_new 1
+metric last_files_changed 0
+metric last_added_bytes 2002820
+metric host_snapshots 3 host=web01
+metric host_last_snapshot_seconds 89 host=web01
+metric host_snapshots 1 host=web02
+metric host_last_snapshot_seconds 172903 host=web02
+  PASS  web: up, 4 snapshots of 2 hosts
+  PASS  web: web02 2 days ago (dates read with BSD date and this awk)
+  PASS  web: the last backup's figures
+
+$ RESTIC_REPOSITORY=rest:http://127.0.0.1:28000/web bash packs/restic/macos/locks.sh
+metric up 1
+metric locks 1
+metric exclusive_locks 0
+metric oldest_lock_seconds 101
+metric stale_locks 0
+metric unreadable_locks 0
+  PASS  web: the killed backup's lock, not exclusive
+
+$ RESTIC_REPOSITORY=rest:http://127.0.0.1:28000/web bash packs/restic/macos/stats.sh
+metric up 1
+metric stored_bytes 2403766
+metric uncompressed_bytes 2407456
+metric compression_ratio 1.00
+metric blobs 15
+metric snapshots 4
+  PASS  web: its size and its 4 snapshots
+
+# A repository on this Mac: two backups, the first forgotten, then a prune killed (SIGKILL) holding its lock.
+  2 backups, the first forgotten
+
+$ RESTIC_REPOSITORY=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//rs-mac.g3aSPe/repo bash packs/restic/macos/locks.sh
+metric up 1
+metric locks 1
+metric exclusive_locks 1
+metric oldest_lock_seconds 0
+metric stale_locks 0
+metric unreadable_locks 0
+  PASS  local: the prune's lock, exclusive
+  the next backup: exit 11: repo already locked, waiting up to 0s for the lock
+  PASS  local: the next backup refused
+
+$ RESTIC_REPOSITORY=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//rs-mac.g3aSPe/repo bash packs/restic/macos/snapshots.sh
+metric up 1
+metric info 1 restic=0.20.0
+metric snapshots 1
+metric hosts 1
+metric last_snapshot_seconds 2
+metric last_duration_seconds 0.6
+metric last_files 2
+metric last_bytes 300004
+metric last_files_new 0
+metric last_files_changed 1
+metric last_added_bytes 3598
+metric host_snapshots 1 host=Bankoles-MacBook-Air.local
+metric host_last_snapshot_seconds 2 host=Bankoles-MacBook-Air.local
+  PASS  local: its 1 snapshot, seconds old
+
+# Not there, a wrong password, nothing listening, no such host, nothing set.
+
+$ RESTIC_REPOSITORY=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//rs-mac.g3aSPe/nope bash packs/restic/macos/snapshots.sh
+metric up 0 reason=missing
+snapshots: Fatal: repository does not exist: unable to open config file: stat /var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T/rs-mac.g3aSPe/nope/config: no such file or directory Is there a repository at the following location? /var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//rs-mac.g3aSPe/nope
+  PASS  a folder with no repository: up 0, missing
+
+$ RESTIC_REPOSITORY=/var/folders/92/4btgbn9d6453tlvqwyrbgqt40000gq/T//rs-mac.g3aSPe/repo bash packs/restic/macos/snapshots.sh
+snapshots: restic snapshots: the password is wrong (RESTIC_PASSWORD): Fatal: wrong password or no key found
+exit 1
+  PASS  a wrong password: the run fails, and says so
+
+$ RESTIC_REPOSITORY=rest:http://127.0.0.1:28099/web bash packs/restic/macos/snapshots.sh
+metric up 0 reason=unreachable
+snapshots: cannot reach the repository: Head "http://:***@127.0.0.1:28099/web/config": dial tcp 127.0.0.1:28099: connect: connection refused
+  PASS  nothing listening: up 0, unreachable, in seconds
+
+$ RESTIC_REPOSITORY=rest:http://nohost.invalid:8000/web bash packs/restic/macos/locks.sh
+metric up 0 reason=unreachable
+locks: cannot reach the repository: Head "http://:***@nohost.invalid:8000/web/config": dial tcp: lookup nohost.invalid: no such host
+  PASS  a host not there: up 0, unreachable, in seconds
+
+$  bash packs/restic/macos/stats.sh
+metric up 0 reason=unset
+stats: RESTIC_REPOSITORY is not set: the repository, in the job's env line
+  PASS  no RESTIC_REPOSITORY: up 0, unset
+  PASS  no restic left running from the jobs
+14 passed, 0 failed
+
+# The pack through Vigil: web on the REST server, as monitor.
+bash 3.2.57(1)-release on Darwin
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  restic: off until enabled
+  PASS  restic: enabled
+        on: restic_snapshots
+        on: restic_locks
+        on: restic_stats
+        needs secret:RESTIC_PASSWORD: not set: vigil secret set RESTIC_PASSWORD, as the account Vigil runs as
+        needs the repository's password (vigil secret set RESTIC_PASSWORD), and whatever its place needs to be read (packs/restic/README.md)
+        settings in vigil.config: RESTIC_REPOSITORY=
+  PASS  restic: its jobs are on
+  PASS  restic: it names the secret it needs, not set
+  PASS  restic: the password is a secret reference, on every job
+  PASS  restic: precheck is happy
+  PASS  restic: every job runs
+  PASS  restic: the repository answers, its snapshots listed, its size read
+  PASS  restic: its locks read
+  PASS  restic: the passwords in no log, no metric, no state file
+12 passed, 0 failed

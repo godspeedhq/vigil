@@ -1,0 +1,6 @@
+metric up 1
+metric locks 1
+metric exclusive_locks 0
+metric oldest_lock_seconds 52
+metric stale_locks 0
+metric unreadable_locks 0

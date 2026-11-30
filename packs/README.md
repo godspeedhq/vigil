@@ -86,6 +86,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`influxdb`](influxdb/README.md) | InfluxDB 1, 2 and 3: up, healthy and ready, points written, failed and dropped (outside retention, past a series limit), write requests refused, queries that failed, series and the database with the most, shards, the WAL and cache, InfluxDB 2's tasks and 1's continuous queries and subscriptions that fail | [packs/influxdb/README.md](influxdb/README.md) |
 | [`borg`](borg/README.md) | BorgBackup: repositories reachable, archives, since the last one, backups interrupted (checkpoints, which `borg list` hides); the last archive's time, files and sizes; where a repository lives, its lock and a stale one, its last commit, its quota and the disk under it | [packs/borg/README.md](borg/README.md) |
 | [`memcached`](memcached/README.md) | Memcached: up, connections and the limit, refused connections, gets and hit rate, refused stores; memory and the limit, evictions, how recently what it evicts was used | [packs/memcached/README.md](memcached/README.md) |
+| [`restic`](restic/README.md) | restic: repositories reachable, snapshots and hosts, since each host's last snapshot, what the last backup did; locks, and one left by a process that died; the repository's size and compression | [packs/restic/README.md](restic/README.md) |
 
 ## Service packs
 
@@ -420,6 +421,12 @@ BorgBackup repositories: whether each answers, its archives, how long since the 
 A Memcached server, on this machine or any it can reach: whether it answers, its connections against its limit and those it turned away, gets and how many found their item, stores it refused; and its memory against its limit, what it evicts, and how long the last item it evicted had gone unread, which says whether the cache is too small. The scripts speak Memcached's protocol themselves (bash on Linux and macOS, .NET on Windows), with nothing to install, and send `stats` only. With or without TLS. Linux, macOS and Windows.
 
 **Its page: [packs/memcached/README.md](memcached/README.md)**, with how to set it up, TLS (and why macOS's own `openssl` will not do), what to alert on, and how it was tested.
+
+### restic
+
+A restic repository, wherever restic reaches it (a folder, SFTP, restic's REST server, S3): whether it answers, its snapshots, and how long since each host's last one (a backup that fails makes no snapshot, so this is what says backups have stopped); what the last backup did; its locks, and one left behind by a process that died, which restic refuses every backup or prune for until someone runs `restic unlock`; and its size, compressed. It reads without a lock, so it never gets in a backup's way. Linux, macOS and Windows.
+
+**Its page: [packs/restic/README.md](restic/README.md)**, with how to set it up, a login that can only read, what to alert on, and how it was tested.
 
 ## Writing a pack
 

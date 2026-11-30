@@ -1,0 +1,52 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# restic for the restic pack (scripts/run-restic.sh):
+# - rest: restic's REST server (the official image), its users in the run's
+#   own htpasswd (RESTIC_IT_DIR), on 127.0.0.1:28000 for other machines'
+#   tests.
+# - client: "web01", Fedora's restic (0.19.1) and restic's own builds of
+#   0.20.0, 0.17.3 and 0.16.5 (from the official images) in /opt/restic,
+#   with repositories of its own in /repos (group restic), and "vigil", in
+#   the group restic, for the pack.
+
+services:
+  rest:
+    image: restic/rest-server:0.15.0
+    hostname: rest
+    environment:
+      PASSWORD_FILE: /auth/htpasswd
+    ports: ["127.0.0.1:28000:8000"]
+    volumes:
+      - rest-data:/data
+      - ${RESTIC_IT_DIR:?the run's own folder}:/auth:ro
+    mem_limit: 256m
+  client:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM restic/restic:0.20.0 AS r020
+        FROM restic/restic:0.17.3 AS r017
+        FROM restic/restic:0.16.5 AS r016
+        FROM fedora:44
+        RUN dnf -y -q install restic procps-ng findutils diffutils hostname && dnf clean all \
+         && groupadd -g 1500 restic && useradd -m -u 1501 -G restic vigil \
+         && mkdir -m 2750 /repos && chgrp restic /repos
+        COPY --from=r020 /usr/bin/restic /opt/restic/0.20.0
+        COPY --from=r017 /usr/bin/restic /opt/restic/0.17.3
+        COPY --from=r016 /usr/bin/restic /opt/restic/0.16.5
+    image: vigil-it-restic:1
+    hostname: web01
+    command: ["sleep", "infinity"]
+    volumes: ["repos:/repos"]
+    mem_limit: 768m
+
+volumes:
+  rest-data: {}
+  repos: {}

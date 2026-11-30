@@ -1,0 +1,6 @@
+metric up 1
+metric stored_bytes 402393
+metric uncompressed_bytes 404476
+metric compression_ratio 1.01
+metric blobs 10
+metric snapshots 3
