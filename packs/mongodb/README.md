@@ -123,7 +123,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | oplog_window_hours | the oplog's history, as time                                                |
 | oplog_bytes        | the oplog's size                                                            |
 | oplog_max_bytes    | the most it may hold                                                        |
-| ..._not_shown      | past 100 of a list (members), how many were left out                        |
+| ..._not_shown      | how many a list left out past its limit (members; the limit is in the       |
+|                    | script's header)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  primary 1; members_down 0; lag_seconds_max a few seconds; oplog_window_hours a day or      |
 |       more.                                                                                      |
@@ -145,7 +146,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | db_collections | its collections                                                                 |
 | db_indexes     | its indexes                                                                     |
 | db_documents   | its documents                                                                   |
-| ..._not_shown  | past 100 of a list (databases), how many were left out                          |
+| ..._not_shown  | how many a list left out past its limit (databases; the limit is in the         |
+|                | script's header)                                                                |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  db_size_bytes growing as the application does.                                             |
 | WATCH a database growing faster than usual; db_index_bytes past its data (indexes nobody uses).  |

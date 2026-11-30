@@ -59,7 +59,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | live_tails                  | live tails open now                                                |
 | errors_logged_count         | errors it logged (a running total)                                 |
 | panics_logged_count         | panics it logged (a running total)                                 |
-| ..._not_shown               | past 100 of a list (http_errors), how many were left out           |
+| ..._not_shown               | how many a list left out past its limit (http_errors; the limit is |
+|                             | in the script's header)                                            |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  up 1; healthy 1; read_only 0; http_errors_count and errors_logged_count not moving.        |
 | WATCH free_disk_bytes falling towards its limit; selects_pct near 100 or                         |
@@ -92,7 +93,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | partitions            | daily partitions on disk                                                 |
 | active_merges         | merges of parts running now                                              |
 | compression_ratio     | what its data would take uncompressed, over what it takes                |
-| ..._not_shown         | past 100 of a list (rows_ingested, rows_dropped), how many were left out |
+| ..._not_shown         | how many a list left out past its limit (rows_ingested, rows_dropped;    |
+|                       | the limit is in the script's header)                                     |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  rows_ingested_count moving; rows_dropped_count and too_long_lines_count not moving.        |
 | WATCH streams_created_count climbing fast (a stream field with too many values: memory and disk  |

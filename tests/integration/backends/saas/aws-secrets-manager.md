@@ -52,11 +52,13 @@ printf '%s' "$SECRET_ACCESS_KEY" | vigil secret set AWS_TEST_SECRET_KEY --stdin
 type              = aws_secrets_manager
 region            = eu-west-2
 auth              = access_keys
-access_key_id     = AKIA...                  # not secret: written as is
+# The access key id is not secret: written as is.
+access_key_id     = AKIA...
 secret_access_key = secret:AWS_TEST_SECRET_KEY
 
 [job.aws_probe]
-file   = scripts/secret.sh                   # tests/integration/backends/workloads
+# scripts/secret.sh is in tests/integration/backends/workloads.
+file   = scripts/secret.sh
 secret = BK_SECRET=store:aws/vigil-test/probe
 env    = BK_SECRET_SHA256=<the probe's SHA-256>
 ```

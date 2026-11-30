@@ -146,7 +146,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | replicas             | replicas it holds, tagged the same                                        |
 | out_of_sync_replicas | of those, replicas not in sync, tagged the same                           |
 | preferred_leaders    | partitions whose preferred leader it is, tagged the same                  |
-| ..._not_shown        | past 100 of a list (brokers), how many were left out                      |
+| ..._not_shown        | how many a list left out past its limit (brokers; the limit is in the     |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  online 1 for every broker; out_of_sync_replicas 0; leaders close to preferred_leaders.     |
 | WATCH leaders far from preferred_leaders on one broker: leadership is unbalanced                 |
@@ -206,7 +207,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | no_offset_partitions | partitions the group has no committed offset for, tagged the same; left   |
 |                      | out when none                                                             |
 | group_lag            | a group's lag on all its topics, tagged group=<name> (at most 150)        |
-| ..._not_shown        | past 100 of a list (pairs), how many were left out                        |
+| ..._not_shown        | how many a list left out past its limit (pairs; the limit is in the       |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  lag steady or falling: consumers keep up.                                                  |
 | WATCH lag rising for minutes: consumers fall behind; lag_max far above lag divided by            |
@@ -226,7 +228,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | groups        | groups of a type in a state, tagged type=<classic, consumer, share or streams>   |
 |               | and state=<stable, empty, ...>                                                   |
 | members       | a group's members, tagged group=<name> and type=<its type> (at most 150)         |
-| ..._not_shown | past 100 of a list (groups), how many were left out                              |
+| ..._not_shown | how many a list left out past its limit (groups; the limit is in the script's    |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  rebalancing 0 most of the time; each group's members steady.                               |
 | WATCH rebalancing often above 0: consumers join and leave, or time out (max.poll.interval.ms).   |
@@ -245,7 +248,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | replication_factor | its replication factor, tagged the same                                     |
 | messages_count     | messages ever written to it, a running total, tagged the same               |
 | retained_messages  | messages it still holds, tagged the same                                    |
-| ..._not_shown      | past 100 of a list (topics), how many were left out                         |
+| ..._not_shown      | how many a list left out past its limit (topics; the limit is in the        |
+|                    | script's header)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  rf1_topics 0, unless on purpose; messages_count rising on every topic you write to.        |
 | WATCH messages_count flat on a topic that should be written to: its producers stopped.           |
@@ -278,7 +282,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                           | first has                                                            |
 | cleaner_dead_threads      | log cleaner threads that died, tagged the same                       |
 | cleaner_max_clean_seconds | the longest a clean took, tagged the same; left out before the first |
-| ..._not_shown             | past 100 of a list (topics), how many were left out                  |
+| ..._not_shown             | how many a list left out past its limit (topics; the limit is in the |
+|                           | script's header)                                                     |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  dirs_offline 0; sizes growing and shrinking with retention; cleaner_dead_threads 0.        |
 | WATCH a broker's broker_size_bytes far above the others': partitions are unbalanced;             |
@@ -530,6 +535,8 @@ Starting points, not rules: Vigil runs the jobs and delivers what they print, an
   - The passwords came from `env:` references: Windows refuses its data protection to a logon by SSH key, as the test machines' were.
 
 **Version 2.0.1** carries the probe with the words the Tomcat, Jetty and ActiveMQ packs need (`top`, `-key=pattern`, `=STATE`, `@tag`, `age`, `key/`, and a name for each target): nothing of the kafka pack's own changes, and its client is the same, byte for byte (`d3729acc…`). Tested on 2026-11-23 the same way, on the Kafka 4.4.0 cluster: **75 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-23/fedora/pack-kafka-4.4.0/console.txt)). The probe is also tested on its own, against MBeans made for it, every time it changes (`tools/probe/test/probe-test.sh`).
+
+**Version 2.0.2** carries the probe that fails the run on a refused login wherever it shows in the error: nothing of the kafka pack's own changes, and its client is the same, byte for byte (`d3729acc…`). Tested on 2026-11-26 the same way, on the Kafka 4.4.0 cluster: **75 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-26/linux-it/pack-kafka-4.4.0/console.txt)).
 
 **Version 1.0, tested** on 2026-11-21 on the Fedora 44 test machine by `tests/integration/backends/scripts/run-kafka.sh`, against clusters in Docker with SASL_SSL, SCRAM-SHA-512, a certificate from a test CA and the brokers' JMX open, made busy: a group that read part of a topic and stopped, one that keeps reading, a transaction held open, and a partition move held back by a throttle. `service-packs.sh` through Vigil, then every job as the busy cluster has it, with a broker stopped, and with it started again: **64 passed, 0 failed** against **Kafka 4.4.0**, three nodes in KRaft mode, with the 4.4.0 tools, the open transaction seen as `ongoing`, and later as `long_running`; **63 passed, 0 failed** against **Kafka 3.9.2**, three nodes in KRaft mode, with its own 3.9.2 tools; and **63 passed, 0 failed** against **Kafka 3.9.2 on ZooKeeper**, one broker (`--zookeeper`), so with no partition move and no broker stopped, with the 4.4.0 tools. In the 3.9.2 runs, and those of macOS and Windows below, the transaction did not stay open: the test then held it at Kafka's default timeout, a minute, and the broker ended it, so there `kafka_transactions` was seen to run and count, not to see one open. The full console output: [4.4.0](../../tests/integration/backends/reports/runs/2026-11-21/fedora/pack-kafka-4.4.0/console.txt), [3.9.2](../../tests/integration/backends/reports/runs/2026-11-21/fedora/pack-kafka-3.9.2/console.txt), [3.9.2 on ZooKeeper](../../tests/integration/backends/reports/runs/2026-11-21/fedora/pack-kafka-3.9.2-zookeeper/console.txt). **On macOS**, on the Intel Mac test machine under its bash 3.2, with the 4.4.0 tools, against the 4.4.0 cluster on the Fedora machine through SSH tunnels: `service-packs.sh` through Vigil, **63 passed, 0 failed**: [the console output](../../tests/integration/backends/reports/runs/2026-11-21/macos/pack-kafka-macos/console.txt). **On Windows**, against the same cluster the same way: every job directly, then `Service-Packs.ps1` through Vigil, **54 passed, 0 failed**, on Windows PowerShell 5.1 and PowerShell 7 on Windows 11 ([the console output](../../tests/integration/backends/reports/runs/2026-11-21/windows/pack-kafka-windows/console.txt)), and on Windows PowerShell 5.1 on Windows Server 2025 ([the console output](../../tests/integration/backends/reports/runs/2026-11-21/windows-server-2025/pack-kafka-windows/console.txt)). On Windows the password came from an `env:` reference: Windows refuses its data protection to a logon by SSH key, as the test machines' were.
 

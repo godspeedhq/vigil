@@ -11,9 +11,9 @@
 
 <#
 .SYNOPSIS
-    Integration test: the postgres, redis, mssql, kafka and jvm service packs against
-    real servers, on Windows. The twin of service-packs.sh (nginx has no
-    Windows script).
+    Integration test: the postgres, redis, mssql, kafka, jvm and other service
+    packs (those with a Windows script, below) against real servers, on
+    Windows. The twin of service-packs.sh.
 .DESCRIPTION
     Tested only when a server is given, and SKIPped otherwise:
         VIGIL_IT_PG_HOST, VIGIL_IT_PG_PORT   a PostgreSQL server (port 5432 by default)

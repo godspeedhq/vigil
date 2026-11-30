@@ -411,8 +411,9 @@ function Get-VigilReleaseUnreadable {
     return "cannot reach $($Src.From) to find the latest release"
 }
 
-# That refresh, as a detached process. Written whether or not it worked: a
-# host with no way out tries once a day, not on every command.
+# The update notice's daily refresh, run by self refresh-check as a detached
+# process. Written whether or not it worked: a host with no way out tries
+# once a day, not on every command.
 function Update-VigilUpdateCache {
     param([string]$Root, [string]$App)
     $src = Get-VigilReleaseSource -Root $Root

@@ -9,7 +9,7 @@
 # sites the iis pack is tested against. Run it once, at the console, from
 # PowerShell opened as Administrator:
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File \\192.168.4.40\Downloads\vigil-2025\Enable-IIS.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\Enable-IIS.ps1
 #
 # It may be run again: what is already there is kept.
 #   -Reset   puts the test sites back as they started (after a test crashed one)

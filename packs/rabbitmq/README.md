@@ -37,7 +37,7 @@ RabbitMQ 3.13 and 4.x, a node or a cluster, from the Prometheus pages it serves 
 | `rabbitmq_storage` | File reads, writes, syncs and seeks, and the time they took; the message store's and queue indexes' reads and writes; metadata transactions (RabbitMQ 3.x; 4.0 on says it no longer counts them) | 5 minutes |
 | `rabbitmq_cluster` | Each peer node: its link up, bytes each way, bytes waiting for it; unreachable peers; each virtual host up or down; exchanges and bindings | minute |
 
-Past 100 of anything on a node (queues, quorum members, peers, virtual hosts), the worst first (the deepest, the furthest behind), and the rest counted in a `_not_shown` line. Queues and virtual hosts are tagged by their names, made safe for a tag.
+Past 100 of anything on a node (queues, quorum members, peers, virtual hosts), the first 100 (queues the deepest first, quorum members the furthest behind first), and the rest counted in a `_not_shown` line. Queues and virtual hosts are tagged by their names, made safe for a tag.
 
 
 <!-- grid:start -->
@@ -151,7 +151,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | memory_bytes      | the memory its process holds                                                 |
 | oldest_seconds    | how old its oldest message is (when publishers set the timestamp property)   |
 | published_count   | messages published to it (a running total)                                   |
-| ..._not_shown     | past 100 of a list (queues), how many were left out                          |
+| ..._not_shown     | how many a list left out past its limit (queues; the limit is in the         |
+|                   | script's header)                                                             |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  ready near 0, or steady, for queues with consumers; utilisation_pct near 100;              |
 |       without_consumers 0.                                                                       |
@@ -178,7 +179,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | commit_lag             | log entries written here and not yet committed                          |
 | apply_lag              | entries committed and not yet applied here                              |
 | segments               | the log's segment files on disk                                         |
-| ..._not_shown          | past 100 of a list (members), how many were left out                    |
+| ..._not_shown          | how many a list left out past its limit (members; the limit is in the   |
+|                        | script's header)                                                        |
 +------------------------+-------------------------------------------------------------------------+
 | GOOD  term steady; commit_latency_seconds in milliseconds; commit_lag and apply_lag near 0;      |
 |       leaders spread over the nodes.                                                             |
@@ -279,7 +281,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                     | and vhost=<its name>                                                       |
 | exchanges           | the exchanges, every virtual host                                          |
 | bindings            | the bindings from them                                                     |
-| ..._not_shown       | past 100 of a list (peers, vhosts), how many were left out                 |
+| ..._not_shown       | how many a list left out past its limit (peers, vhosts; the limit is in    |
+|                     | the script's header)                                                       |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  peers one fewer than the cluster's nodes, every peer_up 1; unreachable_peers 0;            |
 |       vhosts_down 0; peer_queue_bytes near 0.                                                    |

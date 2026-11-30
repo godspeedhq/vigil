@@ -88,7 +88,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | storage_read_avg_ms           | a storage read, on average, in milliseconds                      |
 | storage_writes_count          | storage writes (a running total)                                 |
 | storage_write_avg_ms          | a storage write, on average, in milliseconds                     |
-| ..._not_shown                 | past 100 of a list (node_unhealthy), how many were left out      |
+| ..._not_shown                 | how many a list left out past its limit (node_unhealthy; the     |
+|                               | limit is in the script's header)                                 |
 +-------------------------------+------------------------------------------------------------------+
 | GOOD  autopilot_healthy 1; nodes_unhealthy 0; failure_tolerance 1 or more (a cluster of three or |
 |       five).                                                                                     |
@@ -110,7 +111,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                      | kubernetes ...>                                                           |
 | tokens               | tokens (Vault, every usage_gauge_period: 10 minutes by default)           |
 | mounts               | mounts: secrets engines and auth methods                                  |
-| ..._not_shown        | past 100 of a list (tokens_created), how many were left out               |
+| ..._not_shown        | how many a list left out past its limit (tokens_created; the limit is in  |
+|                      | the script's header)                                                      |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  leases steady with the workload; irrevocable_leases 0.                                     |
 | WATCH leases growing day after day: long TTLs, or clients that log in again and again without    |

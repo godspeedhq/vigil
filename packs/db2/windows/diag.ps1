@@ -42,6 +42,8 @@
                            how many, tagged message=<ADM1823 ...> and
                            level=<critical, severe, error, warning>; the 20
                            most frequent
+      up                   0, with reason=unreachable, when the database
+                           does not answer (and nothing else is printed)
 
     Example output:
       metric records 41

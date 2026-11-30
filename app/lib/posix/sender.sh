@@ -26,7 +26,8 @@
 # with reason=not_implemented, so the spool never fills with events that
 # cannot be sent.
 #
-# Requires config.sh, effective.sh, worker.sh, prom.sh and backends.sh.
+# Requires config.sh, effective.sh, schedule.sh, worker.sh, prom.sh and
+# backends.sh.
 
 VIGIL_SEND_BATCH=500
 VIGIL_SEND_TYPES=' file datadog otel splunk '

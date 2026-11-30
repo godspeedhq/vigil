@@ -81,7 +81,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | wildcards as clients take them), else 0                                      |
 | cert_info         | always 1, tagged issuer=<its CN>, subject=<its CN> and protocol=<the TLS     |
 |                   | version agreed>                                                              |
-| ..._not_shown     | past 100 of a list (targets), how many were left out                         |
+| ..._not_shown     | how many a list left out past its limit (targets; the limit is in the        |
+|                   | script's header)                                                             |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  up 1; cert_expires_days above 30; cert_valid, cert_trusted and cert_name_ok 1;             |
 |       targets_failed 0.                                                                          |
@@ -107,7 +108,7 @@ Starting points, from the same figures the script's header explains; "In our tes
 | `tls.cert_trusted` (by `target`) | 1 |  | 0: clients that check (every browser) refuse it; `reason` says why | 0 for the expired, the not-yet-valid, the self-signed, and the one whose intermediate the server did not send (`unable_to_verify_the_first_certificate`; Windows: `PartialChain`) |
 | `tls.cert_name_ok` (by `target`) | 1 |  | 0: the server sends a certificate for another name | 0 for the one made for `other.test`, and for `a.b.apps.test` against `*.apps.test` |
 | `tls.targets_failed` | 0 |  | Above 0: one alert for any of the above | 10 of 15 (11 on the Mac, with its TLS 1.3 limit) |
-| `tls.handshake_ms` (by `target`) | Its habit | Several times its habit |  | 16 to 28 ms on Fedora; 51 to 366 ms on Windows, through two SSH tunnels |
+| `tls.handshake_ms` (by `target`) | Its habit | Several times its habit |  | 16 to 28 ms on Fedora; 73 to 446 ms on Windows, through two SSH tunnels |
 
 ## How it was tested
 

@@ -7,7 +7,7 @@
 # for any claim, damages or other liability arising from its use. See the
 # LICENSE file for the full terms.
 """Writes the web packs (tools/web/DESIGN.md): packs/nginx, httpd, caddy,
-haproxy and phpfpm. For each: pack.config; for Linux and macOS, _<pack>.sh
+haproxy, phpfpm and iis. For each: pack.config; for Linux and macOS, _<pack>.sh
 (lib.sh, what the scripts share) and each job's bash script; for Windows,
 where the pack has PowerShell, _<pack>.ps1 (lib.ps1) and each job's script.
 The jobs are in <pack>.py; each job's example output in examples-<pack>.txt.
@@ -81,7 +81,7 @@ PACKS = {
                'for the traffic job, its HTTP metrics: the global option { metrics } in the Caddyfile',
                "for Caddy's CPU and memory: the base pack's processes job"]),
     'haproxy': dict(
-        P='HAProxy', E='HAPROXY', version='1.0.0',
+        P='HAProxy', E='HAPROXY', version='1.0.1',
         description='HAProxy: connections, rates, TLS and load; frontends, backends and servers with '
                     'their health checks, queues, times and errors, from its runtime API',
         works='HAProxy 2.4 and later (tested: 3.4.8 and 3.2.x)',
@@ -92,7 +92,7 @@ PACKS = {
                'TCP address itself), or a socket file this account may use, read with socat or nc',
                "for HAProxy's CPU and memory: the base pack's processes job"]),
     'phpfpm': dict(
-        P='PHP-FPM', E='PHPFPM', version='1.0.0',
+        P='PHP-FPM', E='PHPFPM', version='1.0.1',
         description='PHP-FPM: each pool\'s workers, listen queue, max_children reached, slow requests, '
                     'and its busiest worker, from its status page',
         works='PHP-FPM 7.4 and later (tested: 8.6.0 and 8.3.37)',
@@ -102,7 +102,7 @@ PACKS = {
                '/fpm-status in the pool, and a location passing /fpm-status to it (packs/phpfpm/README.md)',
                "for PHP-FPM's CPU and memory: the base pack's processes job"]),
     'iis': dict(
-        P='IIS', E='IIS', version='1.0.0',
+        P='IIS', E='IIS', version='1.0.1',
         description="IIS: sites, application pools and their request queues, worker processes, each site's log "
                     'minute by minute and what HTTP.sys turned away, pools stopped and workers crashed (events), '
                     'certificate expiry; no administrator needed',
@@ -119,6 +119,21 @@ PACKS = {
                "for IIS's CPU and memory (w3wp.exe): the base pack's processes job"]),
 }
 LIB_SH = {'haproxy': haproxy.LIB_SH}
+# What _<pack>.sh says it holds, where the pack's jobs use less than lib.sh has.
+LIB_SH_HEAD = {
+    'haproxy': """# _haproxy.sh - what the haproxy pack's scripts share: asking HAProxy's
+# runtime API (ask, stat) and the tags. Each job's script sources it; it is
+# never run as a job. The request, times, access log and certificate helpers
+# (fetch, epoch_of, changed_since, log_minute, log_times, certs) and needs are
+# not used by any job here.""",
+    'phpfpm': """# _phpfpm.sh - what the phpfpm pack's scripts share: one request (fetch), the
+# tags and needs. Each job's script sources it; it is never run as a job. The
+# times, access log and certificate helpers (epoch_of, changed_since,
+# log_minute, log_times, certs) are not used by any job here.""",
+}
+LIB_SH_DEFAULT_HEAD = """# _@p@.sh - what the @p@ pack's scripts share: one request, the tags, the
+# times, the access log and the certificates. Each job's script sources it;
+# it is never run as a job."""
 LIB_PS = {'caddy': caddy.LIB_PS, 'iis': iis.LIB_PS}
 
 
@@ -210,6 +225,8 @@ def ps_script(j, p, ex):
 def lib(name, p):
     t = open(os.path.join(src, name), encoding='utf-8').read()
     if name.endswith('.sh'):
+        if p in LIB_SH_HEAD:
+            t = t.replace(LIB_SH_DEFAULT_HEAD, LIB_SH_HEAD[p])
         t = t.replace('@NOTICE@', '\n'.join(('# ' + n).rstrip() for n in NOTICE)) + LIB_SH.get(p, '')
     else:
         t = t.replace('@NOTICE@', '\n'.join(('    ' + n).rstrip() for n in NOTICE)) + LIB_PS.get(p, '')

@@ -11,9 +11,9 @@
 # LICENSE file for the full terms.
 #
 # Asks Podman with its own command, as the account the job runs as, and
-# only ever to read (info, ps, inspect, stats, system df, images, volume
-# ls). Podman keeps containers by account: a job run as root reads root's
-# containers, and a job run as another account reads that account's
+# only ever to read (info, ps, inspect, stats, system df, images). Podman
+# keeps containers by account: a job run as root reads root's containers,
+# and a job run as another account reads that account's
 # (rootless), and no one else's. On macOS, and wherever CONTAINER_HOST or
 # CONTAINER_CONNECTION is set, the command asks the Podman it is connected
 # to (a podman machine, a remote one).

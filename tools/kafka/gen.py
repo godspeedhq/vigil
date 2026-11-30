@@ -442,7 +442,7 @@ def doc(j, ps):
     else:
         tools = ("Java 11 or later (JAVA_HOME, or java on the PATH), a JDK or a JRE, to run _client.jar and _probe.jar, "
                  "beside this script, once they match their digests; Kafka's library (KAFKA_HOME or KAFKA_LIBS); a "
-                 "user with the ACLs packs/README.md lists")
+                 "user with the ACLs packs/kafka/README.md lists")
     c += wrap(('Requires: Windows PowerShell 5.1 or PowerShell 7, ' if ps else 'Requires: bash, ') + tools, 76, rest='  ')
     if j['job'] == 'status':
         c += wrap('Exit code: 0 on success, cluster up or down; 1 if Java or Kafka\'s library is missing, _client.jar '
@@ -674,8 +674,8 @@ def pack_config():
          '# (cron, local time), so few runs start together.',
          '#',
          '# Off until enabled: vigil pack enable kafka. It logs in as a user that may',
-         '# only describe; create one once, as an administrator (packs/README.md has',
-         '# it all), with SCRAM:',
+         '# only describe; create one once, as an administrator',
+         '# (packs/kafka/README.md has it all), with SCRAM:',
          "#   kafka-configs --alter --entity-type users --entity-name vigil_monitor \\",
          "#     --add-config 'SCRAM-SHA-512=[password=...]'",
          '#   kafka-acls --add --allow-principal User:vigil_monitor \\',
@@ -690,7 +690,7 @@ def pack_config():
     p += [('# ' + n).rstrip() for n in NOTICE]
     p += ['',
           '[pack]',
-          'version     = 2.0.2',
+          'version     = 2.0.3',
           '# vigil: the oldest Vigil this pack runs on. vigil pack update refuses the',
           '# pack on an older one.',
           'vigil       = 0.3.0',

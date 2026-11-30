@@ -91,7 +91,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | pushes_in_flight            | pushes the distributor is handling now                             |
 | out_of_order_appended_count | out-of-order samples it took, where that is allowed (a running     |
 |                             | total)                                                             |
-| ..._not_shown               | past 100 of a list (discarded), how many were left out             |
+| ..._not_shown               | how many a list left out past its limit (discarded; the limit is   |
+|                             | in the script's header)                                            |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  samples_received_count moving; discarded_count not moving; ingested_failures_count at 0.   |
 | WATCH series climbing towards a tenant's limit; ingested_failures_count moving a little          |
@@ -127,7 +128,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | bucket_failures_count         | operations on the bucket that failed (a running total)           |
 | bucket_failures               | the same, for each operation, tagged operation=<get, upload,     |
 |                               | iter, exists, delete ...>                                        |
-| ..._not_shown                 | past 100 of a list (bucket_failures), how many were left out     |
+| ..._not_shown                 | how many a list left out past its limit (bucket_failures; the    |
+|                               | limit is in the script's header)                                 |
 +-------------------------------+------------------------------------------------------------------+
 | GOOD  every failed count at 0; last_compaction_seconds under a few compaction intervals;         |
 |       oldest_unshipped_seconds, when printed, under a few hours.                                 |

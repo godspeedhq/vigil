@@ -57,6 +57,7 @@
 #   metric matches 1 target=example.com/MX@10.0.0.53_mail.example.com
 #   metric up 0 target=old.example.com reason=nxdomain
 #   metric query_ms 14 target=old.example.com
+#   metric answers 0 target=old.example.com
 #   metric targets 3
 #   metric targets_failed 1
 #

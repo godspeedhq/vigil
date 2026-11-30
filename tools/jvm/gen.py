@@ -8,7 +8,8 @@
 # LICENSE file for the full terms.
 """Writes packs/jvm: pack.config, each job's script for Linux and macOS
 (bash) and Windows (PowerShell), and beside them _client.java, the client
-every script runs (tools/jvm/_client.java). The scripts are thin: each runs
+every script runs (tools/jvm/_client.java), and _probe.java, the shared probe
+it runs on (tools/probe/_probe.java). The scripts are thin: each runs
 the client for its job, so every platform prints the same lines. Run from
 the repository: python tools/jvm/gen.py ."""
 import os
@@ -147,7 +148,7 @@ JOBS = [
                    ('jmx_no_password', '1 when that port asks no password'),
                    ('jmx_no_tls', '1 when that port has no TLS'),
                    ('verify_off', '1 when bytecode verification is off'),
-                   ('risks', 'how many of the above are 1, jmx_remote aside')),
+                   ('risks', 'how many of the above are 1, jmx_remote aside, a debugger counted once')),
          healthy="risks 0.",
          watch="debug_agent 1 on a production JVM, even on localhost.",
          act="debug_agent_remote 1: anyone who reaches that port can run code as the JVM's account; jmx_no_password 1 "
@@ -826,14 +827,14 @@ def pack_config():
          '# JVM on this machine is watched, named by its main class. To name them,',
          '# or reach one over JMX, set JVM_TARGETS on the jobs\' env lines:',
          '#   env = JVM_TARGETS=shop: main=com.acme.Shop, jmx=localhost:9010',
-         '# For JMX with a password, add to each job (packs/README.md has it all):',
+         '# For JMX with a password, add to each job (packs/jvm/README.md has it all):',
          '#   secret = JVM_JMX_PASSWORD=secret:JVM_JMX_PASSWORD',
          '# and: vigil secret set JVM_JMX_PASSWORD',
          '#']
     p += [('# ' + n).rstrip() for n in NOTICE]
     p += ['',
           '[pack]',
-          'version     = 1.2.2',
+          'version     = 1.2.3',
           '# vigil: the oldest Vigil this pack runs on. vigil pack update refuses the',
           '# pack on an older one.',
           'vigil       = 0.3.0',
@@ -846,7 +847,7 @@ def pack_config():
           'programs_windows = Java 11 or later, a JDK or a JRE, to run its client',
           'docs        = https://github.com/godspeedhq/vigil/blob/main/packs/README.md#jvm',
           'needs       = for the JVM\'s own counters (heap, GC, threads without JMX): Vigil running as root or an administrator, or as the JVM\'s own account',
-          'needs       = for everything else: each JVM\'s JMX address in JVM_TARGETS (jmx=host:port), with -Dcom.sun.management.jmxremote.port and a password and TLS (packs/README.md shows how)',
+          'needs       = for everything else: each JVM\'s JMX address in JVM_TARGETS (jmx=host:port), with -Dcom.sun.management.jmxremote.port and a password and TLS (packs/jvm/README.md shows how)',
           'needs       = for JMX with a password: a secret line on the jobs: secret = JVM_JMX_PASSWORD=secret:JVM_JMX_PASSWORD, then vigil secret set JVM_JMX_PASSWORD',
           '']
     for j in JOBS:

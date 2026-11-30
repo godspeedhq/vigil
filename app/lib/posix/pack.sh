@@ -29,14 +29,14 @@
 #     saved here (packs/.index), saying so.
 #   vigil_pack_install <root> <app dir> <folder, or ''> <name[@version]>...
 #     From the repository, or a folder vigil pack download wrote.
-#   vigil_pack_remove <root> <name>...
+#   vigil_pack_remove <root> <disable: 0|1> <name>...
 #     Refused while a job runs one of its scripts.
 #   vigil_pack_download <root> <app dir> <linux|macos|windows> <folder> <name[@version]>...
 #   vigil_pack_enable <root> <pack, or pack_job>
 #   vigil_pack_disable <root> <pack, or pack_job>
 #     Change the configuration, or nothing when the result is not valid.
-#   vigil_pack_update <root> <app dir> <check: 0|1>
-#     Updates the packs installed here to the repository's newest, never
+#   vigil_pack_update <root> <app dir> <check: 0|1> [<name>...]
+#     Updates the packs installed here, or those named, to the repository's newest, never
 #     back a version.
 #   vigil_pack_verify <root> <app dir> <folder, or ''> [<name>...]
 #     Checks the packs installed here, or those named, file by file against
@@ -481,7 +481,7 @@ _vigil_pack_writable() {
     fi
 }
 
-# Whether the configuration now in place is good for pack $2, judged by its own
+# Whether configuration $3 (vigil.config when empty) is good for pack $2, judged by its own
 # jobs, so a problem that was already there stops nothing. The reason is in
 # _vp_why.
 _vigil_pack_valid() {
@@ -881,7 +881,7 @@ _vigil_pack_spec() {
     case $_vp_at in *[!0-9A-Za-z.-]*) _vigil_pack_die "not a version: $1"; return 1 ;; esac
 }
 
-# Installs the picked version of pack $1, or says it is here already.
+# Installs the picked version of pack $2, or says it is here already.
 _vigil_pack_put() {
     local root=$1 name=$2 was='' j
     if _vigil_pack_read "$root/packs/$name" "$name"; then was=$_vp_version; fi

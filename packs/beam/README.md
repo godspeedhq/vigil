@@ -82,7 +82,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | uptime_seconds         | how long it has run                                                     |
 | cookie_on_command_line | 1 when -setcookie is on its command line, which every account here can  |
 |                        | read, else 0                                                            |
-| ..._not_shown          | past 100 of a list (beams), how many were left out                      |
+| ..._not_shown          | how many a list left out past its limit (beams; the limit is in the     |
+|                        | script's header)                                                        |
 +------------------------+-------------------------------------------------------------------------+
 | GOOD  beams as many as you run; rss_bytes steady over days; open_files well below                |
 |       open_files_max; uptime_seconds rising.                                                     |
@@ -101,7 +102,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | nodes         | the nodes it has, tagged host=<the same>                                         |
 | node          | always 1, tagged host=<the same>, name=<the node's name> and port=<its           |
 |               | distribution port>                                                               |
-| ..._not_shown | past 100 of a list (nodes), how many were left out                               |
+| ..._not_shown | how many a list left out past its limit (nodes; the limit is in the script's     |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  epmd_up 1; nodes as many as you run, each with its usual name.                             |
 | WATCH a node with a name you do not know: something else on the machine runs Erlang distribution |
@@ -214,7 +216,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | peer_queue_bytes | bytes waiting to be sent to that peer, tagged the same (TCP distribution; not |
 |                  | over TLS)                                                                     |
 | busy_limit_bytes | the queue at which a peer's sender is made to wait (+zdbbl)                   |
-| ..._not_shown    | past 100 of a list (peers), how many were left out                            |
+| ..._not_shown    | how many a list left out past its limit (peers; the limit is in the script's  |
+|                  | header)                                                                       |
 +------------------+-------------------------------------------------------------------------------+
 | GOOD  peers as many as the cluster's other nodes; peer_queue_bytes near 0.                       |
 | WATCH hidden_peers you do not expect: someone has a remote shell on the node, or a tool holds    |
@@ -232,7 +235,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | apps          | the applications it runs                                                         |
 | app           | always 1, tagged node=<its name>, source=dist, app=<the application> and         |
 |               | version=<its version>                                                            |
-| ..._not_shown | past 100 of a list (apps), how many were left out                                |
+| ..._not_shown | how many a list left out past its limit (apps; the limit is in the script's      |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  apps the same, run to run, with the versions you deployed.                                 |
 | WATCH a version you did not deploy: something was upgraded in place, or a node runs an older     |
@@ -249,7 +253,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                    | names it> and slogan=<why it died>                                          |
 | age_seconds        | how long ago it was written, tagged file=<the same>                         |
 | newest_age_seconds | how long ago the newest was written                                         |
-| ..._not_shown      | past 100 of a list (dumps), how many were left out                          |
+| ..._not_shown      | how many a list left out past its limit (dumps; the limit is in the         |
+|                    | script's header)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  dumps 0, or only old ones you have read and kept.                                          |
 | WATCH newest_age_seconds under a day: a VM died since yesterday; read its slogan, then move or   |

@@ -39,7 +39,8 @@
 #   vigil_logs_output_for <job id>
 #     Sets _vl_output: whether the job's stdout and stderr may be forwarded.
 #
-# Requires config.sh, worker.sh, secrets.sh, stores.sh and fetch.sh.
+# Requires config.sh, worker.sh, secrets.sh, stores.sh, fetch.sh and
+# backends.sh.
 
 VIGIL_LOGS_LINE_MAX=65536
 # The longest one forwarder runs: it stops starting requests after this, so

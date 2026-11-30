@@ -74,7 +74,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | host_up       | 1 when the host is started, else 0, tagged host=<its name>                       |
 | connector_up  | 1 when the connector is started, else 0 (stopped, or its port taken), tagged     |
 |               | port=<its port>                                                                  |
-| ..._not_shown | past 100 of a list (host_up, connector_up), how many were left out               |
+| ..._not_shown | how many a list left out past its limit (host_up, connector_up; the limit is in  |
+|               | the script's header)                                                             |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  jmx_up 1; up, engine_up, host_up and every connector_up 1.                                 |
 | WATCH version older than the newest of its line: Tomcat fixes security issues in most releases.  |
@@ -91,9 +92,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | received_bytes     | bytes received, tagged the same                                             |
 | processing_seconds | time spent on requests, tagged the same                                     |
 | slowest_seconds    | the slowest request since Tomcat started, tagged the same                   |
-| ..._not_shown      | past 100 of a list (requests_count, errors_count, sent_bytes,               |
-|                    | received_bytes, processing_seconds, slowest_seconds), how many were left    |
-|                    | out                                                                         |
+| ..._not_shown      | how many a list left out past its limit (requests_count, errors_count,      |
+|                    | sent_bytes, received_bytes, processing_seconds, slowest_seconds; the limit  |
+|                    | is in the script's header)                                                  |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  errors_count rising far slower than requests_count; processing_seconds rising in step with |
 |       requests.                                                                                  |
@@ -128,10 +129,11 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                      | expiry, reloading)                                                        |
 | utility_threads      | its threads                                                               |
 | utility_tasks_count  | tasks given to it                                                         |
-| ..._not_shown        | past 100 of a list (busy, threads, max_threads, connections,              |
-|                      | max_connections, keep_alive, backlog_max, paused, executor_busy,          |
-|                      | executor_threads, executor_max_threads, executor_largest, executor_queue, |
-|                      | executor_max_queue, executor_done_count), how many were left out          |
+| ..._not_shown        | how many a list left out past its limit (busy, threads, max_threads,      |
+|                      | connections, max_connections, keep_alive, backlog_max, paused,            |
+|                      | executor_busy, executor_threads, executor_max_threads, executor_largest,  |
+|                      | executor_queue, executor_max_queue, executor_done_count; the limit is in  |
+|                      | the script's header)                                                      |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  busy, or executor_busy, well below max_threads; executor_queue 0; connections well below   |
 |       max_connections.                                                                           |
@@ -154,8 +156,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | stuck_threshold_seconds | the valve's threshold, tagged the same                                 |
 | interrupted_count       | stuck threads the valve has interrupted (with                          |
 |                         | interruptThreadThreshold), tagged the same                             |
-| ..._not_shown           | past 100 of a list (running_seconds, stuck_threads,                    |
-|                         | stuck_threshold_seconds, interrupted_count), how many were left out    |
+| ..._not_shown           | how many a list left out past its limit (running_seconds,              |
+|                         | stuck_threads, stuck_threshold_seconds, interrupted_count; the limit   |
+|                         | is in the script's header)                                             |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  running_seconds of a second or less; stuck_threads 0.                                      |
 | WATCH running_seconds in tens of seconds for some requests; stuck_threads above 0 now and then.  |
@@ -175,9 +178,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | requests_count     | requests, tagged the same                                                   |
 | processing_seconds | time spent on requests, tagged the same                                     |
 | slowest_seconds    | the slowest request, tagged the same                                        |
-| ..._not_shown      | past 100 of a list (up, uptime_seconds, startup_seconds, errors_count,      |
-|                    | requests_count, processing_seconds, slowest_seconds), how many were left    |
-|                    | out                                                                         |
+| ..._not_shown      | how many a list left out past its limit (up, uptime_seconds,                |
+|                    | startup_seconds, errors_count, requests_count, processing_seconds,          |
+|                    | slowest_seconds; the limit is in the script's header)                       |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  up 1 for every app; uptime_seconds only growing; errors_count flat or rising slowly.       |
 | WATCH uptime_seconds falling back: the app was restarted or redeployed; errors_count rising.     |
@@ -201,9 +204,10 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | average_alive_seconds | how long the last 100 expired sessions lived, on average, tagged the     |
 |                       | same                                                                     |
 | longest_alive_seconds | the longest any expired session lived, tagged the same                   |
-| ..._not_shown         | past 100 of a list (active, most, limit, rejected_count, created_count,  |
-|                       | expired_count, created_per_minute, expired_per_minute,                   |
-|                       | average_alive_seconds, longest_alive_seconds), how many were left out    |
+| ..._not_shown         | how many a list left out past its limit (active, most, limit,            |
+|                       | rejected_count, created_count, expired_count, created_per_minute,        |
+|                       | expired_per_minute, average_alive_seconds, longest_alive_seconds; the    |
+|                       | limit is in the script's header)                                         |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  active rising and falling with traffic; rejected_count 0.                                  |
 | WATCH active climbing without falling back: sessions created and never used again (bots, a       |
@@ -221,8 +225,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | errors_count       | requests that ended in an exception, tagged the same                        |
 | slowest_seconds    | the slowest request, tagged the same                                        |
 | load_seconds       | how long it took to load, tagged the same                                   |
-| ..._not_shown      | past 100 of a list (processing_seconds, requests_count, errors_count,       |
-|                    | slowest_seconds, load_seconds), how many were left out                      |
+| ..._not_shown      | how many a list left out past its limit (processing_seconds,                |
+|                    | requests_count, errors_count, slowest_seconds, load_seconds; the limit is   |
+|                    | in the script's header)                                                     |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  processing_seconds rising in step with requests_count; errors_count flat.                  |
 | WATCH one servlet's share of the time growing.                                                   |
@@ -261,11 +266,12 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | hikari_min_idle        | the fewest it keeps idle, tagged the same                               |
 | hikari_timeout_seconds | how long a request waits for a connection before it fails, tagged the   |
 |                        | same                                                                    |
-| ..._not_shown          | past 100 of a list (active, idle, max, max_idle, min_idle,              |
-|                        | max_wait_seconds, size, waiting, borrowed_count, returned_count,        |
-|                        | created_count, released_count, abandoned_count, reconnected_count,      |
-|                        | hikari_active, hikari_idle, hikari_total, hikari_waiting, hikari_max,   |
-|                        | hikari_min_idle, hikari_timeout_seconds), how many were left out        |
+| ..._not_shown          | how many a list left out past its limit (active, idle, max, max_idle,   |
+|                        | min_idle, max_wait_seconds, size, waiting, borrowed_count,              |
+|                        | returned_count, created_count, released_count, abandoned_count,         |
+|                        | reconnected_count, hikari_active, hikari_idle, hikari_total,            |
+|                        | hikari_waiting, hikari_max, hikari_min_idle, hikari_timeout_seconds;    |
+|                        | the limit is in the script's header)                                    |
 +------------------------+-------------------------------------------------------------------------+
 | GOOD  active well below max; waiting and hikari_waiting 0; abandoned_count flat.                 |
 | WATCH active at max now and then; waiting above 0: requests queue for a connection.              |
@@ -290,9 +296,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | jsp_queue                  | JSPs waiting to be unloaded, when there is a limit, tagged the same |
 | string_cache_lookups_count | lookups in Tomcat's string cache (when it is on)                    |
 | string_cache_hits_count    | of those, found                                                     |
-| ..._not_shown              | past 100 of a list (lookups_count, hits_count, size_bytes,          |
-|                            | max_bytes, jsps, jsp_reloads_count, jsp_unloads_count, jsp_queue),  |
-|                            | how many were left out                                              |
+| ..._not_shown              | how many a list left out past its limit (lookups_count, hits_count, |
+|                            | size_bytes, max_bytes, jsps, jsp_reloads_count, jsp_unloads_count,  |
+|                            | jsp_queue; the limit is in the script's header)                     |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  hits_count close to lookups_count; size_bytes below max_bytes; jsp_reloads_count flat in   |
 |       production.                                                                                |
@@ -328,6 +334,8 @@ Starting points, from the same figures each script's header explains; "In our te
 - **On macOS**, on the Intel Mac test machine (macOS 12.7.6, bash 3.2), with the jar built there (the same bytes), against the three Tomcats through SSH tunnels: every job, then on Temurin's JRE 21, **15 passed, 0 failed**; through Vigil, **21 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-23/macos/pack-tomcat-macos/console.txt)).
 - **On Windows**, from a packs release built by `tools/release/packs.sh`, as an account that is not an administrator: `Service-Packs.ps1` through Vigil, **21 passed, 0 failed**, then every job from the release on a JRE, **2 passed, 0 failed**: on Windows PowerShell 5.1 and PowerShell 7 on Windows 11 ([the console output](../../tests/integration/backends/reports/runs/2026-11-23/windows/pack-tomcat-windows/console.txt)), and on Windows PowerShell 5.1 on Windows Server 2025 ([the console output](../../tests/integration/backends/reports/runs/2026-11-23/windows-server-2025/pack-tomcat-windows/console.txt)).
   The password came from an `env:` reference: Windows refuses its data protection to a logon by SSH key, as the test machines' were.
+
+**Version 1.0.1** carries the probe that fails the run on a refused login wherever it shows in the error: the pack's table is unchanged. Tested on 2026-11-26 on Fedora the same way, against the same three Tomcats: **102 passed, 0 failed**, and through Vigil **21 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-26/fedora/pack-tomcat/console.txt)). The jar built there was `_probe.jar` `12b1fbd2…`, the one the jvm pack 1.2.2 carries.
 
 ---
 

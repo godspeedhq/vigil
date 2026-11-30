@@ -35,7 +35,7 @@ PHP-FPM's pools, from their status pages. When a PHP site slows down or answers 
    A second pool has its own socket and its own path (`/fpm-status-api`, say).
 3. `vigil pack enable phpfpm`, then in `vigil.config` set the job's `PHPFPM_STATUS_URLS`: one URL for each pool, separated by spaces (`http://127.0.0.1/fpm-status http://127.0.0.1/fpm-status-api`).
 
-**A pool that does not answer is a reading**, `up 0` tagged with its URL, and the run succeeds. A URL that answers but is not a PHP-FPM status page fails the run.
+**A pool that does not answer is a reading**, `up 0` tagged with its URL, and the run succeeds. A URL that answers wrong (an HTTP error, or not a PHP-FPM status page) fails the run.
 
 ## What it needs
 

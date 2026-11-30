@@ -17,7 +17,7 @@
     of the vigil_fetch worker, and the activation record the supervisor,
     workers and pre-flight read. The twin of fetch.sh.
 
-    Invoke-VigilFetch -Ctx <worker context> -HostName <name> -Root <dir> -Log <file>
+    Invoke-VigilFetch -Ctx <worker context> -HostName <name> -Root <dir> -Log <file> -RunId <id>
         Called by the worker after its claim, with the local configuration
         in the context. Fetches what the candidate configuration needs,
         verifies it, and activates it by writing state\config.active.
@@ -563,7 +563,7 @@ function Invoke-VigilFetch {
         return $null
     }
 
-    # One script reference: Returns @{ Entry; Sha } or @{ Why }.
+    # One script reference: returns @{ Entry; Sha } or @{ Why }.
     $ref = {
         param($Parsed, [string]$Src, [string]$File, [string]$Want)
         $S = Get-VigilFetchSource $Parsed $Src

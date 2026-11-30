@@ -577,7 +577,7 @@ For a single-valued key the first value found wins, in this order:
 Rules:
 
 - `backends` replaces the global choice; it is not merged. A job that lists backends sends only to those.
-- Job-only keys may not appear in `[defaults]`: `file`, `source`, `sha256`, `arg`, `metric_name`, `run_every`, `run_at`, `run_on_days`, `runner`, `tag`, `env`, `secret` and `require_env`. A default schedule would silently schedule every job that forgot its own; a default runner, tag or environment belongs in `[runners]`, `[tags]` or a runner. Setting one is a validation error.
+- Job-only keys may not appear in `[defaults]`: `file`, `source`, `sha256`, `arg`, `metric_name`, `run_every`, `run_at`, `cron`, `run_on_days`, `runner`, `tag`, `env`, `secret` and `require_env`. A default schedule would silently schedule every job that forgot its own; a default runner, tag or environment belongs in `[runners]`, `[tags]` or a runner. Setting one is a validation error.
 - Global-only settings cannot be set on a job: `[vigil]` (instance, state directory), `[scheduler]` `tick`, `[log]` `dir`, `stdout` and `max_file_mb`, `[spool]` and the `[backend.*]` definitions. A job chooses *which* backends receive its metrics, not how they connect.
 - In `env`, `secret` and `tag`, a repeated name within the same section is a validation error, and so is a name in both `env` and `secret`; repeating one across layers is an override.
 - Relative `working_dir` paths resolve against the install root; the directory must exist (checked by pre-flight).
@@ -718,7 +718,7 @@ run_at    = 06:00
 | `ref` | `git` | The tag, commit or branch everything from this source is taken at. Required. Looked up as a tag first, then as a branch, then as a commit (7 to 64 hex digits); only branches and tags are fetched, so a commit must be on one of them. |
 | `check_every` | all | How often the source is checked for changes. Default `5m`. |
 | `timeout` | all | Limit for one fetch from the source. Default `60s`. |
-| `header_name`, `header_value` | `https` | An authentication header. `header_value` is a credential (`env:NAME`, §6.5). |
+| `header_name`, `header_value` | `https` | An authentication header. `header_value` is a credential: an `env:`, `secret:` or `store:` reference (§6.5). |
 
 **Scripts.** A job with `source` runs a script from that source; `file` is then a relative path inside it, with `/` separators and without `..` segments. Its `runner`, `arg`, `{file}` substitution and extension mapping work as for a local file, applied to the locally cached copy. A job without `source` runs a local file.
 
@@ -1153,11 +1153,17 @@ Everything lives under one install root (§18.6 gives the root per platform). A 
     fetch.next                    when the fetcher is next due, and the local file it last read
     supervisor.lock               held open by the live supervisor
     gauges.raised                 the jobs' state gauges the supervisor last posted as raised (§14.2)
+    pending                       runs that queue_one holds (§8)
+    format                        the data format of state/ and spool/ (§18.7)
+    supervisor.version            the version the running supervisor started as (§18.7)
+    update.state                  the last update to the configuration's version (§18.11)
     jobs/<job id>.state
     jobs/vigil_sender.state
     jobs/vigil_fetch.state
     jobs/vigil_logs.state
+    jobs/vigil_update.state
     backends/<name>.state        a failing backend's backoff (§4.5)
+    backends/<name>.totals       an otel backend's running totals (§15.3)
     logs/<encoded file path>.checkpoint   log forwarding progress (§13.4.4)
     logs/forwarder.state          the forwarder's destination, backoff and last run (§13.4.3)
     locks/<job id>.<run id>.launch  written by the supervisor before the worker starts
@@ -1401,7 +1407,7 @@ A growing `pending_bytes` with recurring `failures` means the destination is unh
 #### 13.4.7 Security
 
 - Forwarding happens only when configured. Job output is opt-in, and opt-out per job (§13.4.1).
-- Credentials follow the `env:` rule (§6.5) and never appear in logs, checkpoints or state. Credentials in endpoint URLs are rejected, as for sources (§16.3).
+- Credentials are references (§6.5) and never appear in logs, checkpoints or state. Credentials in endpoint URLs are rejected, as for sources (§16.3).
 - `https` only, with certificate verification never disabled, as for backends (§15.2).
 - Checkpoints get the same owner-only permissions as the rest of `state/` (§17).
 - Nothing is redacted, because there is nothing to redact: Vigil's own lines say only what it ran and how it ended, and never contain credentials (§6.5, §13.3). A job's output is the job's own; it is forwarded only when asked for, and a job whose output should stay on the host sets `forward_output = false`.
@@ -1710,7 +1716,7 @@ Error codes, shared by both implementations and the conformance suite (`tests/co
 | References | `E_RUNNER_UNKNOWN`, `E_BACKEND_UNKNOWN`, `E_BACKEND_TYPE`, `E_EXTENSION` | A runner or backend that is not defined, an unknown backend type, or a `[runners]` key that is not an extension. |
 | | `E_DESTINATION_UNKNOWN` | `[log_forward] destination` names a `[log_destination.*]` that is not defined (§13.4.1). |
 | Tags and environment | `E_TAG_SYNTAX`, `E_TAG_RESERVED`, `E_TAG_DUPLICATE` | A malformed tag, a reserved tag key (§14.6), or a tag name repeated in one section. |
-| | `E_ENV_SYNTAX`, `E_ENV_NAME`, `E_ENV_LITERAL`, `E_ENV_DUPLICATE` | A malformed `NAME=value`, an invalid variable name, an `env` value starting with `env:` (§6.5), or a name repeated in one section. |
+| | `E_ENV_SYNTAX`, `E_ENV_NAME`, `E_ENV_LITERAL`, `E_ENV_DUPLICATE` | A malformed `NAME=value`, an invalid variable name, an `env` value starting with `env:`, `secret:` or `store:` (§6.5.4), or a name repeated in one section. |
 | Secrets | `E_SECRET_RAW` | A credential key whose value is not an `env:`, `secret:` or `store:` reference; the value is never shown. |
 | | `E_SECRET_REF` | A malformed reference (a bad name, `store:` without a secret name), or a secret store's own credential given as a `store:` reference. |
 | | `E_SECRET_STORE_UNKNOWN` | A `store:` reference naming a `[secret_store.*]` that is not defined. |
@@ -1732,7 +1738,7 @@ Error codes, shared by both implementations and the conformance suite (`tests/co
 | | `W_METRIC_COLLISION` | Two jobs' different base metric names become the same name in a Prometheus-format backend they both send to (§14.1). |
 | | `W_CRON_DAYS` | A `cron` expression restricting both the day of the month and the day of the week: it runs when either matches (§7.10). |
 
-Backend sections are checked for `type`, `enabled`, `timeout` and the `env:` rule on credential keys; the keys specific to each backend type are checked by that backend (§15).
+Backend sections are checked for `type`, `enabled`, `timeout` and the reference rule on credential keys (§6.5); the keys specific to each backend type are checked by that backend (§15).
 
 ### 16.4 Pre-flight Checks
 
@@ -1908,7 +1914,7 @@ doctor: no warnings
 
 | OS | User mode (no admin) | System mode (admin) |
 | --- | --- | --- |
-| Windows | Per-user Run registry entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) starting the supervisor hidden at logon | NSSM service running as a service account |
+| Windows | Per-user Run registry entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) starting the supervisor hidden at logon | NSSM service running as LocalSystem |
 | Linux | `systemd --user` unit | system unit in `/etc/systemd/system`, running as a dedicated `vigil` user |
 | macOS | launchd LaunchAgent | launchd LaunchDaemon |
 
@@ -1959,6 +1965,9 @@ Each service manager is configured so stopping the service stops only the superv
 | `resolve <job>` | Confirm that an uncertain run is over so the job can be scheduled again (§11.4). Never kills anything; the supervisor concludes the run at its next tick. Exits 1 when the job is not held. |
 | `secret set <NAME>` / `secret list` / `secret delete <NAME>` | Manage Vigil's secret store (§6.5.2). `set` prompts without echo, or reads `--stdin`; `list` shows names and change times, never values. |
 | `uninstall` | Remove Vigil completely (§18.8). |
+| `version [--supervisor]` / `about` | The installed version, or with `--supervisor` the version the running supervisor is on (exit 1 when none runs); `about` says what Vigil is and where it runs. |
+| `self update [--check] [--version <version>]` | Update Vigil (§18.7). |
+| `pack ...` | Install, enable and update packs (§18.10). |
 
 **What this account cannot read is never missing.** A system install is closed to other accounts, and inside it everything looks absent to them. So before a command concludes that the configuration, a secret, a script, the packs or the secret store is not there, it checks whether this account may look: if not, it names the first file or folder it cannot read, says how to run it instead, and exits 1. `config`, `init`, `pack enable`, `pack list`, `secret list`, `secret delete`, `status`, `pack update`, `doctor` and `precheck` (a script, a secret) all do. `self update` and its notice do too: a configuration this account cannot read may name a copy of the releases (§18.7), so GitHub is not asked instead. `--check` refuses, the notice skips its check, and a plain `self update` goes straight to the `--update-by` rule or the `-UpdateBy` task, which reads the configuration as root or SYSTEM.
 
@@ -2367,7 +2376,7 @@ Flags: `--instance <name>` (default: the host name), `--backend <list>` from `fi
 
 ### 19.1 Check Library
 
-The repository's packs (§18.10) are the library of ready-made job scripts, per platform: the base pack (CPU, memory, disk, network and more), and packs for postgres, mysql (MySQL and MariaDB), redis (Redis and Valkey) and nginx. `init` enables the base pack. Contributed checks follow a short guide:
+The repository's packs (§18.10) are the library of ready-made job scripts, per platform: the base pack (CPU, memory, disk, network and more), and packs for databases, web servers, message brokers, monitoring stacks, backups and probes, listed in `packs/README.md`. `init` enables the base pack. Contributed checks follow a short guide:
 
 - Print results as `metric` lines (§14.3).
 - Use meaningful exit codes, or Nagios codes with `exit_codes = nagios`.
@@ -2542,7 +2551,7 @@ A pass on one platform is never evidence for another. The v1 matrix, with where 
 | Windows Server 2012 / 2012 R2 / 2008 R2 | Not supported: below the Server 2016 floor (§5.1) | None |
 | Ubuntu (Debian family) | GitHub Actions `ubuntu-latest`: the suites, the service packs, the Linux packages | |
 | Fedora (Red Hat family, SELinux enforcing) | A real machine: the service, real backends (Docker) | |
-| macOS, bash 3.2, launchd | A real Intel Mac, macOS 12: the service, real backends, stores and sources through tunnels to Fedora. GitHub Actions `macos-latest` (Apple Silicon): the bash suites, Homebrew and MacPorts | The service packs (PostgreSQL, nginx), which have run only on Linux and Windows |
+| macOS, bash 3.2, launchd | A real Intel Mac, macOS 12: the service, real backends, stores and sources, and the packs with macOS scripts, through tunnels to Fedora. GitHub Actions `macos-latest` (Apple Silicon): the bash suites, every pack checked and run, Homebrew and MacPorts | The service packs against real services in CI |
 | Cygwin-hosted jobs | The Windows machine | |
 
 The suites simulate backends: most tests assert on spool contents; sender tests run against a test-only local HTTP receiver (.NET `HttpListener` on Windows, a small test script on Linux/macOS) that records requests and can simulate failures. Real backends, secret stores and sources run in Docker on the Fedora machine (`tests/integration/backends`), and their results, with what each was (a real product, an emulator or a mock), are in that folder's `reports/`. Test tooling is never shipped.

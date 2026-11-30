@@ -24,7 +24,7 @@
     through it. A channel that has not run since the queue manager started
     has no status, and is not listed: inactive, not a fault in itself.
 
-    Channels named SYSTEM.* are left out. It connects as status.sh does, and
+    Channels named SYSTEM.* are left out. It connects as status.ps1 does, and
     sends DISPLAY commands only.
 
     Metrics (each tagged channel=<its name> and type=<its type, lower case>):

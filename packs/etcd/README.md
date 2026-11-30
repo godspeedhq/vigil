@@ -148,7 +148,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | requests_started_count      | requests started (a running total)                                 |
 | client_received_bytes_count | bytes from clients (a running total)                               |
 | client_sent_bytes_count     | bytes to clients (a running total)                                 |
-| ..._not_shown               | past 100 of a list (failed), how many were left out                |
+| ..._not_shown               | how many a list left out past its limit (failed; the limit is in   |
+|                             | the script's header)                                               |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  failed_count rising slowly, if at all, against requests_count.                             |
 | WATCH failed rising with code=DeadlineExceeded: requests that waited too long (a slow disk, or   |

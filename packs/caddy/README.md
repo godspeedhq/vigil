@@ -86,7 +86,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | servers_reporting    | servers with HTTP metrics to report (0 with metrics_enabled 1 while Caddy |
 |                      | serves traffic: in our tests, Caddy 2.11.9 stopped reporting them after   |
 |                      | any configuration reload through its admin API, until it restarted)       |
-| ..._not_shown        | past 100 of a list (servers), how many were left out                      |
+| ..._not_shown        | how many a list left out past its limit (servers; the limit is in the     |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  status_5xx_count and handler_errors_count flat (graph the _count totals as rates).         |
 | WATCH status_4xx_count rising faster than requests_count; in_flight climbing; servers_reporting  |
@@ -108,7 +109,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                     | upstream                                                                   |
 | healthy             | 1 when Caddy's health checks find it healthy, else 0, tagged upstream      |
 |                     | (only for upstreams Caddy checks)                                          |
-| ..._not_shown       | past 100 of a list (upstreams), how many were left out                     |
+| ..._not_shown       | how many a list left out past its limit (upstreams; the limit is in the    |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  upstreams_failing 0; upstreams_unhealthy 0.                                                |
 | WATCH fails above 0 on one upstream: it fails now and then.                                      |
@@ -131,7 +133,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | else 0; tagged endpoint and reason=<openssl's, or Windows' word>             |
 | cert_info         | always 1, tagged endpoint, issuer=<its CN> and protocol=<the TLS version     |
 |                   | agreed>                                                                      |
-| ..._not_shown     | past 100 of a list (certs), how many were left out                           |
+| ..._not_shown     | how many a list left out past its limit (certs; the limit is in the script's |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  tls_up 1; cert_expires_days above 30; cert_valid 1; cert_verified 1.                       |
 | WATCH cert_expires_days below 30: renewal should have happened by now.                           |

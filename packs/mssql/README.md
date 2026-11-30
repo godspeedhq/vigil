@@ -223,7 +223,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | read_stall_ms_count  | milliseconds spent waiting on reads (a running total)                     |
 | write_stall_ms_count | milliseconds spent waiting on writes (a running total)                    |
 | size_bytes           | the file's size on disk                                                   |
-| ..._not_shown        | past 100 of a list (files), how many were left out                        |
+| ..._not_shown        | how many a list left out past its limit (files; the limit is in the       |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  latency (the stall's rate over the reads' or writes') below 10 ms for data, 2 ms for a     |
 |       log.                                                                                       |
@@ -305,7 +306,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | compatibility_level  | its compatibility level                                                   |
 | compatibility_behind | 1 when below the server's own                                             |
 | query_store          | 0 off, 1 read only (often full), 2 read and write, 3 in error             |
-| ..._not_shown        | past 100 of a list (databases), how many were left out                    |
+| ..._not_shown        | how many a list left out past its limit (databases; the limit is in the   |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  online 1; log_used_pct below 70; log_reuse_waiting 0 or reason=log_backup between log      |
 |       backups.                                                                                   |
@@ -392,8 +394,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  readable 1; failed_24h 0.                                                                  |
 | WATCH longest_running_seconds longer than the job usually takes.                                 |
-| BAD   failed_24h above 0: see which in job_failed_24h; readable 0: grant what packs/README.md    |
-|       says.                                                                                      |
+| BAD   failed_24h above 0: see which in job_failed_24h; readable 0: grant what                    |
+|       packs/mssql/README.md says.                                                                |
 +--------------------------------------------------------------------------------------------------+
 ```
 <!-- grid:end -->

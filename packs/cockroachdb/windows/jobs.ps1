@@ -88,7 +88,7 @@
       metric_name = cockroachdb.jobs
       run_every   = 5m
       env         = COCKROACH_URL=https://localhost:8080
-      env         = COCKROACH_CACERT=/var/lib/cockroach/certs/ca.crt
+      env         = COCKROACH_CACERT=C:\cockroach\certs\ca.crt
       env         = COCKROACH_USER=vigil
       secret      = COCKROACH_PASSWORD=secret:COCKROACH_PASSWORD
 #>

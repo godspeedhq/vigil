@@ -78,9 +78,9 @@ backend, and cuts one container off the network, recording each round.
 | `tls/` | `make-tls.sh`: the CA and the server certificate |
 | `backend/` | The compose file, Caddy, `setup.sh` (users, tokens, the repository, the dashboard), `dashboards/` |
 | `config/` | `make-configs.sh`: one configuration file per kind of instance |
-| `node/` | The container image, `fleet.sh` (containers, Linux), `Start-FleetContainers.ps1` (Windows' Docker Desktop), `start-fleet-mac.sh`, `bare.sh` and `Bare.ps1` (bare metal), and the patch scripts that put a fixed file into running containers |
+| `node/` | The container image, `fleet.sh` (containers, Linux), `Start-FleetContainers.ps1` (Windows' Docker Desktop), `start-fleet-mac.sh`, `bare.sh` and `Bare.ps1` (bare metal), `Stop-FleetNode.ps1` (stops a Windows bare-metal supervisor, as Administrator), and the patch scripts that put a fixed file into running containers |
 | `admin/` | What needs an administrator: trusting the CA, opening the backend's firewall |
-| `scenarios/` | `push.sh`, `evidence.sh`, `screenshot.sh`, `run-all.sh` |
+| `scenarios/` | `push.sh`, `evidence.sh`, `screenshot.sh`, `run-all.sh`, `outage.sh` (a long backend outage) |
 
 Secrets (tokens, passwords) and the run's output go to the git-ignored
 `out/` folders.

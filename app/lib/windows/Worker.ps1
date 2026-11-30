@@ -22,7 +22,7 @@
         Writes a launch record for a new run, as the supervisor does before
         it starts a worker. Returns the run id, or $null with a message on
         stderr.
-    Invoke-VigilWorker -Root <dir> -Job <id> -RunId <run id>
+    Invoke-VigilWorker -Root <dir> -Job <id> -RunId <run id> [-StateDir <dir>]
         Returns @{ Code; Outcome; Reason; Duration }. Code is 0 succeeded,
         1 warning, 2 failed, 3 unknown, and 4 when the launch was abandoned
         or the configuration could not be read (the job did not run).

@@ -51,8 +51,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | connector_up              | 1 when the transport connector is started, tagged                    |
 |                           | connectorName=<openwire, amqp...>                                    |
 | connections_refused_count | connections refused for its maximumConnections, tagged the same      |
-| ..._not_shown             | past 100 of a list (version, broker, uptime_seconds, healthy, slave, |
-|                           | connector_up, connections_refused_count), how many were left out     |
+| ..._not_shown             | how many a list left out past its limit (version, broker,            |
+|                           | uptime_seconds, healthy, slave, connector_up,                        |
+|                           | connections_refused_count; the limit is in the script's header)      |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  jmx_up 1; healthy 1; every connector_up 1; connections_refused_count flat.                 |
 | WATCH uptime_seconds falling back: the broker restarted; version older than the newest of its    |
@@ -89,12 +90,12 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | temp_topics           | temporary topics                                                         |
 | message_mean_bytes    | the mean size of a message                                               |
 | message_max_bytes     | the largest message                                                      |
-| ..._not_shown         | past 100 of a list (memory_pct, memory_limit_bytes, store_pct,           |
-|                       | store_limit_bytes, temp_pct, temp_limit_bytes, scheduler_pct,            |
+| ..._not_shown         | how many a list left out past its limit (memory_pct, memory_limit_bytes, |
+|                       | store_pct, store_limit_bytes, temp_pct, temp_limit_bytes, scheduler_pct, |
 |                       | scheduler_limit_bytes, store_bytes, connections, connections_count,      |
 |                       | producers, consumers, messages, enqueued_count, dequeued_count, queues,  |
-|                       | topics, temp_queues, temp_topics, message_mean_bytes,                    |
-|                       | message_max_bytes), how many were left out                               |
+|                       | topics, temp_queues, temp_topics, message_mean_bytes, message_max_bytes; |
+|                       | the limit is in the script's header)                                     |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  memory_pct, store_pct and temp_pct well below 100; messages rising and falling with        |
 |       traffic.                                                                                   |
@@ -139,14 +140,15 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | message_max_bytes          | the largest message, tagged the same                                |
 | duplicates_count           | duplicates found in the store, tagged the same                      |
 | uncommitted_exceeded_count | transactions refused for holding too many messages, tagged the same |
-| ..._not_shown              | past 100 of a list (size, enqueued_count, dequeued_count,           |
-|                            | dispatched_count, expired_count, in_flight, consumers, producers,   |
-|                            | memory_pct, memory_bytes, cursor_pct, blocked_sends_count,          |
-|                            | blocked_seconds, enqueue_mean_seconds, enqueue_max_seconds,         |
-|                            | message_mean_bytes, paused, forwarded_count, store_bytes, temp_pct, |
-|                            | cursor_full, blocked_mean_seconds, network_enqueued_count,          |
-|                            | network_dequeued_count, message_max_bytes, duplicates_count,        |
-|                            | uncommitted_exceeded_count), how many were left out                 |
+| ..._not_shown              | how many a list left out past its limit (size, enqueued_count,      |
+|                            | dequeued_count, dispatched_count, expired_count, in_flight,         |
+|                            | consumers, producers, memory_pct, memory_bytes, cursor_pct,         |
+|                            | blocked_sends_count, blocked_seconds, enqueue_mean_seconds,         |
+|                            | enqueue_max_seconds, message_mean_bytes, paused, forwarded_count,   |
+|                            | store_bytes, temp_pct, cursor_full, blocked_mean_seconds,           |
+|                            | network_enqueued_count, network_dequeued_count, message_max_bytes,  |
+|                            | duplicates_count, uncommitted_exceeded_count; the limit is in the   |
+|                            | script's header)                                                    |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  size rising and falling; consumers above 0 on every queue that should be read;             |
 |       blocked_sends_count flat.                                                                  |
@@ -169,9 +171,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | producers           | producers, tagged the same                                                 |
 | memory_pct          | of its memory limit, in use, tagged the same                               |
 | blocked_sends_count | sends held back by flow control, tagged the same                           |
-| ..._not_shown       | past 100 of a list (pending, enqueued_count, dequeued_count,               |
-|                     | dispatched_count, expired_count, consumers, producers, memory_pct,         |
-|                     | blocked_sends_count), how many were left out                               |
+| ..._not_shown       | how many a list left out past its limit (pending, enqueued_count,          |
+|                     | dequeued_count, dispatched_count, expired_count, consumers, producers,     |
+|                     | memory_pct, blocked_sends_count; the limit is in the script's header)      |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  pending near 0.                                                                            |
 | WATCH pending growing on one topic: a subscriber is slow, or a durable one offline.              |
@@ -185,7 +187,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | jmx_up         | 1 when JMX answers, else 0, tagged broker=<its name> and jmx=<its address>      |
 | size           | messages in it, tagged destinationName=<the queue>; the most first              |
 | enqueued_count | messages sent to it, tagged the same                                            |
-| ..._not_shown  | past 100 of a list (size, enqueued_count), how many were left out               |
+| ..._not_shown  | how many a list left out past its limit (size, enqueued_count; the limit is in  |
+|                | the script's header)                                                            |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  size 0, or flat.                                                                           |
 | WATCH enqueued_count rising: messages are expiring or failing delivery.                          |
@@ -204,8 +207,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | dequeued_count | messages it acknowledged, tagged the same                                       |
 | active         | 1 when it is connected, 0 for a durable subscriber offline, tagged the same     |
 | slow           | 1 when the broker calls it slow, tagged the same                                |
-| ..._not_shown  | past 100 of a list (pending, dispatched, enqueued_count, dequeued_count,        |
-|                | active, slow), how many were left out                                           |
+| ..._not_shown  | how many a list left out past its limit (pending, dispatched, enqueued_count,   |
+|                | dequeued_count, active, slow; the limit is in the script's header)              |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  pending near 0 for every subscriber; active 1.                                             |
 | WATCH slow 1; pending growing on one.                                                            |
@@ -223,8 +226,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | blocked_pct     | of its time, held back (a hold now counts at once), tagged the same; the most  |
 |                 | first                                                                          |
 | sent_count      | messages it sent, tagged the same                                              |
-| ..._not_shown   | past 100 of a list (blocked_seconds, blocked, blocked_pct, sent_count), how    |
-|                 | many were left out                                                             |
+| ..._not_shown   | how many a list left out past its limit (blocked_seconds, blocked,             |
+|                 | blocked_pct, sent_count; the limit is in the script's header)                  |
 +-----------------+--------------------------------------------------------------------------------+
 | GOOD  blocked 0 for every producer.                                                              |
 | WATCH blocked_pct climbing on one producer.                                                      |
@@ -248,9 +251,10 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | bridge_enqueued_count      | messages it took from this broker, tagged networkConnectorName and  |
 |                            | networkBridge=<the bridge>                                          |
 | bridge_dequeued_count      | messages it forwarded, tagged the same                              |
-| ..._not_shown              | past 100 of a list (dispatch_queue, blocked, slow, transactions,    |
-|                            | oldest_transaction_seconds, bridge, bridge_enqueued_count,          |
-|                            | bridge_dequeued_count), how many were left out                      |
+| ..._not_shown              | how many a list left out past its limit (dispatch_queue, blocked,   |
+|                            | slow, transactions, oldest_transaction_seconds, bridge,             |
+|                            | bridge_enqueued_count, bridge_dequeued_count; the limit is in the   |
+|                            | script's header)                                                    |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  dispatch_queue small; blocked 0; transactions few and short; a bridge for every network    |
 |       connector.                                                                                 |

@@ -193,7 +193,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | online        | 1 when online                                                                    |
 | datafiles     | data files                                                                       |
 | datafiles_max | the most allowed (db_files)                                                      |
-| ..._not_shown | past 100 of a list (tablespaces), how many were left out                         |
+| ..._not_shown | how many a list left out past its limit (tablespaces; the limit is in the        |
+|               | script's header)                                                                 |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  used_pct below 80 for permanent tablespaces; online 1.                                     |
 | WATCH used_pct above 85, or rising steadily; datafiles near datafiles_max.                       |

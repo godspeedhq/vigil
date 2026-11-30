@@ -60,7 +60,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                             | running total)                                                     |
 | errors_logged_count         | errors it logged (a running total)                                 |
 | panics_logged_count         | panics it logged (a running total)                                 |
-| ..._not_shown               | past 100 of a list (http_errors), how many were left out           |
+| ..._not_shown               | how many a list left out past its limit (http_errors; the limit is |
+|                             | in the script's header)                                            |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  up 1; healthy 1; read_only 0; http_errors_count and errors_logged_count not moving.        |
 | WATCH free_disk_bytes falling towards its limit; selects_pct near 100 or                         |
@@ -98,8 +99,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | rows                        | rows it holds                                                      |
 | pending_rows                | rows received and not yet written to a part                        |
 | active_merges               | merges of parts running now                                        |
-| ..._not_shown               | past 100 of a list (rows_inserted, rows_ignored), how many were    |
-|                             | left out                                                           |
+| ..._not_shown               | how many a list left out past its limit (rows_inserted,            |
+|                             | rows_ignored; the limit is in the script's header)                 |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  rows_inserted_count moving; rows_invalid_count, rows_ignored_count and the limit counts    |
 |       not moving.                                                                                |
@@ -123,7 +124,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | config_reload_ok           | 1 when the last reload of the scrape configuration worked, else 0   |
 | config_reload_errors_count | reloads of it that failed (a running total)                         |
 | down                       | the targets down in each job, tagged job=<it>                       |
-| ..._not_shown              | past 100 of a list (down), how many were left out                   |
+| ..._not_shown              | how many a list left out past its limit (down; the limit is in the  |
+|                            | script's header)                                                    |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  targets_down 0; scrapes_failed_count not moving; config_reload_ok 1.                       |
 | WATCH scrapes_failed_count moving now and then (a target that restarts, or answers slowly).      |
@@ -145,7 +147,7 @@ Starting points, from the same figures each script's header explains; "In our te
 | `victoriametrics.http_errors_count` | Flat | Rising on a query path: a query that does not parse | Rising on a write path: senders are being refused | Rising for `path=/api/v1/query`: the bad query sent on purpose |
 | `victoriametrics.selects_limit_timeout_count` | Flat | `selects_limit_reached_count` rising: queries queue | Rising: queries are turned away | Not caused |
 | `victoriametrics.ingestion.rows_inserted_count` | Rising |  | Flat: nothing is arriving | Rising: remote write and its own scraping |
-| `victoriametrics.ingestion.slow_inserts_pct` | Under 1 | Above 5: more active series than its memory holds |  | Under 1 |
+| `victoriametrics.ingestion.slow_inserts_pct` | Under 1 | Above 5: more active series than its memory holds |  | Under 5: 4.81 on Fedora and 2.44 on macOS, a fresh server whose every series was new; under 1 on Windows |
 | `victoriametrics.ingestion.series_limit_dropped_count` | Flat |  | Rising: a cardinality limit is discarding data | Not caused |
 | `victoriametrics.targets.targets_down` | 0 | Above 0 for a few scrapes | Staying above 0: `down` says which job | 1: `job=dead` |
 

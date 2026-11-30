@@ -25,7 +25,8 @@
 # supervisor lock is held on file descriptor 8 for its whole life (12.4).
 #
 # Requires config.sh, validate.sh, effective.sh, command.sh, schedule.sh,
-# outcome.sh, metrics.sh, events.sh, recovery.sh, worker.sh and precheck.sh.
+# outcome.sh, metrics.sh, events.sh, recovery.sh, worker.sh, precheck.sh,
+# fetch.sh, logs.sh, format.sh and selfupdate.sh.
 
 # How long, in seconds, a launch record may wait for its worker to claim it
 # before the supervisor goes looking for the worker's process (11.3). A worker

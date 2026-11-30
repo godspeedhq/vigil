@@ -70,7 +70,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | status_code   | the status it answered with, when it answered                                    |
 | response_ms   | the time from the start to the end of the answer (with the start of curl, a few  |
 |               | ms), when it answered                                                            |
-| ..._not_shown | past 100 of a list (targets), how many were left out                             |
+| ..._not_shown | how many a list left out past its limit (targets; the limit is in the script's   |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  up 1, with the status_code you expect (a 200 from a health endpoint; a 301 or 302 from a   |
 |       page that sends you on); targets_down 0.                                                   |

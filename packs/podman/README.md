@@ -37,7 +37,7 @@ Each job's script says, in its header, what every metric means and what healthy,
 
 **A restart loop reads as running.** Docker shows a container between two starts as *restarting*; Podman starts it again at once and shows it as *running*, with an uptime of a second or two. So the reading to alert on is `restarts_count`, rising, and `uptime_seconds` that never grows.
 
-**More than 100 containers?** Each job names the first 100 by name and counts the rest in `containers_not_shown`. `env = PODMAN_MOST=300` names more; the totals (`podman_status`) always count every container.
+**More than 100 containers?** `podman_containers` and `podman_resources` name the first 100 by name and count the rest in `containers_not_shown`. `env = PODMAN_MOST=300` names more; the totals (`podman_status`) always count every container.
 
 **CPU is a running total**, `cpu_seconds_count`: the CPU time a container has used since it started. Its rate in your backend is the number of processors it uses (a rate of 0.3 is 30% of one processor).
 
@@ -101,7 +101,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                           | tagged name=<the container's name>                                   |
 | exit_code                 | for one that stopped: its exit code, tagged name=<the container's    |
 |                           | name>                                                                |
-| ..._not_shown             | past 100 of a list (containers), how many were left out              |
+| ..._not_shown             | how many a list left out past its limit (containers; the limit is in |
+|                           | the script's header)                                                 |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  running 1 for every container meant to run; restarts_count flat; healthy 1; oom_killed 0.  |
 | WATCH restarts_count rising slowly: a container that falls over now and then. uptime_seconds     |
@@ -116,7 +117,7 @@ Every job, every metric it prints and what it measures, and what good, watch and
 +-------------------------+------------------------------------------------------------------------+
 | up                      | 1 when Podman answers, else 0 (and nothing more is read)               |
 | containers_measured     | running containers measured                                            |
-| memory_total_bytes      | memory they use, together                                              |
+| memory_total_bytes      | memory every running container uses, together (those not measured too) |
 | memory_fullest_pct      | the fullest of those with a memory limit: its memory, as a share of    |
 |                         | its limit                                                              |
 | cpu_seconds_count       | CPU time it has used since it started, in seconds (a running total:    |
@@ -136,7 +137,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                         | container's name>                                                      |
 | block_write_bytes_count | bytes it wrote to disk (a running total), tagged name=<the container's |
 |                         | name>                                                                  |
-| ..._not_shown           | past 100 of a list (containers), how many were left out                |
+| ..._not_shown           | how many a list left out past its limit (containers; the limit is in   |
+|                         | the script's header)                                                   |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  memory_pct well under 100; memory_bytes steady for a container doing steady work.          |
 | WATCH memory_bytes climbing run after run with no more work to do: a leak, on its way to the     |
@@ -163,7 +165,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | volumes_unused               | of those, used by no container                                    |
 | volumes_bytes                | disk the volumes take                                             |
 | volumes_reclaimable_bytes    | of that, in volumes no container uses                             |
-| ..._not_shown                | past 100 of a list (container_bytes), how many were left out      |
+| ..._not_shown                | how many a list left out past its limit (container_bytes; the     |
+|                              | limit is in the script's header)                                  |
 +------------------------------+-------------------------------------------------------------------+
 | GOOD  images_bytes and volumes_bytes steady; images_reclaimable_bytes a small share.             |
 | WATCH images_dangling or images_reclaimable_bytes growing: builds and pulls that nothing clears. |
@@ -200,8 +203,8 @@ Starting points, from the same figures each script's header explains; "In our te
 <!-- tested:start -->
 **Tested** on 2026-11-25 by `tests/integration/backends/scripts/run-containers.sh podman`, against a real Podman holding eleven small containers and two volumes made for the run, each in a state the pack reads: one running with a 64 MB memory limit and a volume, one healthy, one unhealthy, one in a restart loop, one that ended with code 7, one that ended well, one killed for memory at 16 MB, one paused, one never started, one busy at a CPU limit of 0.3, and one that wrote 20 MB into its own layer. At the end only those are removed.
 
-- **On Fedora, rootless** (Fedora 44, Podman 5.8.9, cgroup v2, crun, bash 5.3), as an ordinary account with containers of its own: every job and what each must have read; the restart loop watched rising; a container stopped (`running 0`, its exit code, no longer measured) and started again; the number of containers named cut to three, the rest counted; nothing answering (`up 0`, the run succeeding): **32 passed, 0 failed**. Then `service-packs.sh` through Vigil (enable, and that the machine's CPU and memory are the base pack's; precheck; every job; a Podman that cannot be reached read as `up 0`; each container's readings reaching the backend): **13 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-25/fedora/pack-podman/console.txt)).
-- **On Fedora, as root** (the same machine and Podman, `rootless=false`): the same containers, made as root, and the same checks: **32 passed, 0 failed**; through Vigil, **13 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-25/fedora/pack-podman-root/console.txt)). Root's containers and the account's own were on the machine at different times, and each run read only its own.
+- **On Fedora, rootless** (Fedora 44, Podman 5.8.9, cgroup v2, crun, bash 5.3), as an ordinary account with containers of its own: every job and what each must have read; the restart loop watched rising; a container stopped (`running 0`, its exit code, no longer measured) and started again; the number of containers named cut to three, the rest counted; nothing answering (`up 0`, the run succeeding): **31 passed, 0 failed**. Then `service-packs.sh` through Vigil (enable, and that the machine's CPU and memory are the base pack's; precheck; every job; a Podman that cannot be reached read as `up 0`; each container's readings reaching the backend): **13 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-25/fedora/pack-podman/console.txt)).
+- **On Fedora, as root** (the same machine and Podman, `rootless=false`): the same containers, made as root, and the same checks: **31 passed, 0 failed**; through Vigil, **13 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-25/fedora/pack-podman-root/console.txt)). Root's containers and the account's own were on the machine at different times, and each run read only its own.
 - **Not tested yet: macOS.** On the Intel Mac test machine (macOS 12.7.6, Podman 5.1.2 from MacPorts), `podman machine init` worked but `podman machine start` could not: it needs `vfkit`, the helper that starts the machine with Apple's Virtualization framework, and none was installed. The pack's macOS scripts are the Linux ones, and only ask the `podman` command, but until they have run against a machine that starts, this page does not claim them.
 
 **What the tests found.** Under `--restart=always`, Podman starts a failing container again at once, with no growing wait, and shows it as *running* the whole time: in a probe before these runs, ours restarted 387 times in eight minutes while `podman ps` showed it as up. `restarts_count` is the only reading that tells.

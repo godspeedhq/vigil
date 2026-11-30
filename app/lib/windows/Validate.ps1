@@ -917,7 +917,7 @@ function Test-VigilConfig {
 
         switch -CaseSensitive ($kind) {
             'job' {
-                # Vigil's own workers use these ids: vigil_sender, vigil_fetch, vigil_logs.
+                # Vigil's own workers use these ids: vigil_sender, vigil_fetch, vigil_logs, vigil_update.
                 if ($sub.StartsWith('vigil_', [System.StringComparison]::Ordinal)) {
                     & $report $sline 'E_JOB_ID_RESERVED' 'job ids starting with vigil_ are reserved'
                 }

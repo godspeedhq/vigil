@@ -139,7 +139,7 @@ def grid(pack, pack_dir):
         capped = [n for n, _ in ms if n.endswith('_not_shown')]
         ms = [m for m in ms if not m[0].endswith('_not_shown')]
         if capped:
-            ms.append(['..._not_shown', 'past 100 of a list (%s), how many were left out' % ', '.join(
+            ms.append(['..._not_shown', 'how many a list left out past its limit (%s; the limit is in the script'"'"'s header)' % ', '.join(
                 n[:-len('_not_shown')] for n in capped)])
         name_w = min(max(len(n) for n, _ in ms), 30)
         what_w = W - 4 - name_w - 3

@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 #
-# _phpfpm.sh - what the phpfpm pack's scripts share: one request, the tags, the
-# times, the access log and the certificates. Each job's script sources it;
-# it is never run as a job.
+# _phpfpm.sh - what the phpfpm pack's scripts share: one request (fetch), the
+# tags and needs. Each job's script sources it; it is never run as a job. The
+# times, access log and certificate helpers (epoch_of, changed_since,
+# log_minute, log_times, certs) are not used by any job here.
 #
 # Copyright (c) Bankole Ogundero and the Vigil contributors
 # SPDX-License-Identifier: Apache-2.0

@@ -64,7 +64,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | query_ms       | the time the server took, when it answered                                      |
 | answers        | the records of that type it answered with                                       |
 | matches        | 1 when the value given is among them, else 0; only when a value is given        |
-| ..._not_shown  | past 100 of a list (targets), how many were left out                            |
+| ..._not_shown  | how many a list left out past its limit (targets; the limit is in the script's  |
+|                | header)                                                                         |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  up 1 and matches 1 for every name; targets_failed 0.                                       |
 | WATCH query_ms well above its usual (a server, or what it asks, under strain); answers lower     |
@@ -87,7 +88,7 @@ Starting points, from the same figures the script's header explains; "In our tes
 | `dns.matches` (by `target`) | 1 |  | 0: the name points somewhere else now | 0 for `www.test` against an address it does not have; 0 for `mail.test`'s old address once the zone moved it, and 1 for its new one |
 | `dns.answers` (by `target`) | As many as it should have | Fewer than usual |  | 2 for `www.test`'s two addresses |
 | `dns.targets_failed` | 0 |  | Above 0: one alert for any of the above | 9 of 18 |
-| `dns.query_ms` (by `target`) | Its habit | Several times its habit |  | 0 ms on Fedora, next to the server; 20 to 315 ms on Windows and macOS, over TCP through two SSH tunnels |
+| `dns.query_ms` (by `target`) | Its habit | Several times its habit |  | 0 ms on Fedora, next to the server; 19 to 475 ms on Windows and macOS, over TCP through an SSH tunnel |
 
 ## How it was tested
 

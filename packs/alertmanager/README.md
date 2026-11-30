@@ -90,8 +90,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | requests_count             | requests made to the services notified (a running total)            |
 | requests_failed_count      | requests that failed (a running total)                              |
 | latency_avg_seconds        | how long a notification took, on average since it started           |
-| ..._not_shown              | past 100 of a list (sent, failed, failed_reason), how many were     |
-|                            | left out                                                            |
+| ..._not_shown              | how many a list left out past its limit (sent, failed,              |
+|                            | failed_reason; the limit is in the script's header)                 |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  notifications_failed_count not moving while notifications_count does.                      |
 | WATCH failed_pct above a few percent; latency_avg_seconds climbing (a slow webhook holds up the  |

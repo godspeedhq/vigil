@@ -30,7 +30,7 @@
     table (MQCHLLIB, MQCCDTURL), as MQ_USER, its password in MQ_PASSWORD,
     which runmqsc reads as its first line of input: never on a command line.
     runmqsc.exe is found in MQ_INSTALLATION_PATH, on the PATH, or in
-    Program FilesIBMMQ. It sends DISPLAY commands only.
+    Program Files\IBM\MQ. It sends DISPLAY commands only.
 
     Metrics:
       up                        1 when the queue manager runs, else 0, tagged

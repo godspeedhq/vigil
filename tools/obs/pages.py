@@ -42,7 +42,7 @@ PAGES['prometheus'] = dict(
         ('`prometheus.remote_write.behind_seconds`', 'Under a minute', 'Rising', 'Minutes and rising: a remote is down or too slow; `pending` says which', 'Seconds, for the two remotes that answered'),
         ('`prometheus.remote_write.samples_failed_count`', 'Flat', '', 'Rising: a remote refuses samples for good (`samples_failed` says which)', 'Rising for `remote=mimir`, which was at its series limit'),
         ('`prometheus.remote_write.remotes_never_sent`', '0', '', 'Above 0 a few minutes after a start: a remote that was never there', '1: the remote nothing listened to'),
-        ('`prometheus.tsdb.head_series`', 'Steady', 'Rising fast: a label with too many values', '', 'About 15,600 for the stack\'s twelve targets'),
+        ('`prometheus.tsdb.head_series`', 'Steady', 'Rising fast: a label with too many values', '', 'About 15,700 for the stack\'s twelve targets'),
         ('`prometheus.tsdb.wal_corruptions_count`, `compactions_failed_count`', '0, flat', '', 'Above 0, or rising: the disk is full, read-only or failing', 'Not caused'),
     ])
 
@@ -267,7 +267,7 @@ PAGES['victoriametrics'] = dict(
         ('`victoriametrics.http_errors_count`', 'Flat', 'Rising on a query path: a query that does not parse', 'Rising on a write path: senders are being refused', 'Rising for `path=/api/v1/query`: the bad query sent on purpose'),
         ('`victoriametrics.selects_limit_timeout_count`', 'Flat', '`selects_limit_reached_count` rising: queries queue', 'Rising: queries are turned away', 'Not caused'),
         ('`victoriametrics.ingestion.rows_inserted_count`', 'Rising', '', 'Flat: nothing is arriving', 'Rising: remote write and its own scraping'),
-        ('`victoriametrics.ingestion.slow_inserts_pct`', 'Under 1', 'Above 5: more active series than its memory holds', '', 'Under 1'),
+        ('`victoriametrics.ingestion.slow_inserts_pct`', 'Under 1', 'Above 5: more active series than its memory holds', '', 'Under 5: 4.81 on Fedora and 2.44 on macOS, a fresh server whose every series was new; under 1 on Windows'),
         ('`victoriametrics.ingestion.series_limit_dropped_count`', 'Flat', '', 'Rising: a cardinality limit is discarding data', 'Not caused'),
         ('`victoriametrics.targets.targets_down`', '0', 'Above 0 for a few scrapes', 'Staying above 0: `down` says which job', '1: `job=dead`'),
     ])
@@ -526,7 +526,7 @@ PAGES['influxdb'] = dict(
         ('`influxdb.ready`', '1', '', '0 for minutes: it refuses writes until it has read its shards', '0 at InfluxDB 2\'s first start, with `health 1`; then 1'),
         ('`influxdb.writes.points_dropped_count`', 'Flat', 'Rising: points outside their retention, or past the series limit', '', '151 on InfluxDB 1: a point 3 days old in a 1 h policy, and 150 series past a limit of 100; 1 on InfluxDB 2'),
         ('`influxdb.writes.write_requests_failed_count`', 'Flat', 'Rising: a writer refused', '', '3 on InfluxDB 2 (a line that does not parse, a bucket not there, the old point; not the wrong token); 6 or more on InfluxDB 3'),
-        ('`influxdb.writes.points_failed_count`', 'Flat', '', 'Rising: writes to its shards fail', '2 on InfluxDB 3: the two lines of three that did not parse'),
+        ('`influxdb.writes.points_failed_count`', 'Flat', '', 'Rising: writes to its shards fail', '8 on InfluxDB 3: the lines it rejected, among them the two of three that did not parse'),
         ('`influxdb.queries.queries_failed_count`', 'Flat', 'Rising: a dashboard or task whose query no longer works', '', '4 on InfluxDB 2 (a query that does not parse, and the failing task\'s runs)'),
         ('`influxdb.queries.auth_failed_count`', 'Flat', 'Rising: a stale password, or someone guessing', '', '1 on InfluxDB 1, for a wrong password'),
         ('`influxdb.storage.series`, `series_max_database`', 'Steady', 'Growing without end: a tag whose values never repeat; near max-series-per-database', '', '46 series, 26 in the largest database (InfluxDB 1)'),

@@ -459,7 +459,7 @@ scoop install vigil
 vigil service install --user     # starts it at every logon
 ```
 
-The manifest is made from [`packaging/scoop/vigil.json.in`](https://github.com/godspeedhq/vigil/blob/main/packaging/scoop/vigil.json.in) and published in the bucket [`godspeedhq/scoop-vigil`](https://github.com/godspeedhq/scoop-vigil). No administrator is needed. The Windows 11 test machine, 0.5.1, as a standard user, minutes after the release. A configuration was already in `~\scoop\persist\vigil` from an earlier install, so the installer kept it and wrote nothing:
+The manifest is made from [`packaging/scoop/vigil.json.in`](https://github.com/godspeedhq/vigil/blob/main/packaging/scoop/vigil.json.in) and published in the bucket [`godspeedhq/scoop-vigil`](https://github.com/godspeedhq/scoop-vigil). No administrator is needed. The Windows 11 test machine, 0.5.1, as a standard user, minutes after the release (the PC's name is replaced with `your-pc`). A configuration was already in `~\scoop\persist\vigil` from an earlier install, so the installer kept it and wrote nothing:
 
 ```
 PS> scoop bucket add vigil https://github.com/godspeedhq/scoop-vigil
@@ -501,7 +501,7 @@ note: user mode starts Vigil at logon and does not restart it if it stops; an ad
 PS> vigil status
 service: active, pid 1160 (Run entry, user mode)
 
-Vigil desktop-nn48drs at 2026-11-07T10:12:56Z
+Vigil your-pc at 2026-11-07T10:12:56Z
 
 WAITING
   base_cpu: next 2026-11-07T10:13:00Z

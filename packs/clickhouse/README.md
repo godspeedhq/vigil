@@ -112,7 +112,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | table_max_parts  | the most parts one of its partitions has                                      |
 | table_rows       | its rows                                                                      |
 | table_bytes      | its bytes on disk                                                             |
-| ..._not_shown    | past 100 of a list (tables), how many were left out                           |
+| ..._not_shown    | how many a list left out past its limit (tables; the limit is in the script's |
+|                  | header)                                                                       |
 +------------------+-------------------------------------------------------------------------------+
 | GOOD  table_max_parts a few dozen at most; table_parts steady.                                   |
 | WATCH table_max_parts past 300, or rising run after run: inserts too small or too frequent for   |
@@ -141,7 +142,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | table_log_behind           | entries of the shared log this replica has not read yet             |
 | table_replicas_active      | the table's replicas active                                         |
 | table_replicas             | the table's replicas                                                |
-| ..._not_shown              | past 100 of a list (replicated), how many were left out             |
+| ..._not_shown              | how many a list left out past its limit (replicated; the limit is   |
+|                            | in the script's header)                                             |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  readonly 0; replicas_missing 0; table_delay_seconds a few seconds; table_queue small and   |
 |       falling; queue_failing 0.                                                                  |
@@ -170,7 +172,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | detached_parts           | parts detached, tagged reason=<broken, unexpected, ignored, clone,    |
 |                          | manual...>; broken counts every broken one (found so at start, from a |
 |                          | backup)                                                               |
-| ..._not_shown            | past 100 of a list (mutations), how many were left out                |
+| ..._not_shown            | how many a list left out past its limit (mutations; the limit is in   |
+|                          | the script's header)                                                  |
 +--------------------------+-----------------------------------------------------------------------+
 | GOOD  mutations 0, or each finishing within minutes; mutations_failing 0; detached_parts 0 but   |
 |       reason=manual.                                                                             |
@@ -209,7 +212,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                  | id=<query_id>                                                                 |
 | errors_count     | an error's count since the server started (a running total), tagged name=<its |
 |                  | name>                                                                         |
-| ..._not_shown    | past 100 of a list (errors), how many were left out                           |
+| ..._not_shown    | how many a list left out past its limit (errors; the limit is in the script's |
+|                  | header)                                                                       |
 +------------------+-------------------------------------------------------------------------------+
 | GOOD  slow 0 for an interactive server; errors_count flat, but the usual few (UNKNOWN_TABLE from |
 |       a typo, and the like).                                                                     |

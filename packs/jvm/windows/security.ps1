@@ -41,7 +41,8 @@
       jmx_no_password     1 when that port asks no password
       jmx_no_tls          1 when that port has no TLS
       verify_off          1 when bytecode verification is off
-      risks               how many of the above are 1, jmx_remote aside
+      risks               how many of the above are 1, jmx_remote aside, a
+                          debugger counted once
 
     Example output:
       metric jvms 8

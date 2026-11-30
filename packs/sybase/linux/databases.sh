@@ -70,7 +70,10 @@
 #   last_backup_seconds         the same: since its last backup began, if
 #                               one has since the server started (when it
 #                               last succeeded is sp_dump_history's, which
-#                               needs sa_role or oper_role: not this login's)
+#                               needs sa_role or sso_role: not this login's)
+#   up                          0, with reason=unreachable or timeout, when
+#                               the server does not answer (and nothing else
+#                               is printed)
 #
 # Example output:
 #   metric databases 9
@@ -143,8 +146,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/vigil-sybase.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # The query. Each reading is a row m|<metric>|<value>|<tag>=<value>...,
-# which the footer turns into a metric line; sp_monitorconfig's own rows
-# start with |.
+# which the footer turns into a metric line.
 cat > "$work/q.sql" << 'SQL'
 set nocount on
 go

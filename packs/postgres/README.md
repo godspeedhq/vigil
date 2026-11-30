@@ -37,7 +37,7 @@ The client must be on the `PATH` the Vigil service runs with, as well as yours. 
 
 Each script's header says what its metrics mean and how to read them.
 
-A server that does not answer reports `postgres.up` 0, and the run succeeds: that is a reading. The other jobs then print nothing and succeed, since `postgres_status` has said it. A refused login fails the run, and its log says why.
+A server that does not answer reports `postgres.up` 0, and the run succeeds: that is a reading. The other jobs then print nothing and succeed, since `postgres_status` has said it; only `postgres_size` fails, as its log says. A refused login fails the run, and its log says why.
 
 **Several servers:** `vigil pack enable` writes one copy of the jobs. For another server, copy a job's section in `vigil.config` under a new name (`[job.postgres_status_db2]`) and change its `env` lines; each copy reports with its own `job` tag.
 

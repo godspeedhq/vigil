@@ -158,6 +158,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | backup_pending          | 1 when the database waits for a backup before it can be used, else 0   |
 | restore_pending         | the same, for a restore                                                |
 | rollfwd_pending         | the same, for a rollforward                                            |
+| up                      | 0, with reason=unreachable, when the database does not answer (and     |
+|                         | nothing else is printed)                                               |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  tablespace_normal 1; tablespace_used_pct below 80 (for one that does not grow by itself);  |
 |       filesystem_used_pct below 80; log_used_pct below 50; secondary_logs 0; no pending.         |
@@ -180,6 +182,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | archive_logging          | 1 when logs are archived (LOGARCHMETH1 not OFF), else 0               |
 | last_log_archive_seconds | since a log was last archived                                         |
 | log_archives_failed_24h  | archives that failed in the last 24 hours                             |
+| up                       | 0, with reason=unreachable, when the database does not answer (and    |
+|                          | nothing else is printed)                                              |
 +--------------------------+-----------------------------------------------------------------------+
 | GOOD  last_full_backup_seconds within your schedule (a day, a week); backup_failed 0;            |
 |       archive_logging 1 where you recover to a point in time; last_log_archive_seconds near your |
@@ -202,6 +206,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | notification_count | of each message (ADM, and others with a number), how many, tagged           |
 |                    | message=<ADM1823 ...> and level=<critical, severe, error, warning>; the 20  |
 |                    | most frequent                                                               |
+| up                 | 0, with reason=unreachable, when the database does not answer (and nothing  |
+|                    | else is printed)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  critical 0; severe 0; notifications 0.                                                     |
 | WATCH notifications above 0: notification_count says which (look the message up: db2 ? ADM1823); |
@@ -228,6 +234,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | heartbeats_missed    | heartbeats it missed (a running total)                                    |
 | spool_used_pct       | of its log spool, in use (when it spools)                                 |
 | commit_wait_ms_count | how long the primary's commits have waited for it (a running total)       |
+| up                   | 0, with reason=unreachable, when the database does not answer (and        |
+|                      | nothing else is printed)                                                  |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  connected 1; peer 1 (in SYNC and NEARSYNC); gaps near 0; replay_lag_seconds in seconds.    |
 | WATCH peer 0 with state=REMOTE_CATCHUP (catching up: commits do not wait for it meanwhile);      |

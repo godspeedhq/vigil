@@ -58,7 +58,7 @@
                short of memory.
 
     Requires: Windows PowerShell 5.1 or PowerShell 7, and a login with what
-      packs/README.md says to grant
+      packs/mssql/README.md says to grant
     Exit code: 0 on success, or when the server does not answer; 1 if the
       server refuses the login, its certificate or the query
 #>

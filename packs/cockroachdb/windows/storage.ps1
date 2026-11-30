@@ -85,7 +85,7 @@
       metric_name = cockroachdb.storage
       run_every   = 1m
       env         = COCKROACH_URL=https://localhost:8080
-      env         = COCKROACH_CACERT=/var/lib/cockroach/certs/ca.crt
+      env         = COCKROACH_CACERT=C:\cockroach\certs\ca.crt
 #>
 
 $Job = 'storage'

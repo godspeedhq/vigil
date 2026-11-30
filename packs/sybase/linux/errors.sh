@@ -44,6 +44,8 @@
 #                    logs at their last-chance threshold
 #   error_count      of each error number, how many, tagged number=<it> and
 #                    severity=<the highest>; the 20 most frequent
+#   up               0, with reason=unreachable or timeout, when the server
+#                    does not answer (and nothing else is printed)
 #
 # Example output:
 #   metric readable 1
@@ -103,8 +105,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/vigil-sybase.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # The query. Each reading is a row m|<metric>|<value>|<tag>=<value>...,
-# which the footer turns into a metric line; sp_monitorconfig's own rows
-# start with |.
+# which the footer turns into a metric line.
 cat > "$work/q.sql" << 'SQL'
 set nocount on
 go

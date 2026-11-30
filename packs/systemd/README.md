@@ -66,7 +66,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                    | result=<systemd's word: success, exit-code, signal, timeout, core-dump...>  |
 | failed_unit        | 1 for each unit in the failed state on this machine, tagged unit=<its       |
 |                    | name>, the first 20                                                         |
-| ..._not_shown      | past 100 of a list (units), how many were left out                          |
+| ..._not_shown      | how many a list left out past its limit (units; the limit is in the         |
+|                    | script's header)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  up 1 for every unit; restarts_count steady; timer_last_ok 1; timer_last_seconds within its |
 |       schedule; no failed_unit.                                                                  |

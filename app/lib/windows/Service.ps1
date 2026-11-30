@@ -527,7 +527,7 @@ function Get-VigilServiceRuns {
 }
 
 # vigil uninstall (18.8): the service, the proven workers, then the root (all
-# of it, or all but config\ and scripts\), and the PATH entries.
+# of it, or all but config\, scripts\ and packs\), and the PATH entries.
 function Invoke-VigilUninstall {
     param([string]$Root, [string]$App, [bool]$Yes, [bool]$Keep)
     if (-not [System.IO.File]::Exists((Join-Path $Root 'app\vigil.ps1')) -or $Root.Length -le 3) {

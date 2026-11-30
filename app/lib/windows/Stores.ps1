@@ -216,7 +216,7 @@ function Get-VigilHttpFailure {
 
 <#
     One request, returning @{ Ok; Status; Body } or @{ Ok = $false; Fail }
-    with Fail one of resolve, connect, timeout, untrusted, tls, other. Only
+    with Fail one of cafile, resolve, connect, timeout, untrusted, tls, other. Only
     https, except -Metadata: the instance metadata endpoint, plain http and
     never through a proxy. Redirects are never followed. With -CaFile, the
     server's certificate must chain to that CA instead of the system's.

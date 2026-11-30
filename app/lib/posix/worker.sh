@@ -19,7 +19,7 @@
 #   vigil_launch <root> <job id>
 #     Writes a launch record for a new run, as the supervisor does before it
 #     starts a worker. Sets VIGIL_RUN_ID.
-#   vigil_worker <root> <job id> <run id>
+#   vigil_worker <root> <job id> <run id> [<state dir>]
 #     Returns the outcome as an exit code: 0 succeeded, 1 warning, 2 failed,
 #     3 unknown, and 4 when the launch was abandoned or the configuration
 #     could not be read (the job did not run).
@@ -28,7 +28,7 @@
 # held on file descriptor 9 for the worker's whole life (11.2).
 #
 # Requires config.sh, validate.sh, effective.sh, command.sh, outcome.sh,
-# metrics.sh and events.sh.
+# metrics.sh, events.sh, secrets.sh and fetch.sh.
 
 # Single-line, at most 500 characters (12.2). Result in _vw_value.
 _vigil_wk_clean() {

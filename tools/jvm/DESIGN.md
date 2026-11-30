@@ -2,7 +2,7 @@
 
 A pack that watches Java virtual machines: any Java application (Jenkins, Spring Boot, Elasticsearch, Keycloak, an application of your own) through the JVM it runs on. It reports the JVM, not the application. Linux and macOS in bash, Windows in PowerShell 5.1 and 7, like every pack.
 
-Status: agreed design, not yet built.
+Status: built (1.0.0, then 1.1.0 and 1.2.0 below). The job tables here are the design: the jobs as built, with their tiers and schedules, are in [`packs/jvm/README.md`](../../packs/jvm/README.md).
 
 ## Scope: the JVM, and nothing above it
 
@@ -133,7 +133,7 @@ The schedules here are a starting point: the real cost of each job is measured b
 - **Nothing heavy, ever.** No heap dumps, class histograms or full thread dumps: they can pause a production JVM. A job reads counters and makes calls that are cheap on any heap; a check with no cheap way is left out.
 - **No secret anywhere it can leak.** A JMX password from the secret store, passed in the environment, never on a command line. TLS certificates are always checked.
 - **A command line is read, never reported.** It can hold a password (`-Dpassword=...`); the pack reads only the options it knows.
-- **A tool that hangs is stopped** (45 seconds, as in the Kafka pack), and judged by what it said.
+- **A JMX connection that hangs is given up**: 30 seconds to connect, and RMI's own timeouts for each answer, set by the probe's engine (`tools/probe/Jmx.java`).
 - **Down is not refused.** A JVM that is not running reports `up 0`, and the run succeeds. A JMX login refused, or a certificate it cannot trust, fails the run and says why.
 - **Readable at any size.** Lists (threads, pools, MBeans, JVMs) are capped, with `_not_shown` counts.
 
@@ -171,7 +171,7 @@ Many servers have only a JRE (a distribution's `-jre-headless` package, a vendor
 
 ### Checked before it runs
 
-- **The script checks the jar against the digest it carries** before running it, with `sha256sum`, `shasum -a 256` or `openssl` (`Get-FileHash` on Windows). A jar that does not match fails the run: `_client.jar does not match this script's digest: reinstall the pack (vigil pack install jvm)`. So does a script with no digest stamped (one copied from the repository, which has no jar).
+- **The script checks the jar against the digest it carries** before running it, with `sha256sum`, `shasum -a 256` or `openssl` (.NET's SHA-256 on Windows). A jar that does not match fails the run: `_client.jar does not match the digest in this script, so it is not run: it was changed or damaged. vigil pack verify jvm says what differs`. So does a script with no digest stamped (one copied from the repository, which has no jar).
 - **What that guards against, and what it does not.** It catches a jar replaced on its own, or damaged. It does not stop someone who can also rewrite the script. Nothing in a pack can: what stops them is who may write to `packs/`, which `vigil doctor` checks (below).
 - **No jar and no JDK** (a copy from the repository, on a JRE) fails the run, with Java's own reason.
 
@@ -216,7 +216,7 @@ In Docker on the Fedora test machine:
 - **Each with a problem on purpose:** a heap leak, a GC storm, a real deadlock, a thread leak, an off-heap leak, a classloader leak, an out-of-memory with a heap dump, a crash with a crash report, a remote debugger listening.
 - **Then** macOS and both Windows machines against them, through tunnels, as with Kafka; and tier 1 and 2 on each platform against a JVM of its own.
 
-Evidence goes in `tests/integration/backends/reports/runs/<date>/`, with a tested-on paragraph in `packs/README.md`.
+Evidence goes in `tests/integration/backends/reports/runs/<date>/`, with a tested-on paragraph in `packs/jvm/README.md`.
 
 ## After this pack: the kafka pack
 

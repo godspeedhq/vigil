@@ -38,7 +38,8 @@ client_id     = <the app's client id>
 client_secret = secret:AZURE_TEST_CLIENT_SECRET
 
 [job.kv_probe]
-file   = scripts/secret.sh                   # tests/integration/backends/workloads
+# scripts/secret.sh is in tests/integration/backends/workloads.
+file   = scripts/secret.sh
 secret = BK_SECRET=store:kv/vigil-probe
 env    = BK_SECRET_SHA256=<the probe's SHA-256>
 ```

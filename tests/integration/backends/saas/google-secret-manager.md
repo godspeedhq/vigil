@@ -41,7 +41,8 @@ auth                = service_account_key
 service_account_key = secret:GCP_TEST_KEY
 
 [job.gsm_probe]
-file   = scripts/secret.sh                   # tests/integration/backends/workloads
+# scripts/secret.sh is in tests/integration/backends/workloads.
+file   = scripts/secret.sh
 secret = BK_SECRET=store:gsm/vigil-probe
 env    = BK_SECRET_SHA256=<the probe's SHA-256>
 ```

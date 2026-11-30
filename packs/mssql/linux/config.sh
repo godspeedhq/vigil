@@ -61,7 +61,7 @@
 #            password; any of them changing when no one meant to.
 #
 # Requires: bash, sqlcmd (mssql-tools18 or go-sqlcmd), and a login with what
-#   packs/README.md says to grant
+#   packs/mssql/README.md says to grant
 # Exit code: 0 on success, or when the server does not answer; 1 if the
 #   server refuses the login, its certificate or the query, or sqlcmd is
 #   missing

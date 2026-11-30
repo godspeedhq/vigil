@@ -20,8 +20,8 @@
     folder or file in BEAM_CRASH_DUMPS (separated by ;, set by the job), and
     in RabbitMQ's log folder in each profile (AppData\Roaming\RabbitMQ\log,
     the service's too, under systemprofile). A file is a dump when its
-    first line says so; it reads a dump's first lines only, however large
-    it is.
+    first line says so; it reads a dump's first 16 MB at most, however
+    large it is.
 
     Metrics:
         dumps               the crash dumps found

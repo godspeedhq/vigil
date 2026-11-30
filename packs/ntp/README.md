@@ -61,7 +61,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |               | a millisecond or better                                                          |
 | rtt_ms        | the round trip to the server and back, its own time inside left out              |
 | stratum       | the server's distance from the source of time (when it answered)                 |
-| ..._not_shown | past 100 of a list (targets), how many were left out                             |
+| ..._not_shown | how many a list left out past its limit (targets; the limit is in the script's   |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  max_offset_ms below 100 (most things: logs, schedules); below 10 where it matters          |
 |       (databases that order by time, Kerberos within its 5 minutes with room to spare); every    |

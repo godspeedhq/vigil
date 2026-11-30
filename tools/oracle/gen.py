@@ -283,7 +283,7 @@ JOBS = [
 ]
 
 DOWN_CODES = [
-    # Nothing listening, or the address cannot be reached.
+    # Nothing listening on the port.
     ('no_listener', ['ORA-12541']),
     ('service_unknown', ['ORA-12514', 'ORA-12505', 'ORA-12521']),
     ('not_open', ['ORA-01033', 'ORA-01034', 'ORA-01089', 'ORA-01090', 'ORA-12528']),

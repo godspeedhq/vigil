@@ -76,7 +76,8 @@
                with the node's memory_pct (rabbitmq_status): the memory
                alarm is next, and it blocks every publisher.
 
-    Requires: bash, and the rabbitmq_prometheus plugin (on by default)
+    Requires: Windows PowerShell 5.1 or PowerShell 7, and the
+      rabbitmq_prometheus plugin (on by default)
     Exit code: 0 on success, nodes up or down; 1 if a setting is wrong, or a page answers but is not RabbitMQ's
 #>
 
