@@ -183,6 +183,12 @@
 #                                        _REST_PASSWORD (a REST server's
 #                                        login) (run in the client of
 #                                        scripts/run-restic.sh)
+#   VIGIL_IT_IBMMQ_QMGR                  an IBM MQ queue manager for the ibmmq
+#                                        pack, in bindings; as a client with
+#                                        VIGIL_IT_IBMMQ_SERVER (its MQSERVER),
+#                                        _USER and _PASSWORD; _PATH its
+#                                        installation; _DOWN_QMGR one not
+#                                        running (scripts/run-ibmmq.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -264,7 +270,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats influxdb'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg memcached restic; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg memcached restic ibmmq; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2443,6 +2449,51 @@ else
     check 'restic: the repository answers, its snapshots listed, its size read' 'yes yes yes' "$([ "$(printed restic_snapshots up)" = 1 ] && echo yes || echo no) $([ "$(printed restic_snapshots snapshots)" -ge 1 ] 2> /dev/null && echo yes || echo no) $([ "$(printed restic_stats stored_bytes)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
     check 'restic: its locks read' yes "$([ -n "$(printed restic_locks locks)" ] && echo yes || echo no)"
     check 'restic: the passwords in no log, no metric, no state file' no "$(grep -rlF -e "$VIGIL_IT_RESTIC_PASSWORD" ${VIGIL_IT_RESTIC_REST_PASSWORD:+-e "$VIGIL_IT_RESTIC_REST_PASSWORD"} "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
+fi
+
+# --- ibmmq ------------------------------------------------------------------
+# An IBM MQ queue manager through Vigil: in bindings, as scripts/run-ibmmq.sh
+# sets it up in QM1's container, or as a client (VIGIL_IT_IBMMQ_SERVER, its
+# MQSERVER, with _USER and _PASSWORD), its lines added as an operator adds
+# them; and a queue manager made and not started, read as up 0.
+if [ -z "${VIGIL_IT_IBMMQ_QMGR-}" ]; then
+    printf '  SKIP  ibmmq: set VIGIL_IT_IBMMQ_QMGR (scripts/run-ibmmq.sh runs it in QM1'"'"'s container)\n'
+elif ! command -v runmqsc > /dev/null 2>&1 && [ ! -x "${MQ_INSTALLATION_PATH:-/opt/mqm}/bin/runmqsc" ]; then
+    printf '  SKIP  ibmmq: runmqsc is not installed here\n'
+else
+    unset MQ_QMGR MQ_QUEUES MQSERVER MQCHLLIB MQCCDTURL MQ_USER MQ_PASSWORD
+    mqjobs=$(sed -n 's/^\[job\.\(.*\)\]$/\1/p' "$repo/packs/ibmmq/pack.config")
+    mqn=$(printf '%s\n' $mqjobs | wc -l | tr -d ' ')
+    mqjobs_on() { vigil pack list | awk '$1 ~ /^ibmmq_/ { print $2 }' | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//'; }
+    printf 'ibmmq: %s%s\n' "$VIGIL_IT_IBMMQ_QMGR" "${VIGIL_IT_IBMMQ_SERVER:+, a client through $VIGIL_IT_IBMMQ_SERVER}"
+    check 'ibmmq: off until enabled' "off=$mqn" "$(mqjobs_on)"
+    out=$(vigil pack enable ibmmq 2>&1)
+    check 'ibmmq: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'ibmmq: its jobs are on' "on=$mqn" "$(mqjobs_on)"
+    set_env MQ_QMGR "$VIGIL_IT_IBMMQ_QMGR"
+    # As a client: MQSERVER and MQ_USER in env lines, the password a secret,
+    # under each job's MQ_QMGR, as packs/ibmmq/README.md says.
+    if [ -n "${VIGIL_IT_IBMMQ_SERVER-}" ]; then
+        printf '%s' "$VIGIL_IT_IBMMQ_PASSWORD" | vigil secret set MQ_PASSWORD --stdin > /dev/null
+        awk -v s="$VIGIL_IT_IBMMQ_SERVER" -v u="$VIGIL_IT_IBMMQ_USER" '{ print } /^env *= MQ_QMGR=/ { print "env         = MQSERVER=" s; print "env         = MQ_USER=" u; print "secret      = MQ_PASSWORD=secret:MQ_PASSWORD" }' "$root/config/vigil.config" > "$work/cfg" && cat "$work/cfg" > "$root/config/vigil.config"
+    fi
+    [ -n "${VIGIL_IT_IBMMQ_PATH-}" ] && awk -v p="$VIGIL_IT_IBMMQ_PATH" '{ print } /^env *= MQ_QMGR=/ { print "env         = MQ_INSTALLATION_PATH=" p }' "$root/config/vigil.config" > "$work/cfg" && cat "$work/cfg" > "$root/config/vigil.config"
+    check 'ibmmq: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    [ "$(grep -c FAIL "$work/precheck")" -eq 0 ] || sed 's/^/        /' "$work/precheck"
+    failed=''
+    for j in $mqjobs; do vigil run "ibmmq_$j" > "$work/out" 2>&1 || { failed="$failed $j"; sed 's/^/        /' "$work/out"; }; done
+    check 'ibmmq: every job runs' '' "$failed"
+    check 'ibmmq: the queue manager up, its command server running' '1 1' "$(printed ibmmq_status up) $(printed ibmmq_status command_server)"
+    check 'ibmmq: its queues and channels read' 'yes yes' "$([ "$(printed ibmmq_queues queues)" -ge 1 ] 2> /dev/null && echo yes || echo no) $([ -n "$(printed ibmmq_channels channels)" ] && echo yes || echo no)"
+    if [ -n "${VIGIL_IT_IBMMQ_PASSWORD-}" ]; then
+        check 'ibmmq: the password in no log, no metric, no state file' no "$(grep -rlF -- "$VIGIL_IT_IBMMQ_PASSWORD" "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
+    fi
+    if [ -n "${VIGIL_IT_IBMMQ_DOWN_QMGR-}" ]; then
+        set_env MQ_QMGR "$VIGIL_IT_IBMMQ_DOWN_QMGR"
+        vigil run ibmmq_status > "$work/out" 2>&1
+        check 'ibmmq: a queue manager not running: the run succeeds, up 0' '0 0' "$? $(printed ibmmq_status up)"
+    fi
 fi
 
 # --- wireguard --------------------------------------------------------------

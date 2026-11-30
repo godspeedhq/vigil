@@ -1,0 +1,12 @@
+metric up 1
+metric info 1 version=9.4.5.0 qmgr=QM1
+metric uptime_seconds 40
+metric command_server 1
+metric channel_initiator 1
+metric connections 26
+metric log_in_use_pct 3
+metric log_utilization_pct 3
+metric filesystem_used_pct 27
+metric queue_monitoring 1
+metric dead_letter_messages 3 queue=DEV.DEAD.LETTER.QUEUE
+metric dead_letter_pct 0.06

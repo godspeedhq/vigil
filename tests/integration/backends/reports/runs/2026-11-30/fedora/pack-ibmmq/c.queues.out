@@ -1,0 +1,126 @@
+metric up 1
+metric depth 0 queue=AMQ.6B0CD600226FD103
+metric max_depth 999999999 queue=AMQ.6B0CD600226FD103
+metric depth_pct 0.00 queue=AMQ.6B0CD600226FD103
+metric readers 1 queue=AMQ.6B0CD600226FD103
+metric writers 1 queue=AMQ.6B0CD600226FD103
+metric oldest_message_seconds 0 queue=AMQ.6B0CD600226FD103
+metric file_used_pct 0.00 queue=AMQ.6B0CD600226FD103
+metric last_get_seconds 1 queue=AMQ.6B0CD600226FD103
+metric uncommitted 0 queue=AMQ.6B0CD600226FD103
+metric get_enabled 1 queue=AMQ.6B0CD600226FD103
+metric put_enabled 1 queue=AMQ.6B0CD600226FD103
+metric depth 95 queue=APP.ORDERS
+metric max_depth 100 queue=APP.ORDERS
+metric depth_pct 95.00 queue=APP.ORDERS
+metric readers 0 queue=APP.ORDERS
+metric writers 0 queue=APP.ORDERS
+metric oldest_message_seconds 32 queue=APP.ORDERS
+metric file_used_pct 0.00 queue=APP.ORDERS
+metric uncommitted 0 queue=APP.ORDERS
+metric get_enabled 1 queue=APP.ORDERS
+metric put_enabled 1 queue=APP.ORDERS
+metric depth 5 queue=APP.HELD
+metric max_depth 5000 queue=APP.HELD
+metric depth_pct 0.10 queue=APP.HELD
+metric readers 0 queue=APP.HELD
+metric writers 0 queue=APP.HELD
+metric oldest_message_seconds 29 queue=APP.HELD
+metric file_used_pct 0.00 queue=APP.HELD
+metric uncommitted 0 queue=APP.HELD
+metric get_enabled 0 queue=APP.HELD
+metric put_enabled 1 queue=APP.HELD
+metric depth 0 queue=DEV.QUEUE.1
+metric max_depth 5000 queue=DEV.QUEUE.1
+metric depth_pct 0.00 queue=DEV.QUEUE.1
+metric readers 0 queue=DEV.QUEUE.1
+metric writers 0 queue=DEV.QUEUE.1
+metric oldest_message_seconds 0 queue=DEV.QUEUE.1
+metric file_used_pct 0.00 queue=DEV.QUEUE.1
+metric uncommitted 0 queue=DEV.QUEUE.1
+metric get_enabled 1 queue=DEV.QUEUE.1
+metric put_enabled 1 queue=DEV.QUEUE.1
+metric depth 1 queue=GONE kind=xmit
+metric max_depth 5000 queue=GONE kind=xmit
+metric depth_pct 0.02 queue=GONE kind=xmit
+metric readers 0 queue=GONE kind=xmit
+metric writers 0 queue=GONE kind=xmit
+metric oldest_message_seconds 26 queue=GONE kind=xmit
+metric file_used_pct 0.00 queue=GONE kind=xmit
+metric uncommitted 0 queue=GONE kind=xmit
+metric get_enabled 0 queue=GONE kind=xmit
+metric put_enabled 1 queue=GONE kind=xmit
+metric depth 0 queue=DEV.QUEUE.2
+metric max_depth 5000 queue=DEV.QUEUE.2
+metric depth_pct 0.00 queue=DEV.QUEUE.2
+metric readers 0 queue=DEV.QUEUE.2
+metric writers 0 queue=DEV.QUEUE.2
+metric oldest_message_seconds 0 queue=DEV.QUEUE.2
+metric file_used_pct 0.00 queue=DEV.QUEUE.2
+metric uncommitted 0 queue=DEV.QUEUE.2
+metric get_enabled 1 queue=DEV.QUEUE.2
+metric put_enabled 1 queue=DEV.QUEUE.2
+metric depth 0 queue=DEV.QUEUE.3
+metric max_depth 5000 queue=DEV.QUEUE.3
+metric depth_pct 0.00 queue=DEV.QUEUE.3
+metric readers 0 queue=DEV.QUEUE.3
+metric writers 0 queue=DEV.QUEUE.3
+metric oldest_message_seconds 0 queue=DEV.QUEUE.3
+metric file_used_pct 0.00 queue=DEV.QUEUE.3
+metric uncommitted 0 queue=DEV.QUEUE.3
+metric get_enabled 1 queue=DEV.QUEUE.3
+metric put_enabled 1 queue=DEV.QUEUE.3
+metric depth 0 queue=HALTED kind=xmit
+metric max_depth 5000 queue=HALTED kind=xmit
+metric depth_pct 0.00 queue=HALTED kind=xmit
+metric readers 0 queue=HALTED kind=xmit
+metric writers 0 queue=HALTED kind=xmit
+metric oldest_message_seconds 0 queue=HALTED kind=xmit
+metric file_used_pct 0.00 queue=HALTED kind=xmit
+metric uncommitted 0 queue=HALTED kind=xmit
+metric get_enabled 0 queue=HALTED kind=xmit
+metric put_enabled 1 queue=HALTED kind=xmit
+metric depth 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric max_depth 999999999 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric depth_pct 0.00 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric readers 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric writers 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric oldest_message_seconds 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric file_used_pct 0.00 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric uncommitted 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric get_enabled 1 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric put_enabled 1 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric depth 0 queue=APP.LIVE
+metric max_depth 5000 queue=APP.LIVE
+metric depth_pct 0.00 queue=APP.LIVE
+metric readers 1 queue=APP.LIVE
+metric writers 0 queue=APP.LIVE
+metric oldest_message_seconds 0 queue=APP.LIVE
+metric file_used_pct 0.00 queue=APP.LIVE
+metric last_get_seconds 30 queue=APP.LIVE
+metric uncommitted 0 queue=APP.LIVE
+metric get_enabled 1 queue=APP.LIVE
+metric put_enabled 1 queue=APP.LIVE
+metric depth 0 queue=QM2 kind=xmit
+metric max_depth 5000 queue=QM2 kind=xmit
+metric depth_pct 0.00 queue=QM2 kind=xmit
+metric readers 1 queue=QM2 kind=xmit
+metric writers 1 queue=QM2 kind=xmit
+metric oldest_message_seconds 0 queue=QM2 kind=xmit
+metric file_used_pct 0.00 queue=QM2 kind=xmit
+metric last_get_seconds 25 queue=QM2 kind=xmit
+metric uncommitted 0 queue=QM2 kind=xmit
+metric get_enabled 1 queue=QM2 kind=xmit
+metric put_enabled 1 queue=QM2 kind=xmit
+metric depth 3 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric max_depth 5000 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric depth_pct 0.06 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric readers 0 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric writers 0 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric oldest_message_seconds 27 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric file_used_pct 0.00 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric uncommitted 0 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric get_enabled 1 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric put_enabled 1 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric queues 12
+metric queues_nearly_full 1
