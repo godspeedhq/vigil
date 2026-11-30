@@ -38,10 +38,12 @@ set -u
 command -v psql > /dev/null 2>&1 || { echo "size: psql not found: install PostgreSQL's client tools" >&2; exit 1; }
 
 out=$(psql -X -q -A -t -F ' ' -v ON_ERROR_STOP=1 -c "
-SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname
+SELECT pg_database_size(datname), datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname
 " 2>&1) || { echo "size: the server could not be reached, or refused the login or the query: $out" >&2; exit 1; }
 
-while read -r name bytes; do
+# The size first: a database name may hold a space, and read gives the
+# rest of the line to the last name.
+while read -r bytes name; do
     [ -n "$name" ] || continue
     # A metric tag cannot hold a space, and a database name may.
     echo "metric size_bytes $bytes database=$(printf '%s' "$name" | tr -c 'A-Za-z0-9_.-' '_')"
