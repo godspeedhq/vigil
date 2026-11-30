@@ -1,0 +1,10 @@
+metric up 1
+metric running 1
+metric overdue 1
+metric likely_stuck 0
+metric running_seconds 29 job=slow build=2 node=Built-In_Node
+metric estimated_seconds 3 job=slow build=2 node=Built-In_Node
+metric estimate_pct 958.16 job=slow build=2 node=Built-In_Node
+metric progress_pct 99 job=slow build=2 node=Built-In_Node
+metric stuck 0 job=slow build=2 node=Built-In_Node
+metric builds_not_shown 0

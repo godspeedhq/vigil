@@ -1,0 +1,9 @@
+metric up 1
+metric queue_length 1
+metric oldest_seconds 29
+metric average_seconds 29
+metric stuck 1
+metric blocked 0
+metric buildable 1
+metric waiting_seconds 29 job=waiting state=stuck why=There_are_no_nodes_with_the_label__nowhere_
+metric items_not_shown 0

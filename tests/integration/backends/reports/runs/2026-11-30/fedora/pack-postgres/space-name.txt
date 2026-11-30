@@ -1,0 +1,4 @@
+== a database named 'my db'
+size.sh exit 0
+metric size_bytes 7774735 database=my_db
+PASS  my db stays whole
