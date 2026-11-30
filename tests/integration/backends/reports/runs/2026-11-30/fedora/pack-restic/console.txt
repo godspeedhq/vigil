@@ -1,0 +1,344 @@
+== pack-restic
+date     2026-11-30T00:47:16Z
+host     fedora
+os       Fedora Linux 44 (Workstation Edition) (Linux 7.3.6-200.fc44.x86_64 x86_64)
+vigil    8b27a00 (deployed copy)
+command  tests/integration/backends/scripts/run-restic.sh
+bash     5.3.9(1)-release
+git      git version 2.56.1
+curl     curl 8.18.0 (x86_64-redhat-linux-gnu) libcurl/8.18.0 OpenSSL/3.5.9 zlib/1.3.1.zlib-ng brotli/1.2.1 libidn2/2.3.8 libpsl/0.21.5 libssh/0.12.2/openssl/zlib nghttp2/1.68.0 ngtcp2/1.22.1 nghttp3/1.19.0 mit-krb5/1.22.2 OpenLDAP/2.6.16
+openssl  OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+ssh      OpenSSH_10.2p1, OpenSSL 3.5.9 29 Sep 2026
+images   (as compose.restic.yaml pins them)
+         restic/rest-server:0.15.0
+         vigil-it-restic:1
+
+
+# The client's restic, and restic's own builds.
+  restic                 restic 0.19.1
+  /opt/restic/0.16.5     restic 0.16.5
+  /opt/restic/0.17.3     restic 0.17.3
+  /opt/restic/0.20.0     restic 0.20.0
+
+# web, on the REST server: web01 twice (a file changed, one new between), web02 two days ago.
+web: initialised
+web01: backup 1
+web01: backup 2
+web02: backup, dated 2 days ago
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric info 1 restic=0.19.1
+metric snapshots 3
+metric hosts 2
+metric last_snapshot_seconds 2
+metric last_duration_seconds 0.7
+metric last_files 3
+metric last_bytes 400008
+metric last_files_new 1
+metric last_files_changed 1
+metric last_added_bytes 2305
+metric host_snapshots 2 host=web01
+metric host_last_snapshot_seconds 2 host=web01
+metric host_snapshots 1 host=web02
+metric host_last_snapshot_seconds 172802 host=web02
+  PASS  web: up, 3 snapshots of 2 hosts
+  PASS  web: web01 seconds ago, web02 2 days ago
+  PASS  web: the last backup (web01's second): 3 files, 1 new, 1 changed, data added
+  PASS  web: its restic named
+
+# web: a backup killed (SIGKILL) part way, 3 MB at 64 KiB/s.
+  the backup, killed: exit 137
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric info 1 restic=0.19.1
+metric snapshots 3
+metric hosts 2
+metric last_snapshot_seconds 11
+metric last_duration_seconds 0.7
+metric last_files 3
+metric last_bytes 400008
+metric last_files_new 1
+metric last_files_changed 1
+metric last_added_bytes 2305
+metric host_snapshots 2 host=web01
+metric host_last_snapshot_seconds 11 host=web01
+metric host_snapshots 1 host=web02
+metric host_last_snapshot_seconds 172811 host=web02
+  PASS  web: no snapshot made by it
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric locks 1
+metric exclusive_locks 0
+metric oldest_lock_seconds 8
+metric stale_locks 0
+metric unreadable_locks 0
+  PASS  web: its lock left behind, not exclusive, refreshed under a minute ago
+  a prune after it: exit 11: repo already locked, waiting up to 0s for the lock
+  PASS  web: the prune after it refused, for that lock
+
+# web: a backup run while the pack reads.
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric info 1 restic=0.19.1
+metric snapshots 3
+metric hosts 2
+metric last_snapshot_seconds 18
+metric last_duration_seconds 0.7
+metric last_files 3
+metric last_bytes 400008
+metric last_files_new 1
+metric last_files_changed 1
+metric last_added_bytes 2305
+metric host_snapshots 2 host=web01
+metric host_last_snapshot_seconds 18 host=web01
+metric host_snapshots 1 host=web02
+metric host_last_snapshot_seconds 172818 host=web02
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric locks 2
+metric exclusive_locks 0
+metric oldest_lock_seconds 14
+metric stale_locks 0
+metric unreadable_locks 0
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/stats.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric stored_bytes 402393
+metric uncompressed_bytes 404476
+metric compression_ratio 1.01
+metric blobs 10
+metric snapshots 3
+  PASS  during: each job read it
+  PASS  during: the running backup's lock seen beside the killed one
+  PASS  during: the backup finished, undisturbed
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web bash packs/restic/linux/stats.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric stored_bytes 2403766
+metric uncompressed_bytes 2407456
+metric compression_ratio 1.00
+metric blobs 15
+metric snapshots 4
+  PASS  web: its size, its blobs, its 4 snapshots
+
+# db, a folder of web01's, group-readable (restic): its snapshot 3 days old.
+db: backup, dated 3 days ago
+  -r--r-----. 1 root restic 155 Nov 30 00:47 /repos/db/config
+  drwxr-s---. 1 root restic 128 Nov 30 00:47 /repos/db/snapshots
+
+$ RESTIC_REPOSITORY=/repos/db bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of db)
+metric up 1
+metric info 1 restic=0.19.1
+metric snapshots 1
+metric hosts 1
+metric last_snapshot_seconds 259203
+metric last_duration_seconds 0.7
+metric last_files 4
+metric last_bytes 2400008
+metric last_files_new 4
+metric last_files_changed 0
+metric last_added_bytes 2402895
+metric host_snapshots 1 host=web01
+metric host_last_snapshot_seconds 259203 host=web01
+  PASS  db: read through its group; 3 days since its snapshot
+
+# text, a folder: 4 MB of text.
+text: backup
+
+$ RESTIC_REPOSITORY=/repos/text bash packs/restic/linux/stats.sh   (as vigil, RESTIC_PASSWORD of text)
+metric up 1
+metric stored_bytes 33935
+metric uncompressed_bytes 2350516
+metric compression_ratio 69.27
+metric blobs 5
+metric snapshots 1
+  PASS  text: compressed, more than 3 to 1
+
+# stuck, a folder: a prune killed (SIGKILL), holding its exclusive lock.
+  stuck: 2 backups, the first forgotten
+  its lock: -r--r-----. 8c67bc07ba07d81e3852e41b66734aaf00cb0f59bb4372c938d221a7c419e3e6
+
+$ RESTIC_REPOSITORY=/repos/stuck bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of stuck)
+metric up 1
+metric locks 1
+metric exclusive_locks 1
+metric oldest_lock_seconds 0
+metric stale_locks 0
+metric unreadable_locks 0
+  PASS  stuck: one lock, exclusive, not stale yet, read
+  the next backup: exit 11: repo already locked, waiting up to 0s for the lock
+  PASS  stuck: the next backup refused, locked exclusively
+
+# half, a folder: the same, its lock left 0600, as a kill between restic's rename and its chmod leaves it (one of our runs did).
+  half: 2 backups, the first forgotten
+  its lock: -r--r-----. 763e4cf5c742639d2582a452ec50d38b7b1a60bdfd9129769109d06f62eb4da7
+  now: -rw-------.
+
+$ RESTIC_REPOSITORY=/repos/half bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of half)
+metric up 1
+metric locks 1
+metric exclusive_locks 0
+metric oldest_lock_seconds 0
+metric stale_locks 0
+metric unreadable_locks 1
+locks: lock 763e4cf5 cannot be read: open /repos/half/locks/763e4cf5c742639d2582a452ec50d38b7b1a60bdfd9129769109d06f62eb4da7: permission denied
+  PASS  half: the lock counted, as one it cannot read, and says why
+  PASS  half: and the next backup refused for it
+
+# private: made without the group, which vigil cannot read.
+  drwx--S---. 1 root restic 66 Nov 30 00:48 /repos/private
+
+$ RESTIC_REPOSITORY=/repos/private bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of private)
+snapshots: restic snapshots failed (exit 1): Fatal: unable to open config file: stat /repos/private/config: permission denied /repos/private
+exit 1
+  PASS  private: the run fails, with restic's words (permission denied)
+
+# A wrong password, a wrong login, repositories not there, nothing listening, no such host, nothing set.
+
+$ RESTIC_REPOSITORY=/repos/db bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of wrong)
+snapshots: restic snapshots: the password is wrong (RESTIC_PASSWORD): Fatal: wrong password or no key found
+exit 1
+  PASS  a wrong password: the run fails, and says so
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web RESTIC_REST_USERNAME=monitor RESTIC_REST_PASSWORD=not-the-password bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of web)
+snapshots: restic snapshots failed (exit 1): Fatal: unable to open config file: unexpected HTTP response (401): 401 Unauthorized rest:http://rest:8000/web/
+exit 1
+  PASS  a wrong login to the REST server: the run fails, with its 401
+
+$ RESTIC_REPOSITORY=/repos/nope bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of db)
+metric up 0 reason=missing
+snapshots: Fatal: repository does not exist: unable to open config file: stat /repos/nope/config: no such file or directory Is there a repository at the following location? /repos/nope
+  PASS  a folder with no repository: up 0, missing
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/nope bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 0 reason=missing
+snapshots: Fatal: repository does not exist: unable to open config file: <config/> does not exist Is there a repository at the following location? rest:http://rest:8000/nope/
+  PASS  a REST path with no repository: up 0, missing
+
+$ RESTIC_REPOSITORY=rest:http://rest:8099/web bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 0 reason=unreachable
+snapshots: cannot reach the repository: Head "http://monitor:***@rest:8099/web/config": dial tcp 172.20.0.2:8099: connect: connection refused
+  PASS  nothing listening: up 0, unreachable, in seconds (restic would retry for minutes)
+
+$ RESTIC_REPOSITORY=rest:http://nohost.invalid:8000/web bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 0 reason=unreachable
+locks: cannot reach the repository: Head "http://monitor:***@nohost.invalid:8000/web/config": dial tcp: lookup nohost.invalid: no such host
+  PASS  a host not there: up 0, unreachable, in seconds
+
+$ bash packs/restic/linux/stats.sh   (as vigil, RESTIC_PASSWORD of web)
+metric up 0 reason=unset
+stats: RESTIC_REPOSITORY is not set: the repository, in the job's env line
+  PASS  no RESTIC_REPOSITORY: up 0, unset
+  PASS  no restic left running from the jobs
+
+# restic 0.20.0, 0.17.3 and 0.16.5 (RESTIC_BIN), against db and web.
+
+$ RESTIC_REPOSITORY=/repos/db RESTIC_BIN=/opt/restic/0.20.0 bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of db)
+metric up 1
+metric info 1 restic=0.20.0
+metric snapshots 1
+metric hosts 1
+metric last_snapshot_seconds 259225
+metric last_duration_seconds 0.7
+metric last_files 4
+metric last_bytes 2400008
+metric last_files_new 4
+metric last_files_changed 0
+metric last_added_bytes 2402895
+metric host_snapshots 1 host=web01
+metric host_last_snapshot_seconds 259225 host=web01
+
+$ RESTIC_REPOSITORY=/repos/db RESTIC_BIN=/opt/restic/0.17.3 bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of db)
+metric up 1
+metric info 1 restic=0.17.3
+metric snapshots 1
+metric hosts 1
+metric last_snapshot_seconds 259226
+metric last_duration_seconds 0.7
+metric last_files 4
+metric last_bytes 2400008
+metric last_files_new 4
+metric last_files_changed 0
+metric last_added_bytes 2402895
+metric host_snapshots 1 host=web01
+metric host_last_snapshot_seconds 259226 host=web01
+
+$ RESTIC_REPOSITORY=/repos/db RESTIC_BIN=/opt/restic/0.16.5 bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of db)
+metric up 1
+metric info 1 restic=0.16.5
+metric snapshots 1
+metric hosts 1
+metric last_snapshot_seconds 259227
+metric host_snapshots 1 host=web01
+metric host_last_snapshot_seconds 259227 host=web01
+  PASS  0.20.0 and 0.17.3: the last backup's figures; 0.16.5: none (no summary before 0.17)
+  PASS  each named, each 3 days since db's snapshot
+
+$ RESTIC_REPOSITORY=rest:http://rest:8000/web RESTIC_BIN=/opt/restic/0.16.5 bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of web, REST user monitor)
+metric up 1
+metric locks 1
+metric exclusive_locks 0
+metric oldest_lock_seconds 52
+metric stale_locks 0
+metric unreadable_locks 0
+  PASS  0.16.5: the REST server's login from RESTIC_REST_USERNAME (0.16.1 on), the killed backup's lock read
+
+$ RESTIC_REPOSITORY=/repos/nope RESTIC_BIN=/opt/restic/0.16.5 bash packs/restic/linux/snapshots.sh   (as vigil, RESTIC_PASSWORD of db)
+metric up 0 reason=missing
+snapshots: Fatal: unable to open config file: stat /repos/nope/config: no such file or directory Is there a repository at the following location? /repos/nope
+  PASS  0.16.5, a folder with no repository (no exit code 10 before 0.17): up 0, missing
+  PASS  the passwords: in nothing the jobs printed
+
+# The pack through Vigil, in the client, as vigil: web on the REST server, as monitor.
+bash 5.3.9(1)-release on Linux
+  PASS  init
+  PASS  the packs are off until enabled
+  PASS  restic: off until enabled
+  PASS  restic: enabled
+        on: restic_snapshots
+        on: restic_locks
+        on: restic_stats
+        needs secret:RESTIC_PASSWORD: not set: vigil secret set RESTIC_PASSWORD, as the account Vigil runs as
+        needs the repository's password (vigil secret set RESTIC_PASSWORD), and whatever its place needs to be read (packs/restic/README.md)
+        settings in vigil.config: RESTIC_REPOSITORY=
+  PASS  restic: its jobs are on
+  PASS  restic: it names the secret it needs, not set
+  PASS  restic: the password is a secret reference, on every job
+  PASS  restic: precheck is happy
+  PASS  restic: every job runs
+  PASS  restic: the repository answers, its snapshots listed, its size read
+  PASS  restic: its locks read
+  PASS  restic: the passwords in no log, no metric, no state file
+12 passed, 0 failed
+hold     the REST server stays up (127.0.0.1:28000) until /tmp/rs-hold is deleted
+
+# stuck, again: its lock stale (31 minutes on: 1592 seconds to wait).
+
+$ RESTIC_REPOSITORY=/repos/stuck bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of stuck)
+metric up 1
+metric locks 1
+metric exclusive_locks 1
+metric oldest_lock_seconds 1859
+metric stale_locks 1
+metric unreadable_locks 0
+  PASS  stuck: its lock stale now, not refreshed for more than restic's 30 minutes
+  a backup now: exit 11: repo already locked, waiting up to 0s for the lock
+  PASS  stuck: a stale lock still refuses the backup (restic leaves it to unlock)
+  unlock: successfully removed 1 locks
+  PASS  stuck: after restic unlock, the backup runs
+
+$ RESTIC_REPOSITORY=/repos/stuck bash packs/restic/linux/locks.sh   (as vigil, RESTIC_PASSWORD of stuck)
+metric up 1
+metric locks 0
+metric exclusive_locks 0
+metric oldest_lock_seconds 0
+metric stale_locks 0
+metric unreadable_locks 0
+  PASS  stuck: no lock left
+35 passed, 0 failed
+evidence: reports/runs/2026-11-30/fedora/pack-restic

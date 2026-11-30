@@ -125,20 +125,24 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 | Metric | Healthy | Watch | Act | In our tests |
 | --- | --- | --- | --- | --- |
 | `restic.up` (and each job's) | 1 |  | 0: `reason` says why | `reason=unreachable` for a port where nothing listened and a host not there, in seconds; `reason=missing` for a folder and a REST path with no repository |
-| `restic.host_last_snapshot_seconds` | Under each host's interval (daily: 26 hours) | Past it | Past twice it: that host's backups have stopped | 172801 (2 days) for web02; seconds for web01; 3 days for db |
+| `restic.host_last_snapshot_seconds` | Under each host's interval (daily: 26 hours) | Past it | Past twice it: that host's backups have stopped | 172802 (2 days) for web02; seconds for web01; 259203 (3 days) for db |
 | `restic.snapshots`, `restic.hosts` | Steady (your forget policy) |  | `hosts` falling: a machine no longer backs up here | 3, then 4, of 2 hosts in web: the backup killed part way made none |
 | `restic.last_files`, `last_bytes` | Steady |  | Near 0: the source is empty or not mounted | 3 files, 400 KB |
-| `restic.last_added_bytes` | Small beside `last_bytes` | Jumping: something large and new, or not excluded |  | 2302 bytes: one file changed, one new |
-| `restic.locks.stale_locks` | 0 |  | Above 0: a process died holding its lock | 1 for the prune killed, 31 minutes on; the backup still refused, until `restic unlock` |
+| `restic.last_added_bytes` | Small beside `last_bytes` | Jumping: something large and new, or not excluded |  | 2305 bytes: one file changed, one new |
+| `restic.locks.stale_locks` | 0 |  | Above 0: a process died holding its lock | 1 for the prune killed, 1859 seconds on; the backup still refused, until `restic unlock` removed it |
 | `restic.locks.unreadable_locks` | 0 | Above 0 for more than a run: almost surely a lock left by a process that died |  | 1 for a lock left readable by its owner alone; the backup refused for it |
 | `restic.locks.exclusive_locks` | 0 between prunes | 1 for longer than a prune takes |  | 1 for the prune killed; the next backup refused |
-| `restic.locks.oldest_lock_seconds` | Under 600 while backups run (refreshed every 5 minutes) | Past 600: a process that stopped refreshing it | Past 1800: stale | 9 for the backup killed, seconds after |
+| `restic.locks.oldest_lock_seconds` | Under 600 while backups run (refreshed every 5 minutes) | Past 600: a process that stopped refreshing it | Past 1800: stale | 8 for the backup killed, seconds after; 1859 for the prune's lock, stale |
 | `restic.stats.stored_bytes` | Growing with your data, falling after each prune | Growing faster than the data: prunes that do not run (a lock left behind) | Near the space under the repository |  |
-| `restic.stats.compression_ratio` | Steady (version 2 repositories) |  |  | more than 3 for 4 MB of text |
+| `restic.stats.compression_ratio` | Steady (version 2 repositories) |  |  | 69.27 for 2.3 MB of text (33.9 KB stored); 1.00 for random data |
 
 ## How it was tested
 
-RESULTS
+**Tested** on 2026-11-30 by `tests/integration/backends/scripts/run-restic.sh`, against `compose.restic.yaml`: restic's REST server (0.15.0, the official image), with a user for the backups and one for the monitor, and a client (`web01`) with Fedora's restic (0.19.1) and restic's own builds of 0.20.0, 0.17.3 and 0.16.5. In trouble on purpose: **web**, on the REST server, two hosts' snapshots, web02's dated two days back, a backup killed part way, and a backup run while the pack reads; **db**, a folder, its snapshot three days old, read through the group `restic`; **text**, data that compresses; **stuck**, a prune killed holding its exclusive lock; **half**, the same, its lock left readable by its owner alone; **private**, made without the group.
+
+- **On Fedora** (Fedora 44, bash 5.3), as `vigil`, in the group `restic`: web's 3 snapshots of 2 hosts, web02 172802 seconds old, the last backup's figures; the killed backup's lock, no snapshot made by it, and the prune after it refused; a backup that ran while all three jobs read, and finished; db 3 days old; text compressed 69.27 to 1; stuck's lock exclusive and the next backup refused; half's lock counted as unreadable, and the backup refused for it too; private refused, in restic's words; a wrong password, a wrong login (401), repositories not there, nothing listening and a host not there (unreachable, in seconds), no repository set; restic 0.20.0, 0.17.3 and 0.16.5. Then, 1859 seconds on, stuck's lock stale, the backup still refused, and after `restic unlock` the backup ran: **35 passed, 0 failed**. Then `service-packs.sh` through Vigil, as `vigil`, web on the REST server as `monitor`, its login added as step 4 says: **12 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-30/fedora/pack-restic/console.txt)).
+- **On macOS**, on the Intel Mac test machine (macOS 12.7.6, bash 3.2, its own `awk`), with restic's own macOS build (0.20.0): web through an SSH tunnel to the REST server held on Fedora; a repository on the Mac with a prune killed holding its lock, and the backup after it refused; a repository not there, a wrong password, nothing listening, a host not there, nothing set: **14 passed, 0 failed**; through Vigil, **12 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-30/macos/pack-restic-macos/console.txt)).
+- **On Windows**, on the HP test machine (Windows 11), with restic's own Windows build (0.20.0), under Windows PowerShell 5.1 and PowerShell 7: the same as on macOS: **24 passed, 0 failed** (11 under each, the backup refused, and no restic left running); through Vigil, **10 passed, 0 failed** under each, the passwords by `env:` references, as a logon over SSH has no secret store ([the console output](../../tests/integration/backends/reports/runs/2026-11-30/windows/pack-restic-windows/console.txt)).
 
 **What the run taught the pack:**
 

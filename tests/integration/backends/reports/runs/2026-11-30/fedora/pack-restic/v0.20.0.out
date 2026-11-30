@@ -1,0 +1,13 @@
+metric up 1
+metric info 1 restic=0.20.0
+metric snapshots 1
+metric hosts 1
+metric last_snapshot_seconds 259225
+metric last_duration_seconds 0.7
+metric last_files 4
+metric last_bytes 2400008
+metric last_files_new 4
+metric last_files_changed 0
+metric last_added_bytes 2402895
+metric host_snapshots 1 host=web01
+metric host_last_snapshot_seconds 259225 host=web01
