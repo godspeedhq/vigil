@@ -1,0 +1,57 @@
+# Copyright (c) Bankole Ogundero and the Vigil contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+# implied. Run it at your own risk: review it first, and test it before you
+# rely on it. In no event shall the authors or copyright holders be liable
+# for any claim, damages or other liability arising from its use. See the
+# LICENSE file for the full terms.
+#
+# IBM MQ for the ibmmq pack (scripts/run-ibmmq.sh), from IBM's own image of
+# MQ Advanced for Developers (free for development and testing; its licence
+# is accepted with LICENSE=accept):
+# - qm1: QM1, the queue manager in trouble, its listener on
+#   127.0.0.1:21414 for other machines' tests; vigilmon, an account with
+#   display authority only, for the pack in bindings; intruder, one with
+#   none.
+# - qm2: QM2, at the other end of QM1's channels.
+# The developer image's "app" user's password is the run's own
+# (MQ_IT_DIR/app.pw), given as a secret. The MQSC each runs at its start is
+# scripts/run-ibmmq.sh's, in MQ_IT_DIR.
+
+x-mq: &mq
+  build:
+    context: .
+    dockerfile_inline: |
+      FROM icr.io/ibm-messaging/mq:9.4.5.0-r1
+      USER 0
+      RUN useradd -M -u 1502 -s /bin/bash vigilmon && useradd -M -u 1503 -s /bin/bash intruder
+      USER 1001
+  image: vigil-it-ibmmq:1
+  environment:
+    LICENSE: accept
+  secrets:
+    - source: app-pw
+      target: mqAppPassword
+  mem_limit: 1g
+
+services:
+  qm1:
+    <<: *mq
+    hostname: qm1
+    environment:
+      LICENSE: accept
+      MQ_QMGR_NAME: QM1
+    ports: ["127.0.0.1:21414:1414"]
+    volumes: ["${MQ_IT_DIR:?the run's own folder}/qm1.mqsc:/etc/mqm/90-test.mqsc:ro"]
+  qm2:
+    <<: *mq
+    hostname: qm2
+    environment:
+      LICENSE: accept
+      MQ_QMGR_NAME: QM2
+    volumes: ["${MQ_IT_DIR:?the run's own folder}/qm2.mqsc:/etc/mqm/90-test.mqsc:ro"]
+
+secrets:
+  app-pw:
+    file: ${MQ_IT_DIR:?the run's own folder}/app.pw

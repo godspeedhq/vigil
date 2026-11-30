@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats', 'influxdb')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2', 'memcached', 'restic') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2', 'memcached', 'restic', 'ibmmq') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2389,6 +2389,73 @@ try {
             }
         }
         Test-Equal "${p}: the passwords are written nowhere" '' ($leaks -join ' ')
+    }
+    # --- ibmmq -------------------------------------------------------------
+    # An IBM MQ queue manager through Vigil, as a client: VIGIL_IT_IBMMQ_QMGR,
+    # _SERVER (its MQSERVER), _USER and _PASSWORD, and _PATH (the client's
+    # installation), as scripts/run-ibmmq.sh holds QM1 (VIGIL_IT_IBMMQ_HOLD,
+    # reached through a tunnel); and a port nothing listens on, read as up 0.
+    if (-not $env:VIGIL_IT_IBMMQ_QMGR -or -not $env:VIGIL_IT_IBMMQ_SERVER) { Write-Host '  SKIP  ibmmq: set VIGIL_IT_IBMMQ_QMGR and VIGIL_IT_IBMMQ_SERVER (scripts/run-ibmmq.sh sets them up)' }
+    elseif (-not ($env:VIGIL_IT_IBMMQ_PATH -and (Test-Path -LiteralPath (Join-Path $env:VIGIL_IT_IBMMQ_PATH 'bin64\runmqsc.exe')))) { Write-Host '  SKIP  ibmmq: runmqsc.exe is not here (VIGIL_IT_IBMMQ_PATH names the client''s folder)' }
+    else {
+        $p = 'ibmmq'
+        foreach ($v in 'MQ_QMGR', 'MQ_QUEUES', 'MQSERVER', 'MQCHLLIB', 'MQCCDTURL', 'MQ_USER', 'MQ_PASSWORD', 'MQ_INSTALLATION_PATH') { Remove-Item "Env:\$v" -ErrorAction SilentlyContinue }
+        Write-Host "${p}: $($env:VIGIL_IT_IBMMQ_QMGR), a client through $($env:VIGIL_IT_IBMMQ_SERVER)"
+        $cfg = Join-Path $root 'config\vigil.config'
+        $mjobs = @(([System.IO.File]::ReadAllLines((Join-Path $root "packs\$p\pack.config")) | Where-Object { $_ -match '^\[job\.(\w+)\]' } | ForEach-Object { $Matches[1] }))
+        $mn = $mjobs.Count
+        $on = {
+            $list = (Invoke-Vigil pack list).Text
+            $st = @($list.Split("`n") | Where-Object { $_ -match "^\s*${p}_\w+\s" } | ForEach-Object { ($_.Trim() -split '\s+')[1] })
+            (@($st | Group-Object | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Count)" })) -join ' '
+        }
+        Test-Equal "${p}: off until enabled" "off=$mn" (& $on)
+        $r = Invoke-Vigil pack enable $p
+        Test-Equal "${p}: enabled" '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal "${p}: its jobs are on" "on=$mn" (& $on)
+        # As a client: MQSERVER, MQ_USER and the installation in env lines, the
+        # password a secret, under each job's MQ_QMGR, as packs/ibmmq/README.md
+        # says.
+        $lines = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [System.IO.File]::ReadAllLines($cfg)) {
+            $lines.Add($l)
+            if ($l -match '^env\s*=\s*MQ_QMGR=') {
+                $lines.Add('env         = MQSERVER=' + $env:VIGIL_IT_IBMMQ_SERVER)
+                $lines.Add('env         = MQ_USER=' + $env:VIGIL_IT_IBMMQ_USER)
+                $lines.Add('env         = MQ_INSTALLATION_PATH=' + $env:VIGIL_IT_IBMMQ_PATH)
+                $lines.Add('secret      = MQ_PASSWORD=secret:MQ_PASSWORD')
+            }
+        }
+        [System.IO.File]::WriteAllLines($cfg, [string[]]$lines)
+        # A logon with no password (SSH with a key) cannot use the secret
+        # store: then the jobs take the password by an env: reference.
+        Set-VigilSecret 'MQ_PASSWORD' $env:VIGIL_IT_IBMMQ_PASSWORD
+        if ((Invoke-Vigil secret list).Text -notmatch 'MQ_PASSWORD') {
+            Write-Host "  note  ${p}: this logon cannot use the secret store (it has no password): the jobs take the password by env:VIGIL_IT_IBMMQ_PASSWORD"
+            [System.IO.File]::WriteAllText($cfg, ([System.IO.File]::ReadAllText($cfg) -replace '(?m)^(secret\s*=\s*MQ_PASSWORD=)secret:MQ_PASSWORD', '${1}env:VIGIL_IT_IBMMQ_PASSWORD'))
+        }
+        Set-Env 'MQ_QMGR' $env:VIGIL_IT_IBMMQ_QMGR
+        $failed = @()
+        foreach ($j in $mjobs) {
+            $r = Invoke-Vigil run "${p}_$j"
+            if ($r.Code -ne 0) { $failed += $j; Write-Host ($r.Text -replace '(?m)^', '        ') }
+        }
+        Test-Equal "${p}: every job runs" '' ($failed -join ' ')
+        Test-Equal "${p}: the queue manager up, its command server running" '1 1' "$(Get-Printed "${p}_status" up) $(Get-Printed "${p}_status" command_server)"
+        Test-Equal "${p}: its queues and channels read" 'True True' "$([string]([double](Get-Printed "${p}_queues" queues) -ge 1)) $([string]((Get-Printed "${p}_channels" channels) -ne ''))"
+        $leaks = @()
+        foreach ($d in 'logs', 'state', 'spool', 'metrics') {
+            foreach ($f in Get-ChildItem -LiteralPath (Join-Path $root $d) -Recurse -File -ErrorAction SilentlyContinue) {
+                if ([System.IO.File]::ReadAllText($f.FullName).Contains($env:VIGIL_IT_IBMMQ_PASSWORD)) { $leaks += $f.Name }
+            }
+        }
+        Test-Equal "${p}: the password is written nowhere" '' ($leaks -join ' ')
+        if ($env:VIGIL_IT_IBMMQ_DOWN_SERVER) {
+            Set-Env 'MQSERVER' $env:VIGIL_IT_IBMMQ_DOWN_SERVER
+            $r = Invoke-Vigil run "${p}_status"
+            Test-Equal "${p}, nothing listening: the run succeeds, up 0" '0 0' "$($r.Code) $(Get-Printed "${p}_status" up)"
+        }
     }
 }
 finally {

@@ -87,6 +87,7 @@ Each pack has a page of its own: what it reads, how to turn it on, each job, wha
 | [`borg`](borg/README.md) | BorgBackup: repositories reachable, archives, since the last one, backups interrupted (checkpoints, which `borg list` hides); the last archive's time, files and sizes; where a repository lives, its lock and a stale one, its last commit, its quota and the disk under it | [packs/borg/README.md](borg/README.md) |
 | [`memcached`](memcached/README.md) | Memcached: up, connections and the limit, refused connections, gets and hit rate, refused stores; memory and the limit, evictions, how recently what it evicts was used | [packs/memcached/README.md](memcached/README.md) |
 | [`restic`](restic/README.md) | restic: repositories reachable, snapshots and hosts, since each host's last snapshot, what the last backup did; locks, and one left by a process that died; the repository's size and compression | [packs/restic/README.md](restic/README.md) |
+| [`ibmmq`](ibmmq/README.md) | IBM MQ: queue manager up, command server and channel initiator, connections, log and file systems, dead-letter queue; queue depth against the maximum, readers, oldest message, gets and puts disabled; channels running, retrying, stopped, clients connected | [packs/ibmmq/README.md](ibmmq/README.md) |
 
 ## Service packs
 
@@ -427,6 +428,12 @@ A Memcached server, on this machine or any it can reach: whether it answers, its
 A restic repository, wherever restic reaches it (a folder, SFTP, restic's REST server, S3): whether it answers, its snapshots, and how long since each host's last one (a backup that fails makes no snapshot, so this is what says backups have stopped); what the last backup did; its locks, and one left behind by a process that died, which restic refuses every backup or prune for until someone runs `restic unlock`; and its size, compressed. It reads without a lock, so it never gets in a backup's way. Linux, macOS and Windows.
 
 **Its page: [packs/restic/README.md](restic/README.md)**, with how to set it up, a login that can only read, what to alert on, and how it was tested.
+
+### ibmmq
+
+An IBM MQ queue manager, through IBM's own `runmqsc`, with `DISPLAY` commands only, in bindings on its machine or as a client from anywhere: whether it runs, its command server and channel initiator, its log, and its dead-letter queue; each queue's depth against its maximum, its readers and its oldest message (the queue nobody reads, filling until its senders fail); and its channels, running, retrying or stopped. As an account or user that may display and nothing more. Linux, macOS and Windows.
+
+**Its page: [packs/ibmmq/README.md](ibmmq/README.md)**, with the display authority to grant (and why MQ's profiles do not add up), what to alert on, and how it was tested.
 
 ## Writing a pack
 
