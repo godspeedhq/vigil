@@ -319,7 +319,8 @@ vigil_logs_record() {
         cut=1
     fi
 
-    _vl_epoch=0
+    # -1: no time. 0 is a time, the first second of 1970.
+    _vl_epoch=-1
     if [[ $when =~ $_vigil_logs_iso ]]; then
         _vigil_logs_epoch
     fi
@@ -328,6 +329,7 @@ vigil_logs_record() {
         _vigil_logs_native "$file" "$msg" "$category" "$job" "$rid" "$sev" "$cut"
         return 0
     fi
+    # The first second of 1970 is "0" too, not "0000000000".
     if [ "$_vl_epoch" -gt 0 ]; then
         _vl_rec="{\"timeUnixNano\":\"${_vl_epoch}000000000\","
     else
@@ -386,11 +388,11 @@ _vigil_logs_native() {
     _vigil_logs_text "$2"
     m=$_vl_text
     if [ "$_vl_type" = datadog ]; then
-        [ "$_vl_epoch" -eq 0 ] || when="\"timestamp\":${_vl_epoch}000,"
+        [ "$_vl_epoch" -lt 0 ] || when="\"timestamp\":$((_vl_epoch * 1000)),"
         [ -z "$6" ] || level="\"status\":\"$6\","
         _vl_rec="{$_vl_shared$when$level\"message\":\"$m\",$more}"
     else
-        [ "$_vl_epoch" -eq 0 ] || when="\"time\":$_vl_epoch,"
+        [ "$_vl_epoch" -lt 0 ] || when="\"time\":$_vl_epoch,"
         [ -z "$6" ] || level="\"severity\":\"$6\","
         _vl_rec="{$_vl_shared$when\"event\":{$level\"message\":\"$m\",$more}}"
     fi
@@ -421,7 +423,7 @@ _vigil_logs_pick() {
     [ -n "${_vl_hepoch[*]+set}" ] || return 0
     local i=${_vl_cur:--1} n=${#_vl_hepoch[@]}
     [ "$n" -gt 0 ] || return 0
-    if [ "$_vl_epoch" -gt 0 ]; then
+    if [ "$_vl_epoch" -ge 0 ]; then
         # Lines come mostly in order: from the last one's, forward, then back.
         [ "$i" -ge 0 ] || i=0
         while [ $((i + 1)) -lt "$n" ] && [ "${_vl_hepoch[i + 1]}" -le "$_vl_epoch" ]; do i=$((i + 1)); done
@@ -508,9 +510,10 @@ _vigil_logs_ckread() {
     local line
     _ck_state=none _ck_offset=0 _ck_crc='' _ck_n=0 _ck_size=0 _ck_file=''
     [ -e "$_vl_ck" ] || return 0
+    # Unreadable: sent again from the start (13.4.4).
     _ck_state=bad
-    _ck_offset=''
     [ -r "$_vl_ck" ] || return 0
+    _ck_offset=''
     while IFS= read -r line || [ -n "$line" ]; do
         case $line in
             'file '*) _ck_file=${line#*= } ;;
@@ -806,6 +809,9 @@ vigil_logs() {
                 'next_try = '*) next_try=${line#*= } ;;
             esac
         done < "$_vl_dir/forwarder.state"
+        # Not a number: none.
+        [[ $failures =~ $_vigil_logs_num ]] || failures=0
+        [[ $next_try =~ $_vigil_logs_num ]] || next_try=0
     fi
 
     # The active revision (16.5).

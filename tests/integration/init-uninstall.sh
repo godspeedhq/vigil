@@ -160,8 +160,10 @@ make_root "$r"
 mkdir -p "$r/config" "$r/scripts" "$r/state/jobs" "$r/logs"
 echo x > "$r/scripts/a.sh"
 vigil "$r" init --no-pack > /dev/null 2>&1
-vigil "$r" uninstall --yes --keep-config > /dev/null 2>&1
+vigil "$r" uninstall --yes --keep-config > "$work/out" 2>&1
 check 'uninstall --keep-config succeeds' 0 "$?"
+check 'it says it will keep the packs too' 1 "$(grep -c "^  $r, except config/, scripts/ and packs/ (1 scripts kept)$" "$work/out")"
+check 'and that it kept them' 1 "$(grep -c "^removed Vigil; kept $r/config, $r/scripts and $r/packs$" "$work/out")"
 check 'keeps config and scripts' 'config packs scripts' "$(ls "$r" | tr '\n' ' ' | sed 's/ $//')"
 check 'keeps the configuration itself' yes "$([ -f "$r/config/vigil.config" ] && echo yes)"
 

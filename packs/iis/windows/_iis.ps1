@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    _iis.ps1 - what the iis pack's scripts share on Windows: one request, the tags and numbers, the access log and the certificates. Each job's script dot-sources it; it is never run as a job.
+    _iis.ps1 - what the iis pack's scripts share on Windows: IIS's performance counters, the tags and numbers, and the certificates. Each job's script dot-sources it; it is never run as a job.
 .NOTES
     Copyright (c) Bankole Ogundero and the Vigil contributors
     SPDX-License-Identifier: Apache-2.0
@@ -26,20 +26,6 @@ function Stop-Run([string]$why) {
     [Console]::Error.WriteLine("${Job}: $why")
     exit 1
 }
-# Get-Http <url>: @{ State = ok, down or failed; Body; Why }. Nothing
-# answering is down (a reading); an answer other than 200 has failed.
-function Get-Http([string]$url) {
-    try {
-        $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 10 -MaximumRedirection 0
-        $b = $r.Content
-        if ($b -is [byte[]]) { $b = [Text.Encoding]::UTF8.GetString($b) }
-        return @{ State = 'ok'; Body = [string]$b }
-    } catch {
-        $resp = $_.Exception.Response
-        if ($resp) { return @{ State = 'failed'; Why = "$url answered HTTP $([int]$resp.StatusCode)" } }
-        return @{ State = 'down'; Why = "$url`: $(Get-InnerMessage $_.Exception)" }
-    }
-}
 
 # A tag's value: no spaces, quotes or control characters, never empty, at
 # most 120 characters.
@@ -64,97 +50,6 @@ function N($v) {
 function M([string]$name, $v, [string]$tags) {
     $t = if ($tags) { ' ' + $tags } else { '' }
     "metric $name $((N $v).ToString('0.##', $script:Inv))$t"
-}
-function Props($o) { if ($null -eq $o) { return @() } else { return @($o.PSObject.Properties) } }
-
-# Get-ChangedSince <epoch> <folder>: how many files under it changed after
-# that time (those this account may not read are not counted).
-function Get-ChangedSince([long]$epoch, [string]$dir) {
-    $t = [DateTimeOffset]::FromUnixTimeSeconds($epoch).UtcDateTime
-    return @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -gt $t }).Count
-}
-
-# Times kept (milliseconds), as an average, percentiles and the longest.
-function Write-Times($v, [string]$n) {
-    if (-not $v.Count) { return }
-    $s = @($v | Sort-Object)
-    $c = $s.Count
-    $p = { param($q) $s[[Math]::Max([int][Math]::Floor($c * $q + 0.999) - 1, 0)] }
-    M "${n}_avg_ms" ([Math]::Round((($s | Measure-Object -Sum).Sum / $c), 1))
-    M "${n}_p50_ms" (& $p 0.50)
-    M "${n}_p90_ms" (& $p 0.90)
-    M "${n}_p99_ms" (& $p 0.99)
-    M "${n}_max_ms" $s[$c - 1]
-}
-
-# Read-LogMinute <file> <max MB>: the access log's last whole minute, from
-# its last <max MB> only. Shared with other writers: the server keeps
-# writing while it is read.
-function Read-LogMinute([string]$f, [int]$cap) {
-    if (-not (Test-Path -LiteralPath $f)) {
-        M 'log_found' 0
-        [Console]::Error.WriteLine("${Job}: no access log at $f`: set the job's IIS_ACCESS_LOG")
-        return
-    }
-    M 'log_found' 1
-    try { $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete') }
-    catch {
-        M 'log_readable' 0
-        [Console]::Error.WriteLine("${Job}: this account may not read $f (packs/iis/README.md says how to allow it), or turn this job off")
-        return
-    }
-    try {
-        M 'log_readable' 1
-        $size = $fs.Length
-        M 'log_bytes' $size
-        $max = [long]$cap * 1048576
-        $cut = $size -gt $max
-        $from = if ($cut) { $size - $max } else { 0 }
-        [void]$fs.Seek($from, 'Begin')
-        $buf = New-Object byte[] ($size - $from)
-        $got = 0
-        while ($got -lt $buf.Length) { $n = $fs.Read($buf, $got, $buf.Length - $got); if ($n -le 0) { break }; $got += $n }
-    } finally { $fs.Dispose() }
-    $lines = [Text.Encoding]::UTF8.GetString($buf, 0, $got) -split "`r?`n"
-    if ($cut -and $lines.Count) { $lines = @($lines | Select-Object -Skip 1) }
-    $start = ([long][Math]::Floor($script:Now / 60) - 1) * 60
-    $want = '[' + [DateTimeOffset]::FromUnixTimeSeconds($start).LocalDateTime.ToString('dd/MMM/yyyy:HH:mm', $script:Inv) + ':'
-    $n = 0; $bytes = [double]0; $before = $false; $inside = $false
-    $cls = @{}; $code = @{}; $meth = @{}; $ips = @{}; $rt = New-Object System.Collections.Generic.List[double]; $urt = New-Object System.Collections.Generic.List[double]
-    foreach ($l in $lines) {
-        $i = $l.IndexOf('[')
-        if ($i -lt 0 -or $l.Length -lt $i + 19) { continue }
-        if ($l.Substring($i, 19) -ne $want) { if (-not $inside) { $before = $true }; continue }
-        $inside = $true
-        $m = [regex]::Match($l, '" (\d{3}) (\d+|-)')
-        if (-not $m.Success) { continue }
-        $st = $m.Groups[1].Value
-        $n++
-        $bytes += N $m.Groups[2].Value
-        $code[$st] = 1 + [int]$code[$st]
-        $cls[$st.Substring(0, 1)] = 1 + [int]$cls[$st.Substring(0, 1)]
-        $q = $l.IndexOf('"')
-        $me = if ($q -ge 0) { ($l.Substring($q + 1) -split ' ')[0] } else { '' }
-        if ($me -notmatch '^(GET|POST|HEAD|PUT|DELETE|PATCH|OPTIONS)$') { $me = 'other' }
-        $meth[$me] = 1 + [int]$meth[$me]
-        $ips[$l.Substring(0, [Math]::Max($l.IndexOf(' '), 0))] = 1
-        foreach ($tok in $l -split ' ') {
-            if ($tok -match '^rt=([0-9.]+)$') { $rt.Add((N $Matches[1]) * 1000) }
-            elseif ($tok -match '^rtus=([0-9]+)$') { $rt.Add((N $Matches[1]) / 1000) }
-            elseif ($tok -match '^urt=([0-9.]+)') { $urt.Add((N $Matches[1]) * 1000) }
-        }
-    }
-    M 'window_complete' $(if (-not $cut -or ($before -and $n -gt 0)) { 1 } else { 0 })
-    M 'requests' $n
-    foreach ($c in 1..5) { M "status_${c}xx" ([int]$cls[[string]$c]) }
-    M 'errors_4xx_pct' $(if ($n) { [Math]::Round(100 * [int]$cls['4'] / $n, 2) } else { 0 })
-    M 'errors_5xx_pct' $(if ($n) { [Math]::Round(100 * [int]$cls['5'] / $n, 2) } else { 0 })
-    M 'bytes_sent' $bytes
-    M 'clients' $ips.Count
-    foreach ($k in @($code.Keys | Sort-Object | Select-Object -First 40)) { M 'status' $code[$k] "code=$k" }
-    foreach ($k in @($meth.Keys | Sort-Object)) { M 'method' $meth[$k] "method=$k" }
-    Write-Times $rt 'response'
-    Write-Times $urt 'upstream'
 }
 
 # Read-Certs <endpoint>...: each endpoint's certificate, from a TLS

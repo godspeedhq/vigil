@@ -95,7 +95,8 @@ get() {
     esac
     case $status in
         200) ;;
-        401 | 403) echo "status: Jenkins refused the login (HTTP $status): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong, or the user may not read $1" >&2; return 1 ;;
+        401) echo "status: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong" >&2; return 1 ;;
+        403) echo "status: this user may not read $1: give it Overall/Read, Job/Read and Agent/Read" >&2; return 1 ;;
         *) echo "status: $url$1 answered HTTP $status" >&2; return 1 ;;
     esac
     if ! grep -qi '^x-jenkins:' "$work/head"; then
@@ -115,7 +116,8 @@ version=$(sed -n 's/^[Xx]-[Jj]enkins: *\([0-9][0-9.]*\).*/\1/p' "$work/head" | h
 echo "metric version 1 version=${version:-unknown}"
 jq -r '"metric quieting_down \(if .quietingDown then 1 else 0 end)"' "$work/body" || exit 1
 
-get '/computer/api/json?tree=busyExecutors,totalExecutors,computer[offline,temporarilyOffline]' || exit 1
+get '/computer/api/json?tree=busyExecutors,totalExecutors,computer[offline,temporarilyOffline]' ||
+    { [ $? = 2 ] && echo 'status: /computer could not be read' >&2; exit 1; }
 jq -r '
     "metric executors_total \(.totalExecutors)",
     "metric executors_busy \(.busyExecutors)",
@@ -125,7 +127,8 @@ jq -r '
     "metric nodes_temporarily_offline \([.computer[] | select(.temporarilyOffline)] | length)"
 ' "$work/body" || exit 1
 
-get '/queue/api/json?tree=items[blocked,buildable,stuck]' || exit 1
+get '/queue/api/json?tree=items[blocked,buildable,stuck]' ||
+    { [ $? = 2 ] && echo 'status: /queue could not be read' >&2; exit 1; }
 jq -r '
     "metric queue_length \(.items | length)",
     "metric queue_buildable \([.items[] | select(.buildable)] | length)",

@@ -333,6 +333,29 @@ tick
 tick
 check "checkpoint reset: reported" yes "$(prom '^vigil_logs_gaps_total.*reason="checkpoint_reset"')"
 
+# A checkpoint that cannot be read at all: the same, from the start (13.4.4).
+: > "$root/mock/requests.log"
+ck=$(ls "$root"/state/logs/*chatty*.checkpoint | head -1)
+chmod 000 "$ck"
+if [ -r "$ck" ]; then
+    chmod 644 "$ck"
+    printf '  SKIP  checkpoint unreadable: a file cannot be made unreadable here\n'
+else
+    forward
+    check "checkpoint unreadable: sent again" yes "$(yes_no grep -q 'hello from chatty' "$root/mock/requests.log")"
+    check "checkpoint unreadable: written anew" yes "$(yes_no test -r "$ck")"
+fi
+
+# A forwarder state with failures and next_try that are not numbers: read
+# as none, and the run goes ahead (13.4.3).
+printf '2026-10-30T15:07:35Z 20261030T150733Z-1 out after a damaged state\n' >> "$log"
+printf '[forwarder]\ndestination = ops\nfailures = many\nnext_try = soon\nchecked_epoch = 0\ntotal = 0\n' > "$root/state/logs/forwarder.state"
+: > "$root/mock/requests.log"
+tick
+check "damaged state: sent" 1 "$(received 'after a damaged state')"
+check "damaged state: no failures" 0 "$(sed -n 's/^failures = //p' "$root/state/logs/forwarder.state")"
+check "damaged state: no backoff" 0 "$(sed -n 's/^next_try = //p' "$root/state/logs/forwarder.state")"
+
 # A file replaced under its checkpoint.
 : > "$root/mock/requests.log"
 printf '2026-10-30T15:07:35Z 20261030T150733Z-2 out a new first line\n' > "$log"

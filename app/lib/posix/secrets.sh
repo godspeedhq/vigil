@@ -167,7 +167,7 @@ vigil_secret_resolve() {
             _vigil_secret_read "$root" "${ref#secret:}"
             return $?
             ;;
-        store:*)
+        store:*/*)
             store=${ref#store:}
             name=${store#*/}
             store=${store%%/*}

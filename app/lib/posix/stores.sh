@@ -883,8 +883,42 @@ _vigil_gcp_payload() {
         return 1
     fi
     while [ $((${#data} % 4)) -ne 0 ]; do data=$data=; done
-    VIGIL_SECRET_VALUE=$(printf '%s' "$data" | tr '_-' '/+' | openssl base64 -d -A; printf x)
+    data=$(printf '%s' "$data" | tr '_-' '/+')
+    if ! printf '%s' "$data" | openssl base64 -d -A | od -An -v -tx1 | _vigil_gcp_text; then
+        VIGIL_SECRET_WHY='a value that is not UTF-8 text is not supported'
+        return 1
+    fi
+    VIGIL_SECRET_VALUE=$(printf '%s' "$data" | openssl base64 -d -A; printf x)
     VIGIL_SECRET_VALUE=${VIGIL_SECRET_VALUE%x}
+}
+
+# Whether the bytes on standard input, in hex as od writes them, are UTF-8
+# text without a NUL: what a variable holds alike on every platform, so a
+# value is passed on exactly as stored or not at all.
+_vigil_gcp_text() {
+    local line b more=0 low=128 high=191
+    while read -r line; do
+        for b in $line; do
+            b=$((16#$b))
+            if [ "$more" -gt 0 ]; then
+                [ "$b" -ge "$low" ] && [ "$b" -le "$high" ] || return 1
+                low=128 high=191 more=$((more - 1))
+            elif [ "$b" -eq 0 ] || [ "$b" -ge 245 ] || { [ "$b" -ge 128 ] && [ "$b" -le 193 ]; }; then
+                return 1
+            elif [ "$b" -ge 240 ]; then
+                more=3
+                [ "$b" -eq 240 ] && low=144
+                [ "$b" -eq 244 ] && high=143
+            elif [ "$b" -ge 224 ]; then
+                more=2
+                [ "$b" -eq 224 ] && low=160
+                [ "$b" -eq 237 ] && high=159
+            elif [ "$b" -ge 194 ]; then
+                more=1
+            fi
+        done
+    done
+    [ "$more" -eq 0 ]
 }
 
 # GCP Secret Manager.

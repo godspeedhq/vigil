@@ -749,7 +749,7 @@ class JvmClient {
             if (!saidReadonly) {
                 saidReadonly = true;
                 say("the JMX user may only read attributes (readonly): " + op + " is an operation, which needs readwrite access ("
-                        + "packs/README.md): " + e.getMessage());
+                        + "packs/jvm/README.md): " + e.getMessage());
             }
             return null;
         } catch (Exception e) {

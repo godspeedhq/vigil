@@ -364,6 +364,7 @@ function Invoke-VigilFetch {
         $zip = Join-Path $st 'tree.zip'
         $tree = Join-Path $st 'tree'
         $x = Invoke-VigilFetchProcess $git @("--git-dir=$mirror", '-c', 'core.autocrlf=false', 'archive', '--format=zip', '-o', $zip, $commit) $S.Secs
+        if ($x.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($x.Code -ne 0) { return @{ Why = "cannot unpack ${commit}: $(Get-VigilFirstLine $x.Err)" } }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         try { [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $tree) }

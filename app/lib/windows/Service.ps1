@@ -550,7 +550,7 @@ function Invoke-VigilUninstall {
     Write-Output 'vigil uninstall will remove:'
     if ($found.Mode) { Write-Output "  the Vigil $(if ($found.Mode -ceq 'system') { 'service' } else { 'Run entry' }) ($($found.Mode) mode)" }
     if ($runs.Proven.Count -gt 0) { Write-Output "  running Vigil processes: $($runs.Proven -join ' ')" }
-    if ($Keep) { Write-Output "  $Root, except config and scripts ($n scripts kept)" }
+    if ($Keep) { Write-Output "  $Root, except config, scripts and packs ($n scripts kept)" }
     else { Write-Output "  $Root, including config and scripts ($n scripts)" }
     foreach ($s in $paths) { Write-Output "  $appDir from the $($s.ToLowerInvariant()) PATH" }
     if ($runs.Unproven.Count -gt 0) { Write-Output "and leave running, since they cannot be proven to be Vigil's: $($runs.Unproven -join ' ')" }
@@ -597,7 +597,7 @@ function Invoke-VigilUninstall {
         Start-VigilDetached -CommandLine $cl -Directory $env:SystemRoot
         Write-Output 'removed Vigil; the last files go in a few seconds, once this command exits'
     }
-    elseif ($Keep) { Write-Output "removed Vigil; kept $Root\config and $Root\scripts" }
+    elseif ($Keep) { Write-Output "removed Vigil; kept $Root\config, $Root\scripts and $Root\packs" }
     else { Write-Output 'removed Vigil' }
     return 0
 }

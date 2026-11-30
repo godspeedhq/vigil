@@ -42,9 +42,14 @@ function Merge-VigilProm {
         param([string]$Name, [string]$Labels, [string]$Type, [string]$Value, [bool]$Event)
         $key = "$Name`t$Labels"
         if (-not $types.ContainsKey($key)) { $order.Add($key); $types[$key] = $Type }
-        if ($Type -ceq 'counter' -and $Event -and $values.ContainsKey($key)) {
-            $values[$key] = ([decimal]::Parse($values[$key], [System.Globalization.CultureInfo]::InvariantCulture) +
-                [decimal]::Parse($Value, [System.Globalization.CultureInfo]::InvariantCulture)).ToString('0', [System.Globalization.CultureInfo]::InvariantCulture)
+        # Whole numbers are added exactly, however large, as prom.sh adds them
+        # digit by digit. A counter that does not hold a whole number (only
+        # an edited file can give it one) starts again from the count.
+        if ($Type -ceq 'counter' -and $Event -and $values.ContainsKey($key) -and $values[$key] -cmatch '^-?[0-9]+$') {
+            $inv = [System.Globalization.CultureInfo]::InvariantCulture
+            $sign = [System.Globalization.NumberStyles]::AllowLeadingSign
+            $values[$key] = ([System.Numerics.BigInteger]::Parse($values[$key], $sign, $inv) +
+                [System.Numerics.BigInteger]::Parse($Value, $sign, $inv)).ToString($inv)
         }
         else { $values[$key] = $Value }
     }
@@ -80,9 +85,10 @@ function Merge-VigilProm {
                 else { $t = 'gauge' }
             }
             elseif ($t -cne 'gauge') { continue }
-            # Labels sorted by key, as bytes.
+            # Labels sorted by key, as bytes, ties by the whole tag, as
+            # prom.sh orders them. NUL sorts before any character a key has.
             [string[]]$tags = @($p | Select-Object -Skip 4)
-            [string[]]$tagKeys = @($tags | ForEach-Object { $_.Split('=')[0] })
+            [string[]]$tagKeys = @($tags | ForEach-Object { $_.Split('=')[0] + [char]0 + $_ })
             if ($tags.Count -gt 1) { [Array]::Sort($tagKeys, $tags, [System.StringComparer]::Ordinal) }
             $labels = foreach ($tag in $tags) {
                 $eq = $tag.IndexOf('=')

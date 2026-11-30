@@ -758,6 +758,22 @@ Test-Equal 'by the supervisor, while it waited' 'True' ([string]((Get-VCount 'jo
 Stop-VLoop 'long'
 Stop-VRoot $null
 
+Write-Host 'A timeout marker that cannot be written: the run is stopped all the same'
+New-VRoot 'nomarker' '1s'
+Set-VLoop 'long'
+Add-VConfig "`n[job.long]`nfile = scripts\long.cmd`nrun_every = 2s`nmax_runtime = 3s`n"
+Invoke-TickUntil { (Get-VCount 'job long: run .* started') -ge 1 }
+Wait-Until { (Get-VStatus 'long') -ceq 'running' } 240
+$vlocks = Join-Path $root 'state\locks'
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+[void](& icacls.exe $vlocks /deny "${me}:(WD,AD)" 2>&1)
+try { Invoke-TickUntil { (Get-VStatus 'long') -cne 'running' } 30 }
+finally { [void](& icacls.exe $vlocks /remove:d $me 2>&1) }
+Test-Equal 'marker not writable: it is said' 'True' ([string]((Get-VCount 'job long: run .*: its timeout marker could not be written') -ge 1))
+Test-Equal 'and the run is stopped all the same' 'True' ([string]((Get-VStatus 'long') -cne 'running'))
+Stop-VLoop 'long'
+Stop-VRoot $null
+
 Write-Host 'A source added that cannot be fetched yet: what was running goes on'
 New-VRoot 'first' '1s'
 Set-VScript 'ok.cmd' @('exit /b 0')

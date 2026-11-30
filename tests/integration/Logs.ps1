@@ -342,6 +342,27 @@ forward_output = false
     Invoke-Tick
     Test-Equal 'checkpoint reset: reported' 'True' (Test-Prom '^vigil_logs_gaps_total.*reason="checkpoint_reset"')
 
+    # A checkpoint that cannot be read at all: the same, from the start (13.4.4).
+    Clear-Requests
+    $ck = Get-Checkpoint
+    [void](& icacls.exe $ck /deny "$([Environment]::UserName):(RD)" 2>&1)
+    Invoke-Forward
+    Test-Equal 'checkpoint unreadable: sent again' 'True' ([string]((Get-Received 'hello from chatty') -cne '0'))
+    # File.Replace keeps the old file's ACL, so the new checkpoint is denied
+    # too: given back here.
+    [void](& icacls.exe $ck /reset 2>&1)
+
+    # A forwarder state with failures and next_try that are not numbers: read
+    # as none, and the run goes ahead (13.4.3).
+    [System.IO.File]::AppendAllText($log, "$line after a damaged state`n")
+    Write-Text "$root\state\logs\forwarder.state" "[forwarder]`ndestination = ops`nfailures = many`nnext_try = soon`nchecked_epoch = 0`ntotal = 0`n"
+    Clear-Requests
+    Invoke-Tick
+    $fs = [System.IO.File]::ReadAllText("$root\state\logs\forwarder.state")
+    Test-Equal 'damaged state: sent' '1' (Get-Received 'after a damaged state')
+    Test-Equal 'damaged state: no failures' 'True' ([string]($fs -cmatch '(?m)^failures = 0$'))
+    Test-Equal 'damaged state: no backoff' 'True' ([string]($fs -cmatch '(?m)^next_try = 0$'))
+
     # A file replaced under its checkpoint.
     Clear-Requests
     [System.IO.File]::WriteAllText($log, "$line a new first line`n")

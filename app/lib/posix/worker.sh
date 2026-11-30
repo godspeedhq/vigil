@@ -568,23 +568,25 @@ vigil_worker() {
     elif [ ! -d "$VIGIL_CMD_CWD" ]; then
         reason="working directory not found: $VIGIL_CMD_CWD"
     else
-        case $prog in
-            */*)
-                if [ ! -e "$prog" ]; then reason="not found: $prog"
-                elif [ ! -x "$prog" ] || [ -d "$prog" ]; then reason="not executable: $prog"
-                fi
-                ;;
-            *) command -v "$prog" > /dev/null 2>&1 || reason="not found: $prog" ;;
-        esac
-        # The job's own file must exist too, whatever runs it.
+        # The job's own file first, whatever runs it, as Worker.ps1 checks:
+        # a pack's job that is not here then names the pack, not its runner.
         _vigil_wk_get "job.$_vw_job" file ''
         local jobfile=$_vw_value
         _vigil_cmd_path "$_vw_value" posix "$_vw_root"
         [ -n "$_vw_script" ] && _vc_path=$_vw_script
-        if [ -z "$reason" ] && [ ! -f "$_vc_path" ]; then
+        if [ ! -f "$_vc_path" ]; then
             reason="file not found: $_vc_path"
             # A pack's job: whether the pack is here, and has it (backlog 67).
             if [ -z "$_vw_script" ] && vigil_pack_missing "$_vw_root" "$jobfile"; then reason="$reason ($_vc_pack_why)"; fi
+        else
+            case $prog in
+                */*)
+                    if [ ! -e "$prog" ]; then reason="not found: $prog"
+                    elif [ ! -x "$prog" ] || [ -d "$prog" ]; then reason="not executable: $prog"
+                    fi
+                    ;;
+                *) command -v "$prog" > /dev/null 2>&1 || reason="not found: $prog" ;;
+            esac
         fi
     fi
 

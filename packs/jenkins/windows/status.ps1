@@ -85,14 +85,14 @@ $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 # (a reading), 'forbidden' when this user may not read it; exits 1 when it
 # answers wrong, saying why.
 function Get-Json([string]$path) {
-    try { $r = Invoke-WebRequest -Uri ($url + $path) -Headers $headers -UseBasicParsing -TimeoutSec 60 }
+    try { $r = Invoke-WebRequest -Uri ($url + $path) -Headers $headers -UseBasicParsing -TimeoutSec 30 }
     catch {
         $resp = $_.Exception.Response
         if (-not $resp) { return 'down' }
         $code = [int]$resp.StatusCode
         if ($code -eq 401) { Write-Output 'metric up 0'; [Console]::Error.WriteLine('status: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong'); exit 1 }
         if ($code -eq 403) { return 'forbidden' }
-        Write-Output 'metric up 0'; [Console]::Error.WriteLine("status: $url$path answered HTTP $code"); exit 1
+        if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine("status: $url$path answered HTTP $code"); exit 1
     }
     if (-not $r.Headers['X-Jenkins']) {
         Write-Output 'metric up 0'; [Console]::Error.WriteLine("status: $url answers, but not as Jenkins (no X-Jenkins header)"); exit 1
@@ -123,7 +123,7 @@ function Full-Name([string]$u) {
 function Num([double]$v, [string]$f = '0') { return $v.ToString($f, $inv) }
 
 $j = Read-Page '/api/json?tree=quietingDown'
-Write-Output 'metric up 1'
+Write-Output 'metric up 1'; $script:UpSaid = $true
 $v = if ($script:jenkinsVersion -match '^([0-9][0-9.]*)') { $Matches[1] } else { 'unknown' }
 Write-Output "metric version 1 version=$v"
 Write-Output "metric quieting_down $(if ($j.quietingDown) { 1 } else { 0 })"

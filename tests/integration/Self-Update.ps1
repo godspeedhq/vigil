@@ -540,6 +540,7 @@ try {
     Test-Equal 'notice: asks in the background' 'True' ([string]$r.Text.StartsWith('Vigil 0.0.1-it'))
     for ($i = 0; $i -lt 150 -and -not (Test-Path -LiteralPath "$work\vigil-update-check"); $i++) { Start-Sleep -Milliseconds 200 }
     Test-Equal 'notice: names the new version' 'True' ([string](Invoke-Vigil version).Text.Contains('Vigil 0.0.2-it is available'))
+    Test-Equal 'notice: precheck names it too' 'True' ([string](Invoke-Vigil precheck).Text.Contains('Vigil 0.0.2-it is available'))
     $env:VIGIL_NO_UPDATE_CHECK = '1'
     Test-Equal 'notice: can be turned off' 'False' ([string](Invoke-Vigil version).Text.Contains('is available'))
     Remove-Item Env:\VIGIL_NO_UPDATE_CHECK

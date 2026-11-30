@@ -30,7 +30,8 @@
 #   term               the queue's Raft term: it rises at each election
 #                      of a new leader, tagged node=<its name>,
 #                      vhost=<its vhost>, queue=<its name> and
-#                      role=<leader or follower> (the metadata store:
+#                      role=<leader or follower; member when the page
+#                      does not say> (the metadata store:
 #                      system=rabbit_khepri)
 #   commit_latency_seconds  how long the last command took to commit
 #   commit_lag         log entries written here and not yet committed
@@ -141,7 +142,7 @@ while IFS= read -r entry; do
         END {
             k = 0; lead = 0
             for (q in has) {
-                # Of RabbitMQ own Raft systems, the members (Khepri), not its log writers.
+                # Of RabbitMQ'"'"'s own Raft systems, the members (Khepri), not its log writers.
                 if (index(q, "system" SUBSEP) == 1 && !((q, "term") in v)) continue
                 k++; qs[k] = q
                 lag[k] = (v[q, "last_written_index"] - v[q, "commit_index"]) + (v[q, "commit_index"] - v[q, "last_applied"])

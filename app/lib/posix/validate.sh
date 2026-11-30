@@ -1092,18 +1092,13 @@ vigil_config_validate() {
                 # Required keys (13.4.1).
                 req='destination'
                 if [ "$kind" = log_destination ]; then
-                    req='type endpoint'
-                    i=${VIGIL_CFG_SEC_FIRST[$si]}
-                    n=$((i + VIGIL_CFG_SEC_COUNT[si]))
-                    while [ "$i" -lt "$n" ]; do
-                        if [ "${VIGIL_CFG_KEY[$i]}" = type ]; then
-                            case ${VIGIL_CFG_VALUE[$i]} in
-                                splunk) req='type endpoint token' ;;
-                                datadog) req='type endpoint api_key' ;;
-                            esac
-                        fi
-                        i=$((i + 1))
-                    done
+                    # By the first type, as for every key set twice.
+                    _vigil_val_first "$si" type
+                    case $_vv_first in
+                        splunk) req='type endpoint token' ;;
+                        datadog) req='type endpoint api_key' ;;
+                        *) req='type endpoint' ;;
+                    esac
                 fi
                 for key in $req; do
                     case $seen in

@@ -1,0 +1,57 @@
+metric up 1
+metric jobs 8
+metric failing 2
+metric unstable 1
+metric aborted 0
+metric disabled 1
+metric never_built 3
+metric building 1
+metric in_queue 1
+metric builds_last_hour 6
+metric failures_last_hour 2
+metric job_failing 1 job=fail
+metric job_unstable 0 job=fail
+metric health_score 0 job=fail
+metric success_rate_pct 0 job=fail
+metric builds_since_success 1 job=fail
+metric last_failure_age_seconds 27 job=fail
+metric last_build_age_seconds 27 job=fail
+metric last_duration_seconds 0 job=fail
+metric job_failing 1 job=team/nightly
+metric job_unstable 0 job=team/nightly
+metric health_score 0 job=team/nightly
+metric success_rate_pct 0 job=team/nightly
+metric builds_since_success 1 job=team/nightly
+metric last_failure_age_seconds 27 job=team/nightly
+metric last_build_age_seconds 27 job=team/nightly
+metric last_duration_seconds 0 job=team/nightly
+metric job_failing 0 job=unstable
+metric job_unstable 1 job=unstable
+metric health_score 100 job=unstable
+metric success_rate_pct 0 job=unstable
+metric builds_since_success 0 job=unstable
+metric last_success_age_seconds 27 job=unstable
+metric last_build_age_seconds 27 job=unstable
+metric last_duration_seconds 2 job=unstable
+metric job_failing 0 job=disabled
+metric job_unstable 0 job=disabled
+metric job_failing 0 job=never
+metric job_unstable 0 job=never
+metric job_failing 0 job=waiting
+metric job_unstable 0 job=waiting
+metric job_failing 0 job=pass
+metric job_unstable 0 job=pass
+metric health_score 100 job=pass
+metric success_rate_pct 100 job=pass
+metric builds_since_success 0 job=pass
+metric last_success_age_seconds 27 job=pass
+metric last_build_age_seconds 27 job=pass
+metric last_duration_seconds 0 job=pass
+metric job_failing 0 job=slow
+metric job_unstable 0 job=slow
+metric health_score 100 job=slow
+metric success_rate_pct 100 job=slow
+metric builds_since_success 1 job=slow
+metric last_success_age_seconds 26 job=slow
+metric last_build_age_seconds 23 job=slow
+metric jobs_not_shown 0

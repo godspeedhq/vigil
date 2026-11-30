@@ -1,0 +1,16 @@
+# TYPE big_total counter
+big_total{host="db01"} 9007199254740994
+# TYPE dash gauge
+dash{host="db01"} 5-
+# TYPE down_total counter
+down_total{host="db01"} -2
+# TYPE huge_total counter
+huge_total{host="db01"} 100000000000000000000000000000000
+# TYPE lone gauge
+lone{host="db01"} -
+# TYPE neg_total counter
+neg_total{host="db01"} 0
+# TYPE odd_total counter
+odd_total{host="db01"} 2
+# TYPE twice gauge
+twice{host="db01",k="a",k="b"} 1

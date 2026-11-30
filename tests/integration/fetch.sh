@@ -165,8 +165,9 @@ EOF
 }
 
 local_config() {
-    local every=''
+    local every='' limit=''
     [ -z "${3-}" ] || every="check_every = $3"
+    [ -z "${4-}" ] || limit="timeout = $4"
     base_config
     cat <<EOF
 [source.ops]
@@ -174,6 +175,7 @@ type = git
 url  = ${1:-$url/ops.git}
 ref  = ${2:-v1}
 $every
+$limit
 
 [source.files]
 type         = https
@@ -261,6 +263,12 @@ check "git: run from the cache" 'from_git: succeeded|metric hello 1' "$(run from
 check "https: run from the cache" 'from_https: succeeded|metric single 2' "$(run from_https)"
 check "https: the header was sent" yes "$(yes_no grep -q "\"X-Token\": \"$token\"" "$root/mock/requests.log")"
 check "local: run from the cache" 'from_local: succeeded|metric local 3' "$(run from_local)"
+# A script line of the activation record with a field missing names no
+# script: the job is not run from what is left of it.
+cp "$root/state/config.active" "$root/active.saved"
+sed 's/^\(script *= *ops [^ ]*\) [0-9a-f]\{64\} /\1 /' "$root/active.saved" > "$root/state/config.active"
+check "short record line: no script named" yes "$(vigil run from_git 2>&1 | grep -q 'is not fetched yet' && echo yes || echo no)"
+cp "$root/active.saved" "$root/state/config.active"
 check "precheck once fetched" 0 "$(vigil precheck > /dev/null 2>&1; echo $?)"
 
 # A pinned script that changed in its source: the verified copy stays.
@@ -324,6 +332,27 @@ check "symlink: revision unchanged" "$rev2" "$(revision)"
 local_config "$url/ops.git" v2 > "$root/config/vigil.config"
 fetch
 check "back to v2" "$rev2" "$(revision)"
+
+# Unpacking is bounded by the source's timeout too (16.5): a git whose
+# archive never ends is stopped, and the last valid configuration stays.
+printf 'slow\n' > "$root/work/checks/slow.txt"
+publish slow vslow
+realgit=$(command -v git)
+mkdir -p "$root/fakebin"
+cat > "$root/fakebin/git" <<EOF
+#!/bin/sh
+for a in "\$@"; do [ "\$a" = archive ] && exec sleep 30; done
+exec "$realgit" "\$@"
+EOF
+chmod +x "$root/fakebin/git"
+local_config "$url/ops.git" vslow '' 3s > "$root/config/vigil.config"
+PATH="$root/fakebin:$PATH" fetch
+check "slow archive: fetch failed" failed "$(fetch_status)"
+check "slow archive: timed out" yes "$(fetch_reason | grep -q 'timed out after 3s' && echo yes || echo no)"
+check "slow archive: revision unchanged" "$rev2" "$(revision)"
+local_config "$url/ops.git" v2 > "$root/config/vigil.config"
+fetch
+check "back to v2 after the slow archive" "$rev2" "$(revision)"
 
 # The cache deleted: FILE MISSING until it is fetched again.
 rm -rf "$root/cache"

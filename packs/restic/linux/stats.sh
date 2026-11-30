@@ -119,20 +119,6 @@ rr() {
     exit 1
 }
 
-# epoch: awk's function from an RFC 3339 time (restic's, to the nanosecond,
-# with Z or an offset) to seconds since 1970, in any awk.
-epoch='
-function epoch(s,    y, mo, d, h, mi, se, rest, frac, off, days) {
-    y = substr(s, 1, 4) + 0; mo = substr(s, 6, 2) + 0; d = substr(s, 9, 2) + 0
-    h = substr(s, 12, 2) + 0; mi = substr(s, 15, 2) + 0; se = substr(s, 18, 2) + 0
-    rest = substr(s, 20); frac = 0; off = 0
-    if (match(rest, /^\.[0-9]+/)) { frac = ("0" substr(rest, 1, RLENGTH)) + 0; rest = substr(rest, RLENGTH + 1) }
-    if (rest ~ /^[+-][0-9][0-9]:[0-9][0-9]/) off = (substr(rest, 1, 1) == "-" ? -1 : 1) * (substr(rest, 2, 2) * 3600 + substr(rest, 5, 2) * 60)
-    if (mo <= 2) { y--; mo += 12 }
-    days = 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (mo - 3) + 2) / 5) + d - 719469
-    return days * 86400 + h * 3600 + mi * 60 + se + frac - off
-}'
-
 rr stats stats --mode raw-data --json
 awk '
     function num(r, k) { return match(r, "\"" k "\":[0-9.eE+-]+") ? substr(r, RSTART + length(k) + 3, RLENGTH - length(k) - 3) : "" }

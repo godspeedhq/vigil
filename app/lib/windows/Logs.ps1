@@ -285,7 +285,7 @@ function ConvertTo-VigilLogRecord {
         if ($cut) { $more += ',"truncated":"true"' }
         $m = ConvertTo-VigilLogText $msg
         if ($Type -ceq 'datadog') {
-            $at = if ($epoch -ge 0) { "`"timestamp`":${epoch}000," } else { '' }
+            $at = if ($epoch -ge 0) { "`"timestamp`":$($epoch * 1000)," } else { '' }
             $level = if ($sev) { "`"status`":`"$sev`"," } else { '' }
             return "{$Shared$at$level`"message`":`"$m`",$more}"
         }
@@ -294,7 +294,8 @@ function ConvertTo-VigilLogRecord {
         return "{$Shared$at`"event`":{$level`"message`":`"$m`",$more}}"
     }
     $sb = New-Object System.Text.StringBuilder
-    if ($epoch -ge 0) { [void]$sb.Append("{`"timeUnixNano`":`"${epoch}000000000`",") }
+    # The first second of 1970 is "0" too, not "0000000000".
+    if ($epoch -gt 0) { [void]$sb.Append("{`"timeUnixNano`":`"${epoch}000000000`",") }
     else { [void]$sb.Append('{"timeUnixNano":"0",') }
     switch -CaseSensitive ($sev) {
         'info' { [void]$sb.Append('"severityNumber":9,"severityText":"INFO",') }
@@ -436,7 +437,7 @@ function Select-VigilLogRevision {
     $n = $Hist.Count
     if ($n -eq 0) { return -1 }
     $i = $Cur
-    if ($Epoch -gt 0) {
+    if ($Epoch -ge 0) {
         # Lines come mostly in order: from the last one's, forward, then back.
         if ($i -lt 0) { $i = 0 }
         while ($i + 1 -lt $n -and $Hist[$i + 1].Epoch -le $Epoch) { $i++ }

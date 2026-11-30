@@ -50,8 +50,9 @@ _vigil_prom_event() {
     shift 4
     _vigil_prom_name "$name"
     name=$_vp_name
-    case $type:$value in
-        count:*[!0-9-]* | count:-*-* | count:) type=gauge ;;
+    # A whole number is digits, after one minus sign at most.
+    case $type:${value#-} in
+        count: | count:*[!0-9]*) type=gauge ;;
         count:*) type=counter; case $name in *_total) ;; *) name=${name}_total ;; esac ;;
         gauge:*) ;;
         *) return 0 ;;
@@ -121,12 +122,43 @@ vigil_prom_merge() {
             done < "$f"
         done
     } | awk -F '\t' '
+        # Whole numbers are added as digit strings, never as awk numbers:
+        # those are doubles, exact only up to 2^53. Prom.ps1 uses BigInteger.
+        # The digits of a whole number, without sign or leading zeros.
+        function digits(s) { sub(/^-/, "", s); sub(/^0+/, "", s); return s == "" ? "0" : s }
+        # -1, 0 or 1 as digit string a is less than, equal to or more than b.
+        function cmp(a, b) {
+            if (length(a) != length(b)) return length(a) < length(b) ? -1 : 1
+            return ("x" a) < ("x" b) ? -1 : (("x" a) > ("x" b) ? 1 : 0)
+        }
+        # a + b, or a - b with a >= b, for digit strings.
+        function addsub(a, b, sign,   r, c, i, j, d) {
+            r = ""; c = 0
+            for (i = length(a); i >= 1; i--) {
+                j = i - length(a) + length(b)
+                d = substr(a, i, 1) + sign * (j >= 1 ? substr(b, j, 1) : 0) + c
+                c = d < 0 ? -1 : (d > 9 ? 1 : 0)
+                r = (d - 10 * c) r
+            }
+            if (c > 0) r = c r
+            return digits(r)
+        }
+        function add(a, b,   na, nb, r) {
+            na = a ~ /^-/; nb = b ~ /^-/
+            a = digits(a); b = digits(b)
+            if (na == nb) { r = cmp(a, b) < 0 ? addsub(b, a, 1) : addsub(a, b, 1) }
+            else if (cmp(a, b) >= 0) { r = addsub(a, b, -1) }
+            else { r = addsub(b, a, -1); na = nb }
+            return (na && r != "0" ? "-" : "") r
+        }
         # Aggregate per series: a counter sums, a gauge keeps its latest value.
+        # A counter that does not hold a whole number (only an edited file
+        # can give it one) starts again from the count.
         {
             key = $1 "\t" $2
             if (!(key in type)) { order[++n] = key; type[key] = $3 }
-            if ($3 == "counter" && $5 == "event" && (key in value)) {
-                value[key] = sprintf("%.0f", value[key] + $4)
+            if ($3 == "counter" && $5 == "event" && (key in value) && value[key] ~ /^-?[0-9]+$/) {
+                value[key] = add(value[key], $4)
             } else {
                 value[key] = $4
             }

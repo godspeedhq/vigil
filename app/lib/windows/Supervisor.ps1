@@ -740,7 +740,11 @@ function Invoke-VigilSupervisor {
         if (-not $proven) { return $false }
         $marker = Join-Path $sv.State "locks\$Job.$RunId.timeout"
         if (-not [System.IO.File]::Exists($marker)) {
-            Write-VigilFileAtomic -Path $marker -Text "term_epoch = $($sv.Epoch)`n"
+            # The run is ended whether or not its marker can be written: without
+            # one its worker records how the job ended, not that it timed out,
+            # and the tree is ended again each tick, as supervisor.sh does.
+            try { Write-VigilFileAtomic -Path $marker -Text "term_epoch = $($sv.Epoch)`n" }
+            catch { & $log 'WARN' "job ${Job}: run ${RunId}: its timeout marker could not be written (a full disk?); its process tree is ended all the same" }
             & $log 'WARN' "job ${Job}: run $RunId passed max_runtime; ending its process tree"
         }
         # Repeated on every tick past the deadline, each time only after the proof

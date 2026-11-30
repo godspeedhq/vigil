@@ -17,6 +17,8 @@ fetch store:gcp_psc/api_key
 fetch store:gcp/a.b
 fetch store:gcp/db/v3
 fetch store:gcp/db/3/4
+# No secret name, which validation refuses (E_SECRET_REF): no request.
+fetch store:gcp
 # Failures.
 fail connect
 fetch store:gcp/db-password
@@ -33,4 +35,12 @@ reply 200 {"payload":{"data":"not base64!"}}
 fetch store:gcp/db-password
 reply 200 {"access_token":"t"}
 reply 200 {"name":"x"}
+fetch store:gcp/db-password
+# A value that is not UTF-8 text (Latin-1 bytes, a NUL) cannot be an
+# environment variable on every platform: refused, never changed.
+reply 200 {"access_token":"t"}
+reply 200 {"payload":{"data":"/HVi"}}
+fetch store:gcp/db-password
+reply 200 {"access_token":"t"}
+reply 200 {"payload":{"data":"YQBi"}}
 fetch store:gcp/db-password

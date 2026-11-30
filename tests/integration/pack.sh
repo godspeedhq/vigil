@@ -74,11 +74,13 @@ resign() {
     printf '[{"tag_name": "%s"}, {"tag_name": "v0.3.0"}]\n' "$1" > "$work/mock/www/api/releases/all"
 }
 
-# Writes pack base version $2 and jobs $3... in folder $1.
+# Writes pack base version $2 and jobs $3... in folder $1, with a folder
+# $DIR in it when set.
 make_pack() {
     local to=$1 pv=$2 j
     shift 2
     mkdir -p "$to"
+    [ -z "${DIR-}" ] || { mkdir -p "$to/$DIR" && printf 'x\n' > "$to/$DIR/note.txt"; }
     printf '[pack]\nversion = %s\nvigil = %s\ndescription = %s\n\n' "$pv" "${MIN:-0.0.1}" "${DESC:-For the test}" > "$to/pack.config"
     for j in "$@"; do
         printf '[job.%s]\nmetric_name = it.%s\nmetrics = up\nrun_every = %s\nmax_runtime = 30s\n\n' "$j" "$j" "${EVERY:-1h}" >> "$to/pack.config"
@@ -304,8 +306,16 @@ rm -rf "$root/packs/own"
 check 'one not installed' 'vigil: pack nosuch is not installed: vigil pack list|1' "$(vigil pack verify nosuch 2>&1)|$?"
 check 'a version is not asked for' 'vigil: pack verify checks the version installed here: vigil pack verify web|1' "$(vigil pack verify web@1.0.0 2>&1)|$?"
 check 'an option it does not know' 64 "$(vigil pack verify --all > /dev/null 2>&1; echo $?)"
+check 'and the usage names verify' 1 "$(vigil pack verify --all 2>&1 | grep -c 'pack enable <what> | disable <what> | verify \[<name>...\] \[--from <folder>\]')"
 # What it read, it did not change.
 check 'verify changes nothing' "$(cksum < "$root/packs/web/status.sh")" "$(vigil pack verify > /dev/null 2>&1; cksum < "$root/packs/web/status.sh")"
+# A folder in a pack is not one of its files, as Pack.ps1 counts them.
+DIR=docs publish packs-2026.01.05 deep 1.0.0 run
+vigil pack install deep > /dev/null 2>&1
+out=$(vigil pack verify deep 2>&1)
+rc=$?
+check 'a folder in the release is not a file' 'pack deep 1.0.0: its 2 files match packs-2026.01.05|0' "$(printf '%s' "$out" | lines)|$rc"
+vigil pack remove deep > /dev/null 2>&1
 
 printf 'Removing\n'
 vigil pack enable web > /dev/null 2>&1

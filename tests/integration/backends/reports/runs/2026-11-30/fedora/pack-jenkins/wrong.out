@@ -1,0 +1,2 @@
+status: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong
+metric up 0

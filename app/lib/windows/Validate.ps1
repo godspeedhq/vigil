@@ -1019,9 +1019,10 @@ function Test-VigilConfig {
                 # Required keys (13.4.1).
                 $needed = if ($kind -ceq 'log_destination') { @('type', 'endpoint') } else { @('destination') }
                 if ($kind -ceq 'log_destination') {
-                    $type = @($Parsed.Entries | Where-Object { $_.Section -ceq $name -and $_.Key -ceq 'type' } | ForEach-Object { $_.Value })
-                    if ($type -ccontains 'splunk') { $needed += 'token' }
-                    elseif ($type -ccontains 'datadog') { $needed += 'api_key' }
+                    # By the first type, as for every key set twice.
+                    $type = Get-VigilFirstValue $Parsed $sec 'type'
+                    if ($type -ceq 'splunk') { $needed += 'token' }
+                    elseif ($type -ceq 'datadog') { $needed += 'api_key' }
                 }
                 foreach ($k in $needed) {
                     if (-not $seen.Contains($k)) { & $report $sline 'E_KEY_REQUIRED' "[$name] needs '$k'"; break }

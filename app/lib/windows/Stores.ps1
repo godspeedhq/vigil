@@ -735,8 +735,14 @@ function Get-VigilGcpPayload {
     if ($data.Value -cnotmatch '^[A-Za-z0-9+/_-]*={0,2}$') { return @{ Ok = $false; Why = 'unexpected answer: payload.data is not base64' } }
     $b64 = $data.Value.Replace('-', '+').Replace('_', '/')
     while ($b64.Length % 4) { $b64 += '=' }
-    try { return @{ Ok = $true; Value = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) } }
+    try { $bytes = [Convert]::FromBase64String($b64) }
     catch { return @{ Ok = $false; Why = 'unexpected answer: payload.data is not base64' } }
+    # UTF-8 text without a NUL: what a variable holds alike on every
+    # platform, so a value is passed on exactly as stored or not at all.
+    $text = $null
+    try { $text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($bytes) } catch { }
+    if ($null -eq $text -or $text.Contains([string][char]0)) { return @{ Ok = $false; Why = 'a value that is not UTF-8 text is not supported' } }
+    return @{ Ok = $true; Value = $text }
 }
 
 # GCP Secret Manager.
