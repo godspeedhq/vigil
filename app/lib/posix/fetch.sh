@@ -73,7 +73,9 @@ vigil_active_read() {
             config) VIGIL_ACT_CONFIG="$1/configs/$value.config" ;;
             script)
                 # <source> <entry> <sha256> <file>: the file last, since it
-                # may hold spaces.
+                # may hold spaces. A line with a field missing names no
+                # script.
+                case $value in *' '*' '*' '*) ;; *) continue ;; esac
                 VIGIL_ACT_SRC[${#VIGIL_ACT_SRC[@]}]=${value%% *}
                 rest=${value#* }
                 VIGIL_ACT_ENTRY[${#VIGIL_ACT_ENTRY[@]}]=${rest%% *}
@@ -346,8 +348,13 @@ _vigil_fetch_git() {
     fi
     rm -rf "$tree" "$_vf_st/tree.tar"
     mkdir -p "$tree"
-    if ! git --git-dir="$mirror" -c core.autocrlf=false archive --format=tar -o "$_vf_st/tree.tar" "$commit" 2> "$_vf_st/err" ||
-        ! tar -xf "$_vf_st/tree.tar" -C "$tree" 2> "$_vf_st/err"; then
+    _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" git --git-dir="$mirror" -c core.autocrlf=false archive --format=tar -o "$_vf_st/tree.tar" "$commit"
+    rc=$?
+    if [ "$rc" -eq 124 ]; then
+        _vf_why="timed out after $_vfs_timeout"
+        return 1
+    fi
+    if [ "$rc" -ne 0 ] || ! tar -xf "$_vf_st/tree.tar" -C "$tree" 2> "$_vf_st/err"; then
         _vigil_fetch_first "$_vf_st/err"
         _vf_why="cannot unpack $commit: $_vf_line"
         return 1

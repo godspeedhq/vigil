@@ -263,6 +263,13 @@ run_every = 3650d
     Test-Equal 'https: run from the cache' 'from_https: succeeded|metric single 2' (Invoke-Run 'from_https')
     Test-Equal 'https: the header was sent' 'True' ([string]([System.IO.File]::ReadAllText("$root\mock\requests.log").Contains("`"X-Token`": `"$token`"")))
     Test-Equal 'local: run from the cache' 'from_local: succeeded|metric local 3' (Invoke-Run 'from_local')
+    # A script line of the activation record with a field missing names no
+    # script: the job is not run from what is left of it.
+    $activeFile = Join-Path $root 'state\config.active'
+    $saved = [System.IO.File]::ReadAllText($activeFile)
+    [System.IO.File]::WriteAllText($activeFile, ($saved -replace '(?m)^(script *= *ops [^ ]*) [0-9a-f]{64} ', '$1 '))
+    Test-Equal 'short record line: no script named' 'True' ([string](((Invoke-Vigil @('run', 'from_git')).Output -join ' ').Contains('is not fetched yet')))
+    [System.IO.File]::WriteAllText($activeFile, $saved)
     Test-Equal 'precheck once fetched' '0' ([string](Invoke-Vigil @('precheck')).Code)
 
     # A configuration that passed is recorded, so a check finding the same file
