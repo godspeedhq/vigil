@@ -139,9 +139,9 @@ $commandLibs = @{
     'self'           = @('Command', 'Config', 'Fetch', 'Secrets', 'SelfUpdate', 'Service', 'Stores', 'Worker')
     'service'        = @('Command', 'Config', 'Doctor', 'Effective', 'Fetch', 'Format', 'Precheck', 'Schedule', 'Secrets', 'SelfUpdate', 'Service', 'Stores', 'Validate', 'Worker')
     'start'          = @('Command', 'Config', 'Fetch', 'Schedule', 'SelfUpdate', 'Service', 'Validate', 'Worker')
-    'status'         = @('Command', 'Config', 'Fetch', 'Schedule', 'SelfUpdate', 'Service', 'Validate', 'Worker')
+    'status'         = @('Command', 'Config', 'Doctor', 'Fetch', 'Schedule', 'SelfUpdate', 'Service', 'Validate', 'Worker')
     'stop'           = @('Command', 'Config', 'Fetch', 'Schedule', 'SelfUpdate', 'Service', 'Validate', 'Worker')
-    'supervise'      = @('Command', 'Config', 'Effective', 'Fetch', 'Format', 'Logs', 'Precheck', 'Recovery', 'Schedule', 'SelfUpdate', 'Supervisor', 'Validate', 'Worker')
+    'supervise'      = @('Command', 'Config', 'Doctor', 'Effective', 'Fetch', 'Format', 'Logs', 'Precheck', 'Recovery', 'Schedule', 'SelfUpdate', 'Supervisor', 'Validate', 'Worker')
     'uninstall'      = @('Command', 'Config', 'Fetch', 'Schedule', 'SelfUpdate', 'Service', 'Supervisor', 'Validate', 'Worker')
     'version'        = @('Command', 'Config', 'SelfUpdate', 'Worker')
 }
@@ -403,6 +403,11 @@ switch ($Command) {
         if ($Job -or $Rest) { Exit-Usage }
         try { Get-VigilServiceStatus -Root $Root }
         catch { [Console]::Error.WriteLine("vigil: $($_.Exception.Message)"); exit 1 }
+        # Every run starts a Windows PowerShell; without .NET's native
+        # images each start compiles .NET itself (16.7). Once, not with
+        # --watch: under PowerShell 7 the check starts one.
+        $ni = Test-VigilNativeImages
+        if (-not $ni.Ok) { [Console]::Error.WriteLine("warning: $($ni.Text)") }
         Show-VigilUpdateNotice -Root $Root -App $app
         exit 0
     }

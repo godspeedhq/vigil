@@ -185,6 +185,21 @@ Windows PowerShell 5.1 is enough. It's built into Windows 10 and 11 and Windows 
 
 In user mode nothing restarts Vigil if it stops, so use system mode on a server. Afterwards, close every terminal window, all of Windows Terminal included, and open a new one: Windows Terminal hands each new tab the `PATH` it started with, so `vigil` is not found until it restarts.
 
+**If Vigil keeps the CPU busy on a Windows server,** check .NET's native images first. Every run starts Windows PowerShell, which normally takes about a third of a second. Without the native images each start compiles .NET itself first, which takes seconds of CPU, and a server running the base pack can sit at 100% for most of every minute. A fresh Windows Server install doesn't have them yet. A .NET update through Windows Update throws them away and queues new ones for when the machine is idle, which a machine kept busy may never be. `vigil doctor` checks for this. The supervisor logs a warning when it starts, and `vigil status` shows one:
+
+```text
+warning: Windows PowerShell starts without .NET's native images: every start compiles .NET itself; ...
+```
+
+To build them, run this once from an elevated prompt. It takes a few minutes:
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\ngen.exe" executeQueuedItems
+& "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\ngen.exe" executeQueuedItems
+```
+
+Then `vigil doctor` should show `powershell.exe` starting in well under a second. On a Server 2025 test machine without them, each start cost 6.3 s of CPU.
+
 ### Check that it works
 
 ```sh
