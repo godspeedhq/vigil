@@ -69,7 +69,7 @@
                on it does not work (the reason is in Jenkins' log).
 
     Requires: Windows PowerShell 5.1 or PowerShell 7
-    Exit code: 0 on success, Jenkins up or down; 1 if a setting is wrong, the login is refused, or the address is not Jenkins
+    Exit code: 0 on success, Jenkins up or down; 1 if a setting is wrong, the login is refused, the address is not Jenkins, or the update sites cannot be read once the plugins were
 #>
 
 $ErrorActionPreference = 'Stop'
@@ -96,7 +96,7 @@ function Get-Json([string]$path) {
         $code = [int]$resp.StatusCode
         if ($code -eq 401) { Write-Output 'metric up 0'; [Console]::Error.WriteLine('plugins: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong'); exit 1 }
         if ($code -eq 403) { return 'forbidden' }
-        Write-Output 'metric up 0'; [Console]::Error.WriteLine("plugins: $url$path answered HTTP $code"); exit 1
+        if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine("plugins: $url$path answered HTTP $code"); exit 1
     }
     if (-not $r.Headers['X-Jenkins']) {
         Write-Output 'metric up 0'; [Console]::Error.WriteLine("plugins: $url answers, but not as Jenkins (no X-Jenkins header)"); exit 1
@@ -129,7 +129,7 @@ function Num([double]$v, [string]$f = '0') { return $v.ToString($f, $inv) }
 $p = Get-Json '/pluginManager/api/json?depth=1&tree=plugins[shortName,version,active,enabled,hasUpdate,pinned,bundled,deleted,downgradable]'
 if ($p -is [string] -and $p -eq 'down') { Write-Output 'metric up 0'; exit 0 }
 if ($p -is [string] -and $p -eq 'forbidden') { Write-Output 'metric up 1'; Write-Output 'metric readable 0'; exit 0 }
-Write-Output 'metric up 1'
+Write-Output 'metric up 1'; $script:UpSaid = $true
 Write-Output 'metric readable 1'
 $all = @($p.plugins | Where-Object { $_ })
 $upd = @($all | Where-Object { $_.hasUpdate })
@@ -146,9 +146,9 @@ foreach ($x in ($upd | Select-Object -First 100)) { Write-Output "metric update 
 foreach ($x in ($ina | Select-Object -First 100)) { Write-Output "metric inactive_plugin 1 plugin=$(Safe $x.shortName) version=$(Safe $x.version)" }
 Write-Output "metric updates_not_shown $([Math]::Max(0, $upd.Count - 100))"
 $u = Get-Json '/updateCenter/api/json?tree=sites[id,hasUpdates]'
-if ($u -isnot [string]) {
-    $sites = @($u.sites | Where-Object { $_ })
-    Write-Output "metric sites $($sites.Count)"
-    Write-Output "metric sites_with_updates $(@($sites | Where-Object { $_.hasUpdates }).Count)"
-}
+if ($u -is [string] -and $u -eq 'down') { [Console]::Error.WriteLine('plugins: Jenkins did not answer for /updateCenter: the update sites are left out'); exit 1 }
+if ($u -is [string] -and $u -eq 'forbidden') { [Console]::Error.WriteLine('plugins: this user may not read /updateCenter: the update sites are left out'); exit 1 }
+$sites = @($u.sites | Where-Object { $_ })
+Write-Output "metric sites $($sites.Count)"
+Write-Output "metric sites_with_updates $(@($sites | Where-Object { $_.hasUpdates }).Count)"
 exit 0

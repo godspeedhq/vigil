@@ -69,7 +69,8 @@
 #
 # Requires: bash, curl and jq
 # Exit code: 0 on success, Jenkins up or down; 1 if curl or jq is missing,
-#   a setting is wrong, the login is refused, or the address is not Jenkins
+#   a setting is wrong, the login is refused, the address is not Jenkins, or
+#   the update sites cannot be read once the plugins were
 
 set -u
 
@@ -147,7 +148,11 @@ jq -r "$defs"'
     ([$p[] | select(.active | not)][0:100][] | "metric inactive_plugin 1 plugin=\(.shortName | safe) version=\(.version | safe)"),
     "metric updates_not_shown \([([$p[] | select(.hasUpdate)] | length) - 100, 0] | max)"
 ' "$work/body" || exit 1
-if get '/updateCenter/api/json?tree=sites[id,hasUpdates]'; then
-    jq -r '"metric sites \(.sites | length)", "metric sites_with_updates \([.sites[] | select(.hasUpdates)] | length)"' "$work/body" || exit 1
-fi
+get '/updateCenter/api/json?tree=sites[id,hasUpdates]'
+case $? in
+    0) jq -r '"metric sites \(.sites | length)", "metric sites_with_updates \([.sites[] | select(.hasUpdates)] | length)"' "$work/body" || exit 1 ;;
+    2) echo "plugins: Jenkins did not answer for /updateCenter: the update sites are left out" >&2; exit 1 ;;
+    3) echo "plugins: this user may not read /updateCenter: the update sites are left out" >&2; exit 1 ;;
+    *) exit 1 ;;
+esac
 exit 0
