@@ -616,6 +616,23 @@ sleep 3; vtick; sleep 2; vtick; sleep 1; vtick
 check 'the configuration waits for its first fetch' yes "$(grep -qx '  waiting for the first fetch' "$vroot/logs/supervisor/jobs.log" && echo yes || echo no)"
 check 'a run in progress is still held to its max_runtime' timed_out "$(vstatus long)"
 
+printf 'A timeout marker that cannot be written: the run is stopped all the same\n'
+vnew 1s
+printf 'sleep 30\n' > "$vroot/scripts/long.sh"
+printf '\n[job.long]\nfile = scripts/long.sh\nrun_every = 2s\nmax_runtime = 2s\n' >> "$vcfg"
+vtick; sleep 2; vtick
+vwait_running long
+chmod a-w "$vroot/state/locks"
+if [ "$(id -u)" = 0 ] || : 2> /dev/null > "$vroot/state/locks/probe"; then
+    rm -f "$vroot/state/locks/probe"
+    printf '  SKIP  a marker that cannot be written: the directory can be written all the same\n'
+else
+    i=0; while [ "$(vstatus long)" = running ] && [ "$i" -lt 20 ]; do sleep 1; vtick; i=$((i + 1)); done
+    check 'marker not writable: it is said' yes "$([ "$(vlog | grep -c 'job long: run .*: its timeout marker could not be written')" -ge 1 ] && echo yes || echo no)"
+    check 'and the run is stopped all the same' yes "$([ "$(vstatus long)" != running ] && echo yes || echo no)"
+fi
+chmod u+w "$vroot/state/locks"
+
 printf 'A source added that cannot be fetched yet: what was running goes on\n'
 vnew 1s
 printf 'exit 0\n' > "$vroot/scripts/ok.sh"

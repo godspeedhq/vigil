@@ -492,8 +492,8 @@ function Copy-VigilJobText {
 }
 
 # Writes a job's output to its log, one "<prefix> <line>" each, a piece at a
-# time: lines end at LF, a line's trailing CRs are dropped, and empty lines at
-# the very end are left out.
+# time: lines end at LF and a line's trailing CRs are dropped. Every line is
+# kept, empty ones at the end too, as worker.sh keeps them (13.1).
 function Write-VigilJobLines {
     param([string]$Path, $Encoding, [string]$Prefix, $Writer)
     if (-not $Encoding -or -not [System.IO.File]::Exists($Path)) { return }
@@ -501,27 +501,15 @@ function Write-VigilJobLines {
     try {
         $buf = New-Object char[] 65536
         $carry = ''
-        # Empty lines are held back until a line with text follows them.
-        $blank = 0
-        $any = $false
-        $wrote = $false
         while (($n = $reader.Read($buf, 0, $buf.Length)) -gt 0) {
-            $any = $true
             $parts = ($carry + [string]::new($buf, 0, $n)).Split("`n")
             $carry = $parts[$parts.Count - 1]
             for ($i = 0; $i -lt $parts.Count - 1; $i++) {
-                if ($parts[$i].Length -eq 0) { $blank++; continue }
-                for (; $blank -gt 0; $blank--) { $Writer.Write("$Prefix `r`n") }
                 $Writer.Write("$Prefix $($parts[$i].TrimEnd("`r"))`r`n")
-                $wrote = $true
             }
         }
-        if ($carry.Length -gt 0) {
-            for (; $blank -gt 0; $blank--) { $Writer.Write("$Prefix `r`n") }
-            $Writer.Write("$Prefix $($carry.TrimEnd("`r"))`r`n")
-        }
-        # Output of nothing but line ends is one empty line.
-        elseif ($any -and -not $wrote) { $Writer.Write("$Prefix `r`n") }
+        # A last line with no line end.
+        if ($carry.Length -gt 0) { $Writer.Write("$Prefix $($carry.TrimEnd("`r"))`r`n") }
     }
     finally { $reader.Dispose() }
 }
@@ -720,7 +708,8 @@ function Invoke-VigilWorker {
             $state.job_name = $state.worker_name
             $state.job_start = $state.worker_start
         }
-        Write-VigilStateFile -Path $statePath -Fields $state
+        # A state that cannot be written does not stop the run, as in worker.sh.
+        try { Write-VigilStateFile -Path $statePath -Fields $state } catch { }
         [System.IO.File]::AppendAllText($log, "$($now.Iso) $RunId run start`r`n")
         try {
             if ($Job -ceq 'vigil_fetch') { $r = Invoke-VigilFetch -Ctx $ctx -HostName $hostName -Root $Root -Log $log -RunId $RunId }
@@ -741,7 +730,7 @@ function Invoke-VigilWorker {
         $state.ended_at = $now.Iso
         $state.duration_seconds = $duration
         $state.cpu_seconds = Get-VigilRunCpu
-        Write-VigilStateFile -Path $statePath -Fields $state
+        try { Write-VigilStateFile -Path $statePath -Fields $state } catch { }
         $why = if ($r.Reason) { " ($($r.Reason))" } else { '' }
         [System.IO.File]::AppendAllText($log, "$($now.Iso) $RunId run end $status$why in ${duration}s, cpu $($state.cpu_seconds)s`r`n")
         $tokenStream.Dispose()
@@ -806,8 +795,11 @@ function Invoke-VigilWorker {
         worker_name    = "$($self.ProcessName).exe"
         worker_start   = ConvertTo-VigilEpoch $self.StartTime
     }
-    Write-VigilStateFile -Path $statePath -Fields $state
     $logLines = New-Object System.Text.StringBuilder
+    # The run goes on when its state cannot be written (a full disk): its
+    # token still says it is alive, and its events and log say how it ended.
+    try { Write-VigilStateFile -Path $statePath -Fields $state }
+    catch { [void]$logLines.Append("$($now.Iso) $RunId state not written (a full disk?): the run goes on, held by its token`r`n") }
     [void]$logLines.Append("$($now.Iso) $RunId run start`r`n")
     [System.IO.File]::AppendAllText($log, $logLines.ToString())
 
@@ -884,7 +876,8 @@ function Invoke-VigilWorker {
             # ownership is checked against before any kill (11.5).
             try { $state.job_name = "$($p.ProcessName).exe" } catch { $state.job_name = [System.IO.Path]::GetFileName($cmd.Program) }
             try { $state.job_start = ConvertTo-VigilEpoch $p.StartTime } catch { $state.job_start = '' }
-            Write-VigilStateFile -Path $statePath -Fields $state
+            # Not written, the job is still waited for, as worker.sh waits.
+            try { Write-VigilStateFile -Path $statePath -Fields $state } catch { }
             $p.WaitForExit()
             try { $jobCpu = $p.TotalProcessorTime.TotalSeconds } catch { }
             try { $outTask.Wait(); $errTask.Wait() }
@@ -931,13 +924,18 @@ function Invoke-VigilWorker {
     $state.invalid_lines = $output.Invalid
     $state.dropped_lines = $output.Dropped
     $state.spool_file = $stem
-    Write-VigilStateFile -Path $statePath -Fields $state
+    # Said in the job's log when it cannot be written: the state then still
+    # says running, and the supervisor takes the outcome from the spool
+    # file, under this run's id (11.3).
+    $stateLost = $false
+    try { Write-VigilStateFile -Path $statePath -Fields $state } catch { $stateLost = $true }
     Invoke-VigilFault 'worker.after_state'
     # The job log (13.1): its output, then how it ended.
     $writer = New-Object System.IO.StreamWriter($log, $true, (New-Object System.Text.UTF8Encoding $false))
     try {
         Write-VigilJobLines -Path $out -Encoding (New-Object System.Text.UTF8Encoding $false) -Prefix "$($now.Iso) $RunId out" -Writer $writer
         Write-VigilJobLines -Path $rawErr -Encoding $errEncoding -Prefix "$($now.Iso) $RunId err" -Writer $writer
+        if ($stateLost) { $writer.Write("$($now.Iso) $RunId final state not written (a full disk?): the outcome is in the spool file`r`n") }
         $cpu = ", cpu $($state.cpu_seconds)s"
         if ($reason) { $writer.Write("$($now.Iso) $RunId run end $outcome ($reason) in ${duration}s$cpu`r`n") }
         else { $writer.Write("$($now.Iso) $RunId run end $outcome in ${duration}s$cpu`r`n") }

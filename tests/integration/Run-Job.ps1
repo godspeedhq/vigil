@@ -72,6 +72,9 @@ Set-Content -LiteralPath (Join-Path $scripts 'env.ps1') -Value @(
 # (cmd.exe /c would not do: it splits its command line by its own rules,
 # 24.)
 Set-Content -LiteralPath (Join-Path $scripts 'sourced.txt') -Value @('metric sourced 1')
+# Empty lines at the end of the output are the job's too (13.1), ended by LF
+# alone, as most programs other than PowerShell's host end them.
+Set-Content -LiteralPath (Join-Path $scripts 'trailing.ps1') -Value @('[Console]::Out.Write("last`n`n`n")')
 
 Set-Content -LiteralPath (Join-Path $root 'config\vigil.config') -Value @"
 [vigil]
@@ -93,8 +96,25 @@ arg     = -NoProfile
 arg     = -Command
 arg     = Get-Content -LiteralPath '{file}'
 
+[runner.nosuch]
+command = C:\nonexistent\vigil-runner.exe
+
 [runners]
 .ps1 = ps
+
+[job.gone]
+file      = scripts\gone.ps1
+runner    = nosuch
+run_every = 5m
+
+[job.norunner]
+file      = scripts\fail.ps1
+runner    = nosuch
+run_every = 5m
+
+[job.trailing]
+file      = scripts\trailing.ps1
+run_every = 5m
 
 [job.sourced]
 file      = scripts\sourced.txt
@@ -200,6 +220,14 @@ Test-Equal 'env passes env, run id and arguments' "env.greeting_len 5`nenv.run_i
 Test-Run 'needs_env' 2 'failed' 'missing environment variable VIGIL_IT_SURELY_UNSET'
 Test-Run 'missing' 2 'failed' "file not found: $root\scripts\missing.ps1"
 Test-Equal 'missing failures event has no exit code' 'missing.failures 1 count instance=it job=missing env=test' (((Get-Events 'missing') -split "`n") | Where-Object { $_ -match 'failures' })
+# The job's file is checked before the program that would run it, so a
+# pack's job names the pack that is missing (backlog 67).
+Test-Run 'gone' 2 'failed' "file not found: $root\scripts\gone.ps1"
+Test-Run 'norunner' 2 'failed' 'not found: C:\nonexistent\vigil-runner.exe'
+
+Test-Run 'trailing' 0 'succeeded' ''
+$trailingLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\trailing') -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) })
+Test-Equal 'trailing: the empty lines at the end are logged' 'last||' ((@($trailingLog | Where-Object { $_ -cmatch '^\S+ \S+ out( |$)' } | ForEach-Object { $_ -creplace '^\S+ \S+ out ?', '' })) -join '|')
 
 # A run of a job that is in progress is refused.
 $fake = Join-Path $root 'state\locks\ok.20260101T000000Z-1.token'
@@ -221,6 +249,20 @@ $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 Test-Equal "spool not writable: the run's outcome is still recorded" 'succeeded' "$(Get-StateValue "$root\state\jobs\ok.state" 'status')"
 $okLog = (Get-ChildItem -LiteralPath "$root\logs\jobs\ok" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
 Test-Equal "spool not writable: the job's log says its events were lost" '1' ([string]([regex]::Matches($okLog, 'events not written to the spool')).Count)
+
+# A state that cannot be written does not stop the run: it goes on, its
+# events are spooled, and the job's log says so, at its start and its end
+# (12.3).
+$jobsDir = Join-Path $root 'state\jobs'
+Get-ChildItem -LiteralPath $incoming -Filter '*-fail-*.events' | Remove-Item -Force
+[void](icacls $jobsDir /deny "${me}:(WD,AD)" 2>&1)
+$r = Invoke-Vigil @('run', 'fail')
+[void](icacls $jobsDir /remove:d $me 2>&1)
+Test-Equal "state not writable: the run's outcome is its exit code" '2' "$($r.Code)"
+Test-Equal 'state not writable: its events are spooled' 'fail.failures 1 count instance=it job=fail env=test exit_code=2' (((Get-Events 'fail') -split "`n") | Where-Object { $_ -match 'failures' })
+$failLog = (Get-ChildItem -LiteralPath "$root\logs\jobs\fail" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+Test-Equal "state not writable: the job's log says so, at its start and its end" '1 1' ("$(([regex]::Matches($failLog, ' state not written \(a full disk\?\): the run goes on')).Count) " +
+    "$(([regex]::Matches($failLog, ' final state not written \(a full disk\?\)')).Count)")
 
 Remove-Item -Recurse -Force -LiteralPath $root
 Write-Host "$($script:pass) passed, $($script:fail) failed"

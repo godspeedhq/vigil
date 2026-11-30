@@ -86,6 +86,8 @@ cat > "$root/scripts/sourced.txt" <<'EOF'
 echo "metric sourced 1"
 case $0 in */sourced.txt) echo "metric appended 1" ;; *) echo "metric appended 0" ;; esac
 EOF
+# Empty lines at the end of the output are the job's too (13.1).
+printf 'printf "last\\n\\n\\n"\n' > "$root/scripts/trailing.sh"
 
 cat > "$root/config/vigil.config" <<'EOF'
 [vigil]
@@ -96,6 +98,23 @@ env = test
 
 [runner.sh]
 command = /bin/sh
+
+[runner.nosuch]
+command = /nonexistent/vigil-runner
+
+[job.gone]
+file      = scripts/gone.sh
+runner    = nosuch
+run_every = 5m
+
+[job.norunner]
+file      = scripts/fail.sh
+runner    = nosuch
+run_every = 5m
+
+[job.trailing]
+file      = scripts/trailing.sh
+run_every = 5m
 
 [runner.dot]
 command = /bin/sh
@@ -205,6 +224,14 @@ env.args 2" "$(events env | grep -e greeting_len -e run_id_set -e '\.args' | sed
 run needs_env 2 failed 'missing environment variable VIGIL_IT_SURELY_UNSET'
 run missing 2 failed "file not found: $root/scripts/missing.sh"
 check "missing failures event has no exit code" "missing.failures 1 count instance=it job=missing env=test" "$(events missing | grep failures)"
+# The job's file is checked before the program that would run it, so a
+# pack's job names the pack that is missing (backlog 67).
+run gone 2 failed "file not found: $root/scripts/gone.sh"
+run norunner 2 failed "not found: /nonexistent/vigil-runner"
+
+run trailing 0 succeeded ''
+check "trailing: the empty lines at the end are logged" "last||" \
+    "$(sed -n 's/^[^ ]* [^ ]* out \{0,1\}//p' "$root/logs/jobs/trailing/"*.log | tr '\n' '|' | sed 's/|$//')"
 
 # A run of a job that is in progress is refused.
 touch "$root/state/locks/ok.20260101T000000Z-1.token"
@@ -230,6 +257,23 @@ else
     check "spool not writable: the run's outcome is still recorded" succeeded "$(state_value "$root/state/jobs/ok.state" status)"
     check "spool not writable: the job's log says its events were lost" 1 "$(cat "$root"/logs/jobs/ok/2*.log | grep -c 'events not written to the spool')"
 fi
+
+# A state that cannot be written does not stop the run: it goes on, its
+# events are spooled, and the job's log says so, at its start and its end
+# (12.3). Where the mode is not kept (Git Bash), nothing can be shown.
+chmod a-w "$root/state/jobs"
+if [ "$(id -u)" = 0 ] || : 2> /dev/null > "$root/state/jobs/probe"; then
+    rm -f "$root/state/jobs/probe"
+    printf '  SKIP  a state that cannot be written: the directory can be written all the same\n'
+else
+    rm -f "$root/spool/incoming/"*-fail-*.events
+    "$BASH" "$vigil_cmd" --root "$root" run fail > /dev/null 2>&1
+    check "state not writable: the run's outcome is its exit code" 2 "$?"
+    check "state not writable: its events are spooled" "fail.failures 1 count instance=it job=fail env=test exit_code=2" "$(events fail | grep failures)"
+    check "state not writable: the job's log says so, at its start and its end" "1 1" \
+        "$(cat "$root"/logs/jobs/fail/2*.log | grep -c ' state not written (a full disk?): the run goes on') $(cat "$root"/logs/jobs/fail/2*.log | grep -c ' final state not written (a full disk?)')"
+fi
+chmod u+w "$root/state/jobs"
 
 # A state write that fails is not published over what was there (V-05):
 # the worker's own writer, with every printf made to fail as on a full disk.
