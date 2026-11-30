@@ -191,7 +191,7 @@ JOBS = [
 
 PACK = dict(
     name='activemq', tag='broker', product='ActiveMQ', what_tuned='brokers',
-    version='1.0.1',
+    version='1.0.2',
     name_row='broker',
     name_doc='Each broker is named as ACTIVEMQ_JMX names it (amq1: jmxs=host:port), else by its address; its own name is in activemq_status.',
     jmx_doc=("Reads each ActiveMQ Classic broker's JMX, at ACTIVEMQ_JMX: jmx=host:port, or jmxs=host:port over "
@@ -204,7 +204,7 @@ PACK = dict(
                 'topics, dead letter queues, durable subscribers, connections and network bridges',
     works_with='Apache ActiveMQ Classic 5.18 to 6.x (tested: 5.18, 5.19 and 6.2), with JMX on; Artemis is the artemis pack\'s',
     needs=["each broker's JMX in ACTIVEMQ_JMX (amq1: jmxs=host:port): -Dcom.sun.management.jmxremote.port and a "
-           "password and TLS in ACTIVEMQ_SUNJMX_START (packs/README.md shows how)",
+           "password and TLS in ACTIVEMQ_SUNJMX_START (packs/activemq/README.md shows how)",
            "for JMX with a password: a secret line on the jobs: secret = ACTIVEMQ_JMX_PASSWORD=secret:ACTIVEMQ_JMX_PASSWORD, "
            "then vigil secret set ACTIVEMQ_JMX_PASSWORD",
            "for the broker's JVM (heap, garbage collection, threads, CPU, open files): the jvm pack, not this one: "
@@ -224,7 +224,7 @@ PACK = dict(
                  'Off until enabled: vigil pack enable activemq. Then set ACTIVEMQ_JMX in the',
                  'jobs vigil pack enable writes into the configuration (amq1:',
                  'jmxs=host:port), ACTIVEMQ_JMX_USER, and for its password a secret line',
-                 '(packs/README.md has it all).'],
+                 '(packs/activemq/README.md has it all).'],
     jobs=JOBS,
 )
 

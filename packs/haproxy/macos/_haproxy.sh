@@ -1,8 +1,10 @@
 # shellcheck shell=bash
 #
-# _haproxy.sh - what the haproxy pack's scripts share: one request, the tags, the
-# times, the access log and the certificates. Each job's script sources it;
-# it is never run as a job.
+# _haproxy.sh - what the haproxy pack's scripts share: asking HAProxy's
+# runtime API (ask, stat) and the tags. Each job's script sources it; it is
+# never run as a job. The request, times, access log and certificate helpers
+# (fetch, epoch_of, changed_since, log_minute, log_times, certs) and needs are
+# not used by any job here.
 #
 # Copyright (c) Bankole Ogundero and the Vigil contributors
 # SPDX-License-Identifier: Apache-2.0

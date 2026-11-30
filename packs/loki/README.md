@@ -89,7 +89,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | wal_corruptions_count    | corruptions found replaying the WAL (a running total)                 |
 | checkpoints_failed_count | WAL checkpoints that failed (a running total)                         |
 | append_failures_count    | writes an ingester refused or did not answer (a running total)        |
-| ..._not_shown            | past 100 of a list (discarded), how many were left out                |
+| ..._not_shown            | how many a list left out past its limit (discarded; the limit is in   |
+|                          | the script's header)                                                  |
 +--------------------------+-----------------------------------------------------------------------+
 | GOOD  lines_received_count moving; discarded_count not moving; flush_failures_count and the WAL  |
 |       counts at 0.                                                                               |

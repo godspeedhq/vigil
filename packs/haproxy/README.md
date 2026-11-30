@@ -114,7 +114,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | bytes_in_count              | bytes received, tagged frontend                                    |
 | bytes_out_count             | bytes sent, tagged frontend                                        |
 | ssl_failed_handshakes_count | TLS handshakes that failed, tagged frontend                        |
-| ..._not_shown               | past 100 of a list (frontends), how many were left out             |
+| ..._not_shown               | how many a list left out past its limit (frontends; the limit is   |
+|                             | in the script's header)                                            |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  every open 1; sessions_pct below 70; status_5xx_count flat (graph the _count totals as     |
 |       rates).                                                                                    |
@@ -152,7 +153,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | server_aborts_count     | transfers the server cut, tagged backend                               |
 | down_seconds            | down in all since HAProxy started, tagged backend                      |
 | since_change_seconds    | since it last went up or down, tagged backend                          |
-| ..._not_shown           | past 100 of a list (backends), how many were left out                  |
+| ..._not_shown           | how many a list left out past its limit (backends; the limit is in the |
+|                         | script's header)                                                       |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  backends_down 0; queue 0; response_ms steady; connection_errors_count flat.                |
 | WATCH servers_up below servers; queue above 0 (every server at its maxconn); response_ms         |
@@ -190,7 +192,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | response_errors_count   | its answers that failed, tagged backend and server                     |
 | connection_errors_count | connections to it that failed, tagged backend and server               |
 | weight                  | its weight, tagged backend and server                                  |
-| ..._not_shown           | past 100 of a list (servers), how many were left out                   |
+| ..._not_shown           | how many a list left out past its limit (servers; the limit is in the  |
+|                         | script's header)                                                       |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  servers_down 0; every state 0.                                                             |
 | WATCH servers_drain or servers_maint above 0 after a deploy; check_failures_count rising on a    |

@@ -402,7 +402,7 @@ job(pack='iis', job='events', metric='events', when='run_every   = 5m', runtime=
                                  '(5074 to 5081, 5117)'),
               ('idle_shutdowns_count', 'worker processes shut down for being idle (5186)'),
               ('event', 'events of one kind, tagged id=<the event id>, pool=<the pool it names, or none> and '
-                        'level=<error, warning or information>'),
+                        'level=<critical, error, warning or information>'),
               ('events_not_shown', 'kinds past the first 50, left out')),
     healthy='rapid_fail_count 0; crashes_count 0; unresponsive_count 0.',
     watch='recycles_count above what the schedule makes; crashes_count above 0 once.',

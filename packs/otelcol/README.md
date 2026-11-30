@@ -94,8 +94,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                              | name>                                                             |
 | refused_log_records          | log records refused, for each receiver, tagged receiver=<its      |
 |                              | name>                                                             |
-| ..._not_shown                | past 100 of a list (refused_spans, refused_metric_points,         |
-|                              | refused_log_records), how many were left out                      |
+| ..._not_shown                | how many a list left out past its limit (refused_spans,           |
+|                              | refused_metric_points, refused_log_records; the limit is in the   |
+|                              | script's header)                                                  |
 +------------------------------+-------------------------------------------------------------------+
 | GOOD  the accepted counts moving; the refused and failed counts not moving.                      |
 | WATCH an accepted count that stops moving while its senders run (they cannot reach the           |
@@ -138,9 +139,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                                | capacity                                                        |
 | queue                          | batches waiting, for each exporter, tagged exporter             |
 | in_flight                      | requests its exporters are waiting on now                       |
-| ..._not_shown                  | past 100 of a list (send_failed_spans,                          |
-|                                | send_failed_metric_points, send_failed_log_records, queue), how |
-|                                | many were left out                                              |
+| ..._not_shown                  | how many a list left out past its limit (send_failed_spans,     |
+|                                | send_failed_metric_points, send_failed_log_records, queue; the  |
+|                                | limit is in the script's header)                                |
 +--------------------------------+-----------------------------------------------------------------+
 | GOOD  the sent counts moving; the send_failed and enqueue_failed counts not moving;              |
 |       queue_fullest_pct near 0.                                                                  |

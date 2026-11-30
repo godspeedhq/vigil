@@ -52,7 +52,7 @@
 #   metric append_only 0
 #   metric disk_bytes 31551488
 #   metric quota_bytes 0
-#   metric filesystem_used_pct 31.2
+#   metric filesystem_used_pct 31.20
 #   metric filesystem_free_bytes 81604710400
 #
 # Reading the results (starting points: tune them to your schedule):

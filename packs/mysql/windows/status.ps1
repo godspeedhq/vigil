@@ -36,8 +36,10 @@
     Reading the results (starting points: tune them to the server):
       Healthy  up 1; connections_pct below 70; running a handful; no
                statement running for minutes.
-      Watch    connections_pct 70 to 90; slow_queries_count or
-               tmp_disk_tables_count rising faster than usual.
+      Watch    connections_pct 70 to 90; running in the tens for long: the
+               server is busy, or statements queue on locks;
+               slow_queries_count or tmp_disk_tables_count rising faster
+               than usual.
       Act      up 0; connections_pct above 90, and new connections will soon
                be refused; aborted_connects_count rising fast: bad
                passwords, or a full server. The _count totals restart with

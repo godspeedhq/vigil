@@ -30,15 +30,15 @@
         repository's packs not installed here.
     Install-VigilPack -Root <dir> -App <app dir> -From <folder, or ''> -Specs <name[@version]>...
         From the repository, or a folder vigil pack download wrote.
-    Remove-VigilPack -Root <dir> -Names <name>...
+    Remove-VigilPack -Root <dir> -Names <name>... [-Disable]
         Refused while a job runs one of its scripts.
     Save-VigilPack -Root <dir> -App <app dir> -Os <linux|macos|windows> -To <folder> -Specs <name[@version]>...
         vigil pack download.
     Enable-VigilPack -Root <dir> -What <pack, or pack_job>
     Disable-VigilPack -Root <dir> -What <pack, or pack_job>
         Change the configuration, or nothing when the result is not valid.
-    Update-VigilPack -Root <dir> -App <app dir> -Check <bool>
-        Updates the packs installed here to the repository's newest, never
+    Update-VigilPack -Root <dir> -App <app dir> -Check <bool> [-Names <name>...]
+        Updates the packs installed here, or those named, to the repository's newest, never
         back a version.
     Test-VigilPack -Root <dir> -App <app dir> -From <folder, or ''> -Names <name>...
         vigil pack verify: the packs installed here, or those named, file by
@@ -409,7 +409,6 @@ function Compare-VigilPackFiles {
     return $r
 }
 
-# What may stop an edit of the configuration.
 # Whether this host's configuration comes from a source (6.8): @{ Source;
 # File }, or $null.
 function Get-VigilPackPointer {
@@ -432,6 +431,7 @@ function Get-VigilPackElsewhere {
     else { "To turn pack $Name on, add its jobs there: vigil pack config $Name prints them, ready to paste." }
 }
 
+# What may stop an edit of the configuration.
 function Test-VigilPackWritable {
     param([string]$Root, [string]$Name = '', [string]$Action = 'enable')
     $cfg = Join-Path $Root 'config\vigil.config'
@@ -447,7 +447,7 @@ function Test-VigilPackWritable {
     return $true
 }
 
-# Why the configuration now in place is not good for a pack, judged by its own
+# Why configuration $Path (vigil.config when empty) is not good for a pack, judged by its own
 # jobs, so a problem that was already there stops nothing; '' when it is good.
 function Get-VigilPackProblem {
     param([string]$Root, [string]$Name, [string]$Path = '')
@@ -682,8 +682,6 @@ function Disable-VigilPack {
     return 0
 }
 
-# Windows refuses to rename a folder while a process has a file in it open,
-# and a job reads its script as it starts, so the refusal lasts a moment.
 # The first packs of a packaged program (18.6), from the packs folder the
 # package keeps beside app\. The install script copies them itself, from the
 # archive. A pack already in the root stays as it is, so this never undoes a
@@ -711,6 +709,8 @@ function Copy-VigilPackSeed {
     return 0
 }
 
+# Windows refuses to rename a folder while a process has a file in it open,
+# and a job reads its script as it starts, so the refusal lasts a moment.
 function Move-VigilPackFolder {
     param([string]$From, [string]$To)
     for ($i = 0; ; $i++) {

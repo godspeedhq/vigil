@@ -104,7 +104,7 @@
 #
 # Requires: bash, curl
 # Exit code: 0 on success, the pools up or down; 1 if curl is missing, or a
-#   URL answers but is not a PHP-FPM status page
+#   URL answers wrong (an HTTP error, or not a PHP-FPM status page)
 
 set -u
 

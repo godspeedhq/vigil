@@ -96,8 +96,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | unavailables_count | requests refused at once: too few replicas up for their consistency level   |
 |                    | (a running total), tagged the same                                          |
 | failures_count     | requests a replica failed (a running total), tagged the same                |
-| ..._not_shown      | past 100 of a list (requests_count, latency_p99_ms, latency_mean_ms,        |
-|                    | timeouts_count, unavailables_count, failures_count), how many were left out |
+| ..._not_shown      | how many a list left out past its limit (requests_count, latency_p99_ms,    |
+|                    | latency_mean_ms, timeouts_count, unavailables_count, failures_count; the    |
+|                    | limit is in the script's header)                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  latency_p99_ms steady; timeouts_count, unavailables_count and failures_count flat.         |
 | WATCH latency_p99_ms rising run after run; timeouts_count rising now and then.                   |
@@ -117,8 +118,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | dropped_total_count | messages dropped, past their timeout, of every kind (a running total)      |
 | dropped_count       | of those, each kind that dropped any, tagged scope=<MUTATION, READ, ...>   |
 |                     | (some 90 kinds: those at 0 are left out)                                   |
-| ..._not_shown       | past 100 of a list (pending, active, blocked, blocked_count,               |
-|                     | dropped_total_count, dropped_count), how many were left out                |
+| ..._not_shown       | how many a list left out past its limit (pending, active, blocked,         |
+|                     | blocked_count, dropped_total_count, dropped_count; the limit is in the     |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  pending near 0; blocked 0; dropped_total_count flat.                                       |
 | WATCH pending rising in ReadStage or MutationStage; CompactionExecutor pending growing.          |
@@ -142,9 +144,10 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | tombstones_per_read_p99   | tombstones a read scanned, the 99th percentile, tagged the same      |
 | disk_bytes                | its live data on disk, tagged the same                               |
 | partition_max_bytes       | its largest partition, tagged the same                               |
-| ..._not_shown             | past 100 of a list (sstables, table_compactions_pending,             |
-|                           | sstables_per_read_p99, tombstones_per_read_p99, disk_bytes,          |
-|                           | partition_max_bytes), how many were left out                         |
+| ..._not_shown             | how many a list left out past its limit (sstables,                   |
+|                           | table_compactions_pending, sstables_per_read_p99,                    |
+|                           | tombstones_per_read_p99, disk_bytes, partition_max_bytes; the limit  |
+|                           | is in the script's header)                                           |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  compactions_pending near 0; sstables_per_read_p99 a few; tombstones_per_read_p99 low.      |
 | WATCH compactions_pending rising run after run; sstables in the dozens for a table;              |

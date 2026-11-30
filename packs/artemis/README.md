@@ -50,9 +50,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | clustered      | 1 when it is in a cluster, else 0                                               |
 | node           | always 1, tagged node_id=<its node in the cluster>                              |
 | acceptor_up    | 1 when the acceptor is started, tagged name=<the acceptor>                      |
-| ..._not_shown  | past 100 of a list (version, broker, ha_policy, uptime_seconds, started,        |
-|                | active, backup, replica_sync, clustered, node, acceptor_up), how many were left |
-|                | out                                                                             |
+| ..._not_shown  | how many a list left out past its limit (version, broker, ha_policy,            |
+|                | uptime_seconds, started, active, backup, replica_sync, clustered, node,         |
+|                | acceptor_up; the limit is in the script's header)                               |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  jmx_up 1; started 1; active 1 on the primary and 0 on a backup; every acceptor_up 1;       |
 |       replica_sync 1 under replication.                                                          |
@@ -87,12 +87,13 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | login_count                | logins                                                              |
 | authorization_failed_count | actions refused for a role                                          |
 | mirror_pending             | acknowledgements a mirror owes (AMQP mirroring)                     |
-| ..._not_shown              | past 100 of a list (address_memory_bytes, address_memory_pct,       |
-|                            | global_max_bytes, disk_pct, disk_max_pct, connections,              |
-|                            | connections_count, sessions, sessions_count, consumers, messages,   |
-|                            | added_count, acknowledged_count, addresses, queues,                 |
-|                            | login_failed_count, login_count, authorization_failed_count,        |
-|                            | mirror_pending), how many were left out                             |
+| ..._not_shown              | how many a list left out past its limit (address_memory_bytes,      |
+|                            | address_memory_pct, global_max_bytes, disk_pct, disk_max_pct,       |
+|                            | connections, connections_count, sessions, sessions_count,           |
+|                            | consumers, messages, added_count, acknowledged_count, addresses,    |
+|                            | queues, login_failed_count, login_count,                            |
+|                            | authorization_failed_count, mirror_pending; the limit is in the     |
+|                            | script's header)                                                    |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  address_memory_pct and disk_pct well below their limits; login_failed_count flat.          |
 | WATCH address_memory_pct above 70: addresses near paging; disk_pct nearing disk_max_pct.         |
@@ -115,9 +116,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | queues          | its queues, tagged the same                                                    |
 | paused          | 1 when it is paused, tagged the same                                           |
 | duplicate_cache | IDs in its duplicate detection cache, tagged the same                          |
-| ..._not_shown   | past 100 of a list (size_bytes, limit_pct, messages, paging, pages,            |
-|                 | routed_count, unrouted_count, queues, paused, duplicate_cache), how many were  |
-|                 | left out                                                                       |
+| ..._not_shown   | how many a list left out past its limit (size_bytes, limit_pct, messages,      |
+|                 | paging, pages, routed_count, unrouted_count, queues, paused, duplicate_cache;  |
+|                 | the limit is in the script's header)                                           |
 +-----------------+--------------------------------------------------------------------------------+
 | GOOD  paging 0; limit_pct well below 100; unrouted_count flat.                                   |
 | WATCH paging 1: the address holds more than memory allows, on disk now; pages growing.           |
@@ -151,12 +152,12 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | scheduled_bytes            | the size of the messages scheduled, tagged the same                 |
 | acknowledge_attempts_count | acknowledgements tried, tagged the same                             |
 | max_consumers              | the most consumers it allows, when it has a limit, tagged the same  |
-| ..._not_shown              | past 100 of a list (messages, oldest_seconds, delivering,           |
-|                            | scheduled, added_count, acknowledged_count, expired_count,          |
-|                            | killed_count, consumers, persistent_bytes, groups, prepared,        |
-|                            | paused, enabled, durable_messages, delivering_bytes,                |
-|                            | scheduled_bytes, acknowledge_attempts_count, max_consumers), how    |
-|                            | many were left out                                                  |
+| ..._not_shown              | how many a list left out past its limit (messages, oldest_seconds,  |
+|                            | delivering, scheduled, added_count, acknowledged_count,             |
+|                            | expired_count, killed_count, consumers, persistent_bytes, groups,   |
+|                            | prepared, paused, enabled, durable_messages, delivering_bytes,      |
+|                            | scheduled_bytes, acknowledge_attempts_count, max_consumers; the     |
+|                            | limit is in the script's header)                                    |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  messages rising and falling; oldest_seconds small; consumers above 0 on every queue that   |
 |       should be read.                                                                            |
@@ -174,8 +175,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | dead_added_count    | messages added to it, tagged the same                                      |
 | expired             | messages in an expiry queue, tagged the same; the most first               |
 | expired_added_count | messages added to it, tagged the same                                      |
-| ..._not_shown       | past 100 of a list (dead, dead_oldest_seconds, dead_added_count, expired,  |
-|                     | expired_added_count), how many were left out                               |
+| ..._not_shown       | how many a list left out past its limit (dead, dead_oldest_seconds,        |
+|                     | dead_added_count, expired, expired_added_count; the limit is in the        |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  dead and expired 0, or flat.                                                               |
 | WATCH dead_added_count rising: messages are failing delivery.                                    |
@@ -195,9 +197,10 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | bridge_pending             | messages it sent, not yet acknowledged, tagged the same             |
 | bridge_acknowledged_count  | messages acknowledged by the other side, tagged the same            |
 | connection_up              | 1 when the broker connection is open, tagged name=<it>              |
-| ..._not_shown              | past 100 of a list (cluster_up, cluster_pending,                    |
-|                            | cluster_acknowledged_count, bridge_up, bridge_pending,              |
-|                            | bridge_acknowledged_count, connection_up), how many were left out   |
+| ..._not_shown              | how many a list left out past its limit (cluster_up,                |
+|                            | cluster_pending, cluster_acknowledged_count, bridge_up,             |
+|                            | bridge_pending, bridge_acknowledged_count, connection_up; the limit |
+|                            | is in the script's header)                                          |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  every cluster_up, bridge_up and connection_up 1; pending small.                            |
 | WATCH pending growing: the other side is slow, or the network is.                                |

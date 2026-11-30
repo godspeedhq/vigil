@@ -1,6 +1,6 @@
 # Builds and signs a release from a version tag, as a draft: it reaches
 # nobody until its notes are reviewed and it is published by hand. The key is
-# used only here, so only a tagged commit is ever signed.
+# used only here and in packs.yml, so only a tagged commit is ever signed.
 #   git tag v0.2.1 <commit> && git push origin v0.2.1
 name: release
 

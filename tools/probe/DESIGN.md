@@ -85,7 +85,7 @@ And `when <MBean> <attribute>`: the rows after it print only when that value is 
 
 - `jmx=host:port` plain, `jmxs=host:port` TLS (the RMI registry too), `;`- or `,`-separated; a bare `host:port` is `jmx=`. A name first names the target (`web1: jmxs=host:port`); else the pack's `name` row names it by an MBean's key, or its address does. `name <tag>` alone gives the tag, with no MBean.
 - **TLS always checked**: the chain against the pack's CA file or Java's own, and the server's name (DNS, a one-label wildcard, or an IP address). No setting trusts a certificate unchecked.
-- **In time**: 30 seconds to connect, RMI's own timeouts for each call.
+- **In time**: 30 seconds to connect; each RMI call 10 seconds to open its socket and 20 to be answered.
 - **Down is a reading** (`jmx_up 0`, and why in the log). A login refused, a certificate not trusted, or `jmxs=` at a server that does not speak TLS fails the run, naming the pack's settings.
 - **The password from the environment** (a `secret` line), never a file or a command line.
 

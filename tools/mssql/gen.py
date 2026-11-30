@@ -1,6 +1,7 @@
 """Writes packs/mssql: pack.config, and each job's script for Linux and macOS
 (bash, sqlcmd) and Windows (PowerShell, SqlClient), from the job SQL in
-r64sql/ and the documentation below. Every script runs the same query, which
+tools/mssql/sql/ and the documentation below. Run from the repository:
+python tools/mssql/gen.py . tools/mssql/sql Every script runs the same query, which
 prints finished metric lines, so the platforms agree by construction."""
 import os
 import sys
@@ -358,7 +359,7 @@ JOBS = [
     dict(job='agent', metric_name='mssql.agent', when='cron        = 14/15 * * * *', title="a SQL Server's Agent jobs",
          what="Reports SQL Agent's jobs, from msdb: how many there are, those that failed in the last 24 "
               "hours, those running now and how long the longest has run. Reading them needs SELECT on "
-              "four of msdb's tables (packs/README.md): without it, readable 0 and nothing else.",
+              "four of msdb's tables (packs/mssql/README.md): without it, readable 0 and nothing else.",
          metrics=[
              ('readable', '1 when this login may read Agent\'s jobs, else 0'),
              ('jobs', 'Agent jobs'),
@@ -372,7 +373,7 @@ JOBS = [
                   'metric job_failed_24h 1 job=nightly_index_maintenance', 'metric running 0'],
          healthy="readable 1; failed_24h 0.",
          watch="longest_running_seconds longer than the job usually takes.",
-         act="failed_24h above 0: see which in job_failed_24h; readable 0: grant what packs/README.md says."),
+         act="failed_24h above 0: see which in job_failed_24h; readable 0: grant what packs/mssql/README.md says."),
 ]
 
 
@@ -405,10 +406,10 @@ def doc(j, ps):
     c += ['']
     if ps:
         c += ['Requires: Windows PowerShell 5.1 or PowerShell 7, and a login with what',
-              '  packs/README.md says to grant']
+              '  packs/mssql/README.md says to grant']
     else:
         c += ['Requires: bash, sqlcmd (mssql-tools18 or go-sqlcmd), and a login with what',
-              '  packs/README.md says to grant']
+              '  packs/mssql/README.md says to grant']
     first = ('Exit code: 0 on success, server up or down; 1 if' if j['job'] == 'status'
              else 'Exit code: 0 on success, or when the server does not answer; 1 if')
     why = 'the server refuses the login, its certificate or the query' + ('' if ps else ', or sqlcmd is missing')
@@ -562,7 +563,8 @@ def pack_config():
          '# (cron, local time), so few runs start together.',
          '#',
          '# Off until enabled: vigil pack enable mssql. It logs in as a read-only',
-         '# login; create one once, as an administrator (packs/README.md has it all):',
+         '# login; create one once, as an administrator (packs/mssql/README.md has',
+         '# it all):',
          "#   CREATE LOGIN vigil_monitor WITH PASSWORD = '...';",
          '#   GRANT VIEW SERVER PERFORMANCE STATE, VIEW SERVER SECURITY STATE,',
          '#     VIEW ANY DATABASE, CONNECT ANY DATABASE TO vigil_monitor;',
@@ -575,7 +577,7 @@ def pack_config():
     p += [('# ' + n).rstrip() for n in NOTICE]
     p += ['',
           '[pack]',
-          'version     = 1.0.0',
+          'version     = 1.0.1',
           '# vigil: the oldest Vigil this pack runs on. vigil pack update refuses the',
           '# pack on an older one.',
           'vigil       = 0.3.0',

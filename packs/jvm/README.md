@@ -44,7 +44,7 @@ java -Dcom.sun.management.jmxremote.port=9010 -Dcom.sun.management.jmxremote.rmi
   -Djavax.net.ssl.keyStore=/etc/shop/jmx.p12 -Djavax.net.ssl.keyStorePassword=... ...
 ```
 
-The password file holds `vigil <password>` and must be readable by the JVM's account alone; the access file gives the user its role. **`readonly` or `readwrite`**: JMX has only these two. A `readonly` user may read attributes, which is most of this pack. It may not run operations, which `jvm_deadlocks`, `jvm_contention`, `jvm_hot_threads`, `jvm_allocation`, `jvm_classloaders`, `jvm_native` and part of `jvm_threads` and `jvm_virtual_threads` need: with `readonly` they say so in their log, and print what they can. `readwrite` lets them run, and also lets the user run anything else a JVM offers over JMX (a heap dump, a setting changed): choose it knowing that.
+The password file holds `vigil <password>` and must be readable by the JVM's account alone; the access file gives the user its role. **`readonly` or `readwrite`**: JMX has only these two. A `readonly` user may read attributes, which is most of this pack. It may not run operations, which `jvm_deadlocks`, `jvm_contention`, `jvm_hot_threads`, `jvm_allocation`, `jvm_classloaders`, `jvm_native` and part of `jvm_threads`, `jvm_virtual_threads` and `jvm_flags` (which then reads its settings from the command line) need: with `readonly` they say so in their log, and print what they can. `readwrite` lets them run, and also lets the user run anything else a JVM offers over JMX (a heap dump, a setting changed): choose it knowing that.
 
 ## What it needs
 
@@ -146,7 +146,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | jvms          | JVMs running on this machine (untagged)                                          |
 | found         | always 1, for each JVM, tagged main=<its main class or jar>, user=<its account>, |
 |               | watched=<yes or no> and counters=<yes or no>                                     |
-| ..._not_shown | past 100 of a list (jvms), how many were left out                                |
+| ..._not_shown | how many a list left out past its limit (jvms; the limit is in the script's      |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  Every JVM you run, watched=yes.                                                            |
 | WATCH A JVM you did not expect; counters=no for a JVM: Vigil runs as an account that cannot read |
@@ -243,7 +244,7 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | jmx_no_password    | 1 when that port asks no password                                           |
 | jmx_no_tls         | 1 when that port has no TLS                                                 |
 | verify_off         | 1 when bytecode verification is off                                         |
-| risks              | how many of the above are 1, jmx_remote aside                               |
+| risks              | how many of the above are 1, jmx_remote aside, a debugger counted once      |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  risks 0.                                                                                   |
 | WATCH debug_agent 1 on a production JVM, even on localhost.                                      |
@@ -652,7 +653,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | loaders         | classloaders                                                                   |
 | loaders_of_type | loaders of a type, tagged type=<its class> (the top 15)                        |
 | classes_of_type | classes they hold, tagged the same                                             |
-| ..._not_shown   | past 100 of a list (types), how many were left out                             |
+| ..._not_shown   | how many a list left out past its limit (types; the limit is in the script's   |
+|                 | header)                                                                        |
 +-----------------+--------------------------------------------------------------------------------+
 | GOOD  loaders steady once started.                                                               |
 | WATCH A web application's loader type counting more than one: an old one was not freed.          |
@@ -885,6 +887,8 @@ Starting points, not rules: Vigil runs the jobs and delivers what they print, an
 **Version 1.2.1** carries the probe with the words the Tomcat, Jetty and ActiveMQ packs need: nothing of the jvm pack's own changes, and its client is the same, byte for byte (`fb88b458…`). Tested on 2026-11-23 the same way, against the same eight JVMs, then every job on Temurin's JRE 11: **110 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-23/fedora/pack-jvm-1.2.1/console.txt)).
 
 **Java 8 with JMX over TLS**, tested on 2026-11-23 the same way, with a ninth JVM: Java 8 (Temurin 8) with JMX over TLS and a password, beside the Java 8 with a password alone. It answered over JMX with TLS, said it was Java 8, and its heap and threads were read; then every job on Temurin's JRE 11: **116 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-23/fedora/pack-jvm-java8-tls/console.txt)). The pack is unchanged: version 1.2.1.
+
+**Version 1.2.2** carries the probe that fails the run on a refused login wherever it shows in the error: nothing of the jvm pack's own changes, and its client is the same, byte for byte (`fb88b458…`). Tested on 2026-11-26 the same way, against the same nine JVMs, then every job on Temurin's JRE 11: **116 passed, 0 failed** ([the console output](../../tests/integration/backends/reports/runs/2026-11-26/fedora/pack-jvm/console.txt)).
 
 ---
 

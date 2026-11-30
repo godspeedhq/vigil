@@ -89,7 +89,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | route_pending_bytes | bytes waiting to be sent on its routes                                     |
 | route_rtt_max_ms    | the slowest route's round trip, in milliseconds                            |
 | leafnodes           | leaf node connections                                                      |
-| ..._not_shown       | past 100 of a list (route_peer), how many were left out                    |
+| ..._not_shown       | how many a list left out past its limit (route_peer; the limit is in the   |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  route_peers the cluster's size less one, steady; route_pending_bytes near 0.               |
 | WATCH route_rtt_max_ms well above its usual; route_pending_bytes growing.                        |
@@ -139,9 +140,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                        | (the 20 furthest behind)                                                |
 | consumer_ack_pending   | one consumer's messages given and not acked                             |
 | consumer_redelivered   | one consumer's messages given more than once                            |
-| ..._not_shown          | past 100 of a list (meta_behind, stream_behind, stream,                 |
-|                        | stream_used_pct, consumer_pending, consumer_ack_pending,                |
-|                        | consumer_redelivered), how many were left out                           |
+| ..._not_shown          | how many a list left out past its limit (meta_behind, stream_behind,    |
+|                        | stream, stream_used_pct, consumer_pending, consumer_ack_pending,        |
+|                        | consumer_redelivered; the limit is in the script's header)              |
 +------------------------+-------------------------------------------------------------------------+
 | GOOD  jetstream 1; storage_pct and memory_pct below 75; meta_leader_known 1; streams_no_leader   |
 |       0; stream_replicas_behind 0; consumer_pending steady or falling.                           |

@@ -33,11 +33,13 @@
       Healthy  waiting and blocked at 0, or briefly above it; no session idle
                in a transaction for more than a few seconds.
       Watch    longest_wait_seconds above a few seconds, again and again:
-               sessions queue behind each other's locks.
+               sessions queue behind each other's locks; idle_in_transaction
+               rising.
       Act      blocked growing, or longest_wait_seconds in minutes: something
                holds a lock and everything behind it waits. A session idle in
                a transaction for minutes holds its locks and holds back
-               vacuum: fix the application, or set
+               vacuum: find it in pg_stat_activity, and fix the application,
+               or set
                idle_in_transaction_session_timeout.
 
     When the server does not answer, it prints nothing and succeeds:

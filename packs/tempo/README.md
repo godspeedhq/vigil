@@ -79,7 +79,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | flush_queue             | blocks waiting to be flushed                                           |
 | append_failures_count   | writes an ingester refused or did not answer (a running total)         |
 | warnings_count          | traces it had to change or cut short (a running total)                 |
-| ..._not_shown           | past 100 of a list (discarded), how many were left out                 |
+| ..._not_shown           | how many a list left out past its limit (discarded; the limit is in    |
+|                         | the script's header)                                                   |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  spans_received_count moving; discarded_count and receiver_refused_count not moving;        |
 |       flush_failures_count at 0.                                                                 |

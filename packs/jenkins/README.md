@@ -40,11 +40,11 @@ A Jenkins controller, from its REST API. The pack reads whether Jenkins answers 
 | `jenkins_labels` | Each label: executors total, busy and idle, busy %, its nodes and those offline, the jobs tied to it | minute |
 | `jenkins_queue` | The queue: its length, the oldest and the average wait, stuck, blocked and buildable; each item, the oldest first, with how long and Jenkins' reason | minute |
 | `jenkins_builds` | Builds running now, pipelines too, the longest first: how long, against Jenkins' estimate, how far along, and whether Jenkins thinks them stuck; those past twice their estimate | minute |
-| `jenkins_jobs` | Every job, four folders deep: failing, unstable, aborted, disabled, never built, building, waiting; builds and failures in the last hour; for the worst 100, health score, success rate over the last ten builds, builds since the last success, time since the last success, failure and build, the last build's duration | 5 minutes |
+| `jenkins_jobs` | Every job, up to three folders deep: failing, unstable, aborted, disabled, never built, building, waiting; builds and failures in the last hour; for the worst 100, health score, success rate over the last ten builds, builds since the last success, time since the last success, failure and build, the last build's duration | 5 minutes |
 | `jenkins_load` | Jenkins' own averages of the queue and its executors (busy, idle, online, available, connecting), over 10 seconds, a minute and an hour | minute |
 | `jenkins_plugins` | Plugins installed, with updates, not active, disabled, pinned, bundled, to be removed at a restart; each with an update or not active; the update sites with updates (with SystemRead) | hour |
 
-Past 100 of anything (nodes, labels, queue items, builds running, jobs), the worst first (the oldest, the longest, failing then unstable), and the rest counted in a `_not_shown` line. Jobs are tagged by their full name, folders and all (`team/nightly`).
+Past 100 of anything (nodes, labels, queue items, builds running, jobs), the rest are counted in a `_not_shown` line. Queue items, builds and jobs come the worst first (the oldest, the longest, failing then unstable); nodes come in Jenkins' order, labels by name. Jobs are tagged by their full name, folders and all (`team/nightly`).
 
 
 <!-- grid:start -->
@@ -102,7 +102,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | swap_free_bytes      | free swap                                                                 |
 | response_ms          | how long it takes to answer Jenkins, on average                           |
 | clock_diff_ms        | its clock against the controller's                                        |
-| ..._not_shown        | past 100 of a list (nodes), how many were left out                        |
+| ..._not_shown        | how many a list left out past its limit (nodes; the limit is in the       |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  online 1 for every node you expect; disk_free_bytes far above disk_threshold_bytes;        |
 |       clock_diff_ms within a second; stuck 0.                                                    |
@@ -124,7 +125,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | nodes           | nodes with the label                                                           |
 | nodes_offline   | of those, offline                                                              |
 | tied_jobs       | jobs tied to the label                                                         |
-| ..._not_shown   | past 100 of a list (labels), how many were left out                            |
+| ..._not_shown   | how many a list left out past its limit (labels; the limit is in the script's  |
+|                 | header)                                                                        |
 +-----------------+--------------------------------------------------------------------------------+
 | GOOD  busy_pct below 80 most of the time; nodes_offline 0.                                       |
 | WATCH busy_pct at 100 for long stretches: the jobs tied to it wait (jenkins_queue says which).   |
@@ -144,7 +146,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | buildable       | items ready, waiting for an executor                                           |
 | waiting_seconds | how long one item has waited, tagged job=<the job's full name>, state=<stuck,  |
 |                 | blocked, buildable or waiting> and why=<Jenkins' reason>                       |
-| ..._not_shown   | past 100 of a list (items), how many were left out                             |
+| ..._not_shown   | how many a list left out past its limit (items; the limit is in the script's   |
+|                 | header)                                                                        |
 +-----------------+--------------------------------------------------------------------------------+
 | GOOD  queue_length near 0 most of the time; oldest_seconds in seconds.                           |
 | WATCH oldest_seconds in minutes with state=buildable: builds wait for an executor                |
@@ -167,7 +170,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | estimate_pct      | running_seconds, as a percentage of the estimate                             |
 | progress_pct      | how far along Jenkins thinks it is (0 to 99; none when it has no estimate)   |
 | stuck             | 1 when Jenkins thinks this build stuck, else 0                               |
-| ..._not_shown     | past 100 of a list (builds), how many were left out                          |
+| ..._not_shown     | how many a list left out past its limit (builds; the limit is in the         |
+|                   | script's header)                                                             |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  overdue and likely_stuck 0; estimate_pct below 150.                                        |
 | WATCH estimate_pct above 150: slower than usual (a slow agent, a slow dependency, tests that     |
@@ -201,7 +205,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | last_failure_age_seconds | how long since its last failed build                                  |
 | last_build_age_seconds   | how long since its last build started                                 |
 | last_duration_seconds    | how long its last build took                                          |
-| ..._not_shown            | past 100 of a list (jobs), how many were left out                     |
+| ..._not_shown            | how many a list left out past its limit (jobs; the limit is in the    |
+|                          | script's header)                                                      |
 +--------------------------+-----------------------------------------------------------------------+
 | GOOD  failing and unstable 0, or a known few; health_score high; last_success_age_seconds recent |
 |       for the jobs you build often.                                                              |
@@ -252,7 +257,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | inactive_plugin    | always 1, for one plugin not active, tagged the same                        |
 | sites              | update sites                                                                |
 | sites_with_updates | of those, offering updates                                                  |
-| ..._not_shown      | past 100 of a list (updates), how many were left out                        |
+| ..._not_shown      | how many a list left out past its limit (updates; the limit is in the       |
+|                    | script's header)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  inactive 0; updates few, and applied on a schedule.                                        |
 | WATCH updates climbing: plugins left behind (and their security fixes); deleted above 0: a       |

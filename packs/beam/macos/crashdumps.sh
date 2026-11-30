@@ -19,8 +19,8 @@
 # the folder each running VM was started in (from lsof: root, or the VM's
 # own account), and in Homebrew's RabbitMQ folders (/opt/homebrew/var/log/
 # rabbitmq, /usr/local/var/log/rabbitmq and their lib). A file is a dump
-# when its first line says so; it reads a dump's first lines only, however
-# large it is.
+# when its first line says so; it reads a dump's first 16 MB at most,
+# however large it is.
 #
 # Metrics:
 #   dumps               the crash dumps found

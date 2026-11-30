@@ -156,7 +156,7 @@ JOBS = [
 
 PACK = dict(
     name='artemis', tag='broker', product='Artemis', what_tuned='brokers',
-    version='1.0.1',
+    version='1.0.2',
     name_row='broker',
     name_doc='Each broker is named as ARTEMIS_JMX names it (art1: jmxs=host:port), else by its address; its own name is in artemis_status.',
     jmx_doc=("Reads each ActiveMQ Artemis broker's JMX, at ARTEMIS_JMX: jmx=host:port, or jmxs=host:port over TLS, "
@@ -171,7 +171,7 @@ PACK = dict(
     works_with="Apache ActiveMQ Artemis 2.x (tested: 2.33, 2.40 and 2.44), with the JVM's JMX on; Classic is the activemq pack's",
     needs=["each broker's JMX in ARTEMIS_JMX (art1: jmxs=host:port): the JVM's JMX, -Dcom.sun.management.jmxremote.port "
            "and a password and TLS (the registry too) in JAVA_ARGS_APPEND; not management.xml's connector, whose "
-           "registry is not on TLS (packs/README.md shows how)",
+           "registry is not on TLS (packs/artemis/README.md shows how)",
            "for JMX with a password: a secret line on the jobs: secret = ARTEMIS_JMX_PASSWORD=secret:ARTEMIS_JMX_PASSWORD, "
            "then vigil secret set ARTEMIS_JMX_PASSWORD",
            "for the broker's JVM (heap, garbage collection, threads, CPU, open files): the jvm pack, not this one: "
@@ -192,7 +192,7 @@ PACK = dict(
                  'Off until enabled: vigil pack enable artemis. Then set ARTEMIS_JMX in the',
                  'jobs vigil pack enable writes into the configuration (art1:',
                  'jmxs=host:port), ARTEMIS_JMX_USER, and for its password a secret line',
-                 '(packs/README.md has it all).'],
+                 '(packs/artemis/README.md has it all).'],
     jobs=JOBS,
 )
 

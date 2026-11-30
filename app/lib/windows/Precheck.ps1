@@ -32,7 +32,8 @@
         thrown away: only their references are printed.
 
     Requires Config.ps1, Validate.ps1, Effective.ps1, Command.ps1,
-    Secrets.ps1, Stores.ps1, Worker.ps1 and Doctor.ps1.
+    Secrets.ps1, Stores.ps1, Worker.ps1, Fetch.ps1, Format.ps1, Schedule.ps1,
+    SelfUpdate.ps1 and Doctor.ps1.
 #>
 
 function Format-VigilConfigRecord {
@@ -242,7 +243,8 @@ function Invoke-VigilPrecheck {
         }
     }
 
-    # Credentials of backends and secret stores: resolved, never shown.
+    # Credentials of backends, secret stores, sources and log destinations:
+    # resolved, never shown.
     foreach ($sec in $parsed.Sections) {
         $isStore = $sec.Name.StartsWith('secret_store.', [System.StringComparison]::Ordinal)
         if (-not ($sec.Name.StartsWith('backend.', [System.StringComparison]::Ordinal) -or $isStore -or

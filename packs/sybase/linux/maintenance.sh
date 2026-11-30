@@ -54,6 +54,9 @@
 #   audit_last_event_seconds  since the last event in that table
 #   audit_failed_logins       failed logins in the last SYBASE_AUDIT_SECONDS
 #                             (audited: sp_audit 'login', 'all', ...)
+#   up                        0, with reason=unreachable or timeout, when the
+#                             server does not answer (and nothing else is
+#                             printed)
 #
 # Example output:
 #   metric threshold_procedure 1
@@ -122,8 +125,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/vigil-sybase.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # The query. Each reading is a row m|<metric>|<value>|<tag>=<value>...,
-# which the footer turns into a metric line; sp_monitorconfig's own rows
-# start with |.
+# which the footer turns into a metric line.
 cat > "$work/q.sql" << 'SQL'
 set nocount on
 go

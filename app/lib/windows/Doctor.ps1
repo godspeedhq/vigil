@@ -30,7 +30,7 @@
         Cpu; Wall; Unreadable }, Cpu summed over the Measured runs that
         recorded it, Unreadable the log files that could not be read.
 
-    Requires Config.ps1, Effective.ps1, Command.ps1 and Fetch.ps1.
+    Requires Config.ps1, Effective.ps1, Command.ps1, Worker.ps1 and Fetch.ps1.
 #>
 
 $Script:VigilDoctorShells = @('powershell', 'pwsh', 'cmd', 'bash', 'sh')

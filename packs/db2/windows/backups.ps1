@@ -39,6 +39,8 @@
                                  OFF), else 0
       last_log_archive_seconds   since a log was last archived
       log_archives_failed_24h    archives that failed in the last 24 hours
+      up                         0, with reason=unreachable, when the database
+                                 does not answer (and nothing else is printed)
 
     Example output:
       metric last_full_backup_seconds 41200

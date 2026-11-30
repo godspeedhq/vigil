@@ -31,7 +31,7 @@ Give it to Vigil only as a reference. Never paste it into a configuration file:
 
 ```sh
 export DD_API_KEY=...                         # this shell only
-# or, kept by Vigil, encrypted on Windows:
+# or, kept by Vigil, encrypted on Windows (then api_key = secret:DD_API_KEY):
 printf '%s' "$DD_API_KEY" | vigil secret set DD_API_KEY --stdin
 ```
 

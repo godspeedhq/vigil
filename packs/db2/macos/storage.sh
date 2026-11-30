@@ -57,6 +57,8 @@
 #                             it can be used, else 0
 #   restore_pending           the same, for a restore
 #   rollfwd_pending           the same, for a rollforward
+#   up                        0, with reason=unreachable, when the database
+#                             does not answer (and nothing else is printed)
 #
 # Example output:
 #   metric tablespaces 6

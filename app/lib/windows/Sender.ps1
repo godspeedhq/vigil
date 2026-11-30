@@ -19,11 +19,11 @@
     backing off a failing backend without delaying the others. The twin of
     sender.sh, which documents the rules.
 
-    Invoke-VigilSend -Ctx <worker context> -HostName <host>
+    Invoke-VigilSend -Ctx <worker context> -HostName <host> -Root <dir>
     returns @{ Ok; Reason }.
 
-    Requires Config.ps1, Effective.ps1, Worker.ps1, Prom.ps1 and
-    Backends.ps1.
+    Requires Config.ps1, Effective.ps1, Schedule.ps1, Worker.ps1, Prom.ps1
+    and Backends.ps1.
 #>
 
 $Script:VigilSendBatch = 500

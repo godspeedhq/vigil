@@ -211,7 +211,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                     | 0 unknown; tagged node=<id>, status=<live, dead...>, version=<v26.4.1> and |
 |                     | address=<host:port>                                                        |
 | node_uptime_seconds | since each node started, tagged node=<id>                                  |
-| ..._not_shown       | past 100 of a list (nodes), how many were left out                         |
+| ..._not_shown       | how many a list left out past its limit (nodes; the limit is in the        |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  live equal to nodes; dead and unavailable 0; versions 1; upgrade_pending 0.                |
 | WATCH unavailable above 0 (a node restarting, or failing); draining above 0 for long;            |
@@ -241,7 +242,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | changefeeds               | changefeeds running                                                  |
 | changefeed_behind_seconds | how far the furthest behind of those is from now: its high-water     |
 |                           | mark's age, or, with none yet, its own                               |
-| ..._not_shown             | past 100 of a list (jobs), how many were left out                    |
+| ..._not_shown             | how many a list left out past its limit (jobs; the limit is in the   |
+|                           | script's header)                                                     |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  failed 0; paused 0, or only jobs paused on purpose; schedules_late 0;                      |
 |       changefeed_behind_seconds near its resolved interval.                                      |

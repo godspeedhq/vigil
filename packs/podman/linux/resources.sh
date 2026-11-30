@@ -23,7 +23,8 @@
 #   up                        1 when Podman answers, else 0 (and nothing more
 #                             is read)
 #   containers_measured       running containers measured
-#   memory_total_bytes        memory they use, together
+#   memory_total_bytes        memory every running container uses, together
+#                             (those not measured too)
 #   memory_fullest_pct        the fullest of those with a memory limit: its
 #                             memory, as a share of its limit
 #   cpu_seconds_count         CPU time it has used since it started, in

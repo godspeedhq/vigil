@@ -18,14 +18,14 @@ IIS on this Windows machine, read by an account that is **not an administrator**
    icacls C:\Windows\System32\LogFiles\HTTPERR /grant "vigil:(OI)(CI)RX"
    ```
 
-   Until then the job reports `log_readable 0` (and `httperr_readable 0`) and nothing more, and the run succeeds.
+   Until then the job reports `log_readable 0` (and `httperr_readable 0`) and no site's counts, and the run succeeds.
 3. `vigil pack enable iis`. Nothing to set for a default IIS: `IIS_LOG_DIR` and `IIS_HTTPERR_DIR` say where the logs are when you moved them, `IIS_TLS` names the https endpoints yourself instead of the bindings, and `IIS_CACERT` checks a private CA.
 
 **IIS that does not run is a reading**, `up 0`, and the run succeeds.
 
 **Sites in the log job are named by their folder** (`W3SVC2`): reading their names would need IIS's configuration. IIS Manager shows each site's ID.
 
-**On a Windows that is not in English** the performance counters have other names: the counter jobs read the English ones, and report `up 0` there. The log, events and certificate jobs work in any language.
+**On a Windows that is not in English** the performance counters have other names: the counter jobs read the English ones, and report `up 0` there (the workers job, `workers 0`). The log, events and certificate jobs work in any language.
 
 ## What it needs
 
@@ -74,7 +74,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | site_bytes_received_count | bytes received (a running total), tagged site                        |
 | site_users                | users now, tagged site and kind=<anonymous or authenticated>         |
 | site_cgi_running          | CGI and ISAPI requests running now, tagged site                      |
-| ..._not_shown             | past 100 of a list (sites), how many were left out                   |
+| ..._not_shown             | how many a list left out past its limit (sites; the limit is in the  |
+|                           | script's header)                                                     |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  up 1; every site_uptime_seconds above 0; site_not_found_count rising slowly (graph the     |
 |       _count totals as rates).                                                                   |
@@ -109,7 +110,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | arrival_rate            | requests arriving a second, tagged pool                                |
 | rejection_rate          | requests turned away a second, tagged pool                             |
 | cache_hit_rate          | answers from HTTP.sys's own cache a second, tagged pool                |
-| ..._not_shown           | past 100 of a list (pools), how many were left out                     |
+| ..._not_shown           | how many a list left out past its limit (pools; the limit is in the    |
+|                         | script's header)                                                       |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  every state 3 (running); queue 0; recent_failures 0; rejected_count flat.                  |
 | WATCH recycles_count rising faster than scheduled; queue above 0; worker_processes 0 for a pool  |
@@ -139,7 +141,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | output_cache_bytes     | memory of its output cache, tagged pool and pid                         |
 | uri_cache_hits_count   | URIs found in its cache (a running total), tagged pool and pid          |
 | uri_cache_misses_count | URIs not found in it, tagged pool and pid                               |
-| ..._not_shown          | past 100 of a list (workers), how many were left out                    |
+| ..._not_shown          | how many a list left out past its limit (workers; the limit is in the   |
+|                        | script's header)                                                        |
 +------------------------+-------------------------------------------------------------------------+
 | GOOD  sent_500_pct near 0; active_requests low; threads_active below threads_max.                |
 | WATCH active_requests climbing: requests run longer, or pile up; sent_404_pct rising.            |
@@ -176,7 +179,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | rejected         | of those, by reason and pool, tagged reason=<HTTP.sys's word: AppOffline,     |
 |                  | QueueFull, Disabled, Timer_ConnectionIdle, Connection_Dropped...>,            |
 |                  | status=<what it answered> and queue=<the pool>                                |
-| ..._not_shown    | past 100 of a list (sites), how many were left out                            |
+| ..._not_shown    | how many a list left out past its limit (sites; the limit is in the script's  |
+|                  | header)                                                                       |
 +------------------+-------------------------------------------------------------------------------+
 | GOOD  errors_5xx_pct below 1; rejected_total 0; time_p99_ms steady.                              |
 | WATCH time_p99_ms rising; win32_errors rising (clients giving up); rejected with reason=Timer_*: |
@@ -201,8 +205,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                      | (5074 to 5081, 5117)                                                      |
 | idle_shutdowns_count | worker processes shut down for being idle (5186)                          |
 | event                | events of one kind, tagged id=<the event id>, pool=<the pool it names, or |
-|                      | none> and level=<error, warning or information>                           |
-| ..._not_shown        | past 100 of a list (events), how many were left out                       |
+|                      | none> and level=<critical, error, warning or information>                 |
+| ..._not_shown        | how many a list left out past its limit (events; the limit is in the      |
+|                      | script's header)                                                          |
 +----------------------+---------------------------------------------------------------------------+
 | GOOD  rapid_fail_count 0; crashes_count 0; unresponsive_count 0.                                 |
 | WATCH recycles_count above what the schedule makes; crashes_count above 0 once.                  |
@@ -224,7 +229,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | 0; tagged endpoint and reason=<openssl's, or Windows' word>                  |
 | cert_info         | always 1, tagged endpoint, issuer=<its CN> and protocol=<the TLS version     |
 |                   | agreed>                                                                      |
-| ..._not_shown     | past 100 of a list (certs), how many were left out                           |
+| ..._not_shown     | how many a list left out past its limit (certs; the limit is in the script's |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  tls_up 1; cert_expires_days above 30; cert_verified 1.                                     |
 | WATCH cert_expires_days below 30: renewal should have happened by now.                           |

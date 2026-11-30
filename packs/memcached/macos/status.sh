@@ -84,8 +84,8 @@
 # When the server cannot be reached, it prints up 0 and succeeds: that is a
 # reading.
 #
-# Requires: bash; for TLS, OpenSSL 1.1.1 or later (not macOS's own LibreSSL
-#   2.8: MEMCACHED_OPENSSL names another)
+# Requires: bash, awk; for TLS, OpenSSL 1.1.1 or later (not macOS's own
+#   LibreSSL 2.8: MEMCACHED_OPENSSL names another)
 # Exit code: 0 on success, server up or down; 1 if what answers is not
 #   Memcached, or refuses stats (a server that asks for a login, -Y), or the
 #   TLS handshake fails

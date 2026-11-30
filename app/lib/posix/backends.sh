@@ -33,7 +33,7 @@
 #     caller keeps _vb_totals_new once the batch is done with, and passes
 #     it back in _vb_totals with the next batch.
 #
-# Requires secrets.sh, stores.sh and worker.sh.
+# Requires config.sh, secrets.sh, stores.sh and worker.sh.
 
 # Datadog drops points older than this many seconds without an error.
 VIGIL_DATADOG_MAX_AGE=3600

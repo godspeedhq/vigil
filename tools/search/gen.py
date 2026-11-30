@@ -266,7 +266,7 @@ def pack_config(p, d, js):
          '# Off until enabled: vigil pack enable %s. Then set the jobs\' env lines:' % p,
          '#   env = %s_URL=https://es.example.com:9200' % E,
          '#   env = %s_USER=vigil' % E,
-         '#   env = %s_CACERT=/etc/ssl/%s-ca.pem   (a private CA; Linux and macOS)' % (E, p),
+         '#   env = %s_CACERT=/etc/ssl/%s-ca.pem   (a private CA)' % (E, p),
          '# add a secret line to each job:',
          '#   secret = %s_PASSWORD=secret:%s_PASSWORD' % (E, E)]
     if p == 'elasticsearch':
@@ -290,7 +290,7 @@ def pack_config(p, d, js):
                           'snapshot management, snapshots'}[p]
     c += ['',
           '[pack]',
-          'version     = 1.0.0',
+          'version     = 1.0.1',
           '# vigil: the oldest Vigil this pack runs on. vigil pack update refuses the',
           '# pack on an older one.',
           'vigil       = 0.3.0',

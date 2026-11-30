@@ -10,10 +10,9 @@
 # LICENSE file for the full terms.
 #
 # Integration test: the service packs (packs/postgres, packs/mysql,
-# packs/redis, packs/mssql, packs/kafka, packs/nginx) against real servers, on Linux and
-# macOS. The
-# twin of Service-Packs.ps1, which tests them on Windows (nginx has no
-# Windows script).
+# packs/redis, packs/mssql, packs/kafka and the others below) against real
+# servers, on Linux and macOS. The twin of Service-Packs.ps1, which tests
+# those with a Windows script on Windows.
 #
 # A pack is tested only when its server is given, and SKIPped otherwise:
 #   VIGIL_IT_PG_HOST, VIGIL_IT_PG_PORT   a PostgreSQL server (default port 5432)

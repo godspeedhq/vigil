@@ -17,8 +17,8 @@
 #
 #   vigil_fetch
 #     Called by the worker after its claim, with the local configuration
-#     parsed and _vw_root, _vw_statedir, _vw_spooldir, _vw_host and _vw_os
-#     set. Fetches what the candidate configuration needs, verifies it, and
+#     parsed and _vw_root, _vw_statedir, _vw_spooldir, _vw_host, _vw_os and
+#     _vw_run set. Fetches what the candidate configuration needs, verifies it, and
 #     activates it by writing state/config.active. Returns 0, or 1 with
 #     _vw_reason set; on failure nothing that is active changes.
 #   vigil_fetch_mode
@@ -715,7 +715,7 @@ vigil_fetch() {
     _vf_failed='' _vf_failed_names='' _vf_next=''
     _vf_local=$(_vigil_fetch_digest < "$_vw_root/config/vigil.config")
 
-    # Event tags come from the active configuration, else this file.
+    # Event tags come from the active configuration, else the local file.
     if vigil_active_read "$_vw_statedir" && vigil_config_parse "$VIGIL_ACT_CONFIG"; then
         _vigil_fetch_tags
         vigil_config_parse "$_vw_root/config/vigil.config"
@@ -724,7 +724,8 @@ vigil_fetch() {
         _vigil_fetch_tags
     fi
 
-    # The candidate: the configuration from its source (6.8), or this file.
+    # The candidate: the configuration from its source (6.8), or the local
+    # file.
     _vigil_wk_get vigil config_source ''
     csrc=$_vw_value
     if [ -n "$csrc" ]; then

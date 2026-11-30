@@ -164,7 +164,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | indexing_pressure_limit_bytes | the most it may hold                                             |
 | indexing_pressure_pct         | indexing_pressure_bytes, as a percentage of the limit            |
 | indexing_rejections           | writes refused for it, since the node started (a counter)        |
-| ..._not_shown                 | past 100 of a list (nodes), how many were left out               |
+| ..._not_shown                 | how many a list left out past its limit (nodes; the limit is in  |
+|                               | the script's header)                                             |
 +-------------------------------+------------------------------------------------------------------+
 | GOOD  nodes as many as you run; versions 1; fds_pct and disk_used_pct well below 80;             |
 |       indexing_rejections flat.                                                                  |
@@ -188,7 +189,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | completed      | its work done (a counter)                                                       |
 | threads        | its threads                                                                     |
 | largest        | the most threads it has had at once                                             |
-| ..._not_shown  | past 100 of a list (pools), how many were left out                              |
+| ..._not_shown  | how many a list left out past its limit (pools; the limit is in the script's    |
+|                | header)                                                                         |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  rejected_total flat; queue near 0 most of the time.                                        |
 | WATCH queue_pct above 50 on the write or search pool: the node falls behind.                     |
@@ -206,7 +208,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | limit_bytes     | its limit, tagged the same                                                     |
 | used_pct        | estimated_bytes, as a percentage of the limit                                  |
 | tripped         | its trips, since the node started (a counter)                                  |
-| ..._not_shown   | past 100 of a list (breakers), how many were left out                          |
+| ..._not_shown   | how many a list left out past its limit (breakers; the limit is in the         |
+|                 | script's header)                                                               |
 +-----------------+--------------------------------------------------------------------------------+
 | GOOD  tripped_total flat; the parent breaker's used_pct below 85.                                |
 | WATCH the parent breaker's used_pct above 85: the node is short of memory for what it is asked.  |
@@ -244,7 +247,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | age_days                  | days since it was created                                            |
 | block                     | always 1, for each block it has, tagged index=<its name> and         |
 |                           | block=<the block>                                                    |
-| ..._not_shown             | past 100 of a list (indices), how many were left out                 |
+| ..._not_shown             | how many a list left out past its limit (indices; the limit is in    |
+|                           | the script's header)                                                 |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  red 0; yellow 0 (on a cluster of more than one node); write_blocked 0.                     |
 | WATCH deleted_pct above 30 on a large index: space held by deleted documents until merges; an    |
@@ -281,7 +285,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | recovery_pct          | how far one has come, in bytes, tagged index, shard, type=<why it        |
 |                       | recovers> and stage=<where it is>                                        |
 | recovery_ms           | how long it has run, tagged the same                                     |
-| ..._not_shown         | past 100 of a list (unassigned, recoveries), how many were left out      |
+| ..._not_shown         | how many a list left out past its limit (unassigned, recoveries; the     |
+|                       | limit is in the script's header)                                         |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  unassigned 0; relocating and initializing 0 most of the time; shards_over_50gb 0.          |
 | WATCH unassigned_replicas above 0 for minutes: a node gone, or replicas the cluster cannot place |
@@ -322,7 +327,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | max_shards_per_node    | the cluster's limit of open shards a data node                          |
 | shards_capacity_pct    | the cluster's shards, as a percentage of the limit for its data nodes:  |
 |                        | at 100, no index can be created                                         |
-| ..._not_shown          | past 100 of a list (nodes), how many were left out                      |
+| ..._not_shown          | how many a list left out past its limit (nodes; the limit is in the     |
+|                        | script's header)                                                        |
 +------------------------+-------------------------------------------------------------------------+
 | GOOD  watermark 0 on every node; allocation_enabled and rebalance_enabled 1; exclusions 0;       |
 |       shards_capacity_pct below 80.                                                              |
@@ -377,7 +383,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | translog_ops               | operations in the translog                                          |
 | translog_bytes             | its size                                                            |
 | translog_uncommitted_bytes | of that, not yet committed to Lucene                                |
-| ..._not_shown              | past 100 of a list (nodes), how many were left out                  |
+| ..._not_shown              | how many a list left out past its limit (nodes; the limit is in the |
+|                            | script's header)                                                    |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  index_failed flat; query_time_ms rising in step with query_total; merges_throttled_ms and  |
 |       index_throttle_ms flat.                                                                    |
@@ -403,7 +410,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | pipeline_failed_pct | its failures, as a percentage of its documents                             |
 | pipeline_time_ms    | its time (a counter)                                                       |
 | pipeline_avg_ms     | its average time a document                                                |
-| ..._not_shown       | past 100 of a list (pipelines), how many were left out                     |
+| ..._not_shown       | how many a list left out past its limit (pipelines; the limit is in the    |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  failed flat.                                                                               |
 | WATCH pipeline_avg_ms rising: a pipeline slows every write through it.                           |
@@ -428,7 +436,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | pending_oldest_ms | how long the oldest has waited                                               |
 | pending_ms        | how long one has waited, tagged priority=<it> and source=<what asked for it> |
 |                   | (the 20 oldest)                                                              |
-| ..._not_shown     | past 100 of a list (tasks), how many were left out                           |
+| ..._not_shown     | how many a list left out past its limit (tasks; the limit is in the script's |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  over_60s 0, but for reindexing, snapshots and force merges you started; pending 0.         |
 | WATCH searches running for minutes: an expensive query (searches, and the running_seconds of     |
@@ -455,7 +464,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | last_duration_seconds    | how long it took                                                      |
 | last_failed_shards       | its shards that failed                                                |
 | last_success_age_seconds | since the last that succeeded ended; absent when none has             |
-| ..._not_shown            | past 100 of a list (repositories), how many were left out             |
+| ..._not_shown            | how many a list left out past its limit (repositories; the limit is   |
+|                          | in the script's header)                                               |
 +--------------------------+-----------------------------------------------------------------------+
 | GOOD  last_status 0; last_success_age_seconds within your snapshot schedule.                     |
 | WATCH partial above 0; last_duration_seconds growing.                                            |
@@ -554,7 +564,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | enrich_queued      | enrich lookups queued on the coordinators                                   |
 | enrich_in_flight   | enrich lookups in flight                                                    |
 | enrich_executing   | enrich policies being executed                                              |
-| ..._not_shown      | past 100 of a list (transforms), how many were left out                     |
+| ..._not_shown      | how many a list left out past its limit (transforms; the limit is in the    |
+|                    | script's header)                                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  transforms_failed 0; watcher_started equal to watcher_nodes; watches_queued near 0.        |
 | WATCH transform_health 1; enrich_queued rising: ingest waits for enrich lookups.                 |

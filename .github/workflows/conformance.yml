@@ -118,8 +118,8 @@ jobs:
       - name: licence and disclaimer in every script
         if: matrix.part == 'engine'
         run: /bin/bash tools/check-headers.sh
-      # Early, so a pull request with only a pack in it hears quickly what to
-      # fix. pwsh, on both runners, parses the Windows scripts.
+      # Early, so a broken pack is heard of quickly. pwsh, on both runners,
+      # parses the Windows scripts.
       - name: every pack, checked and run (/bin/bash)
         if: matrix.part == 'engine'
         run: /bin/bash tools/check-pack.sh --run

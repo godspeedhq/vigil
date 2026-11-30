@@ -19,7 +19,7 @@
 # the folder each running VM was started in and where its ERL_CRASH_DUMP
 # points (root, or the VM's own account), and in /var/log/rabbitmq and
 # /var/lib/rabbitmq. A file is a dump when its first line says so; it reads
-# a dump's first lines only, however large it is.
+# a dump's first 16 MB at most, however large it is.
 #
 # Metrics:
 #   dumps               the crash dumps found

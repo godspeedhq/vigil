@@ -51,6 +51,8 @@
       spool_used_pct        of its log spool, in use (when it spools)
       commit_wait_ms_count  how long the primary's commits have waited for it
                             (a running total)
+      up                    0, with reason=unreachable, when the database
+                            does not answer (and nothing else is printed)
 
     Example output:
       metric role 1 role=primary

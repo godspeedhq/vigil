@@ -198,7 +198,7 @@ JOBS = [
 
 PACK = dict(
     name='tomcat', tag='tomcat', product='Tomcat', what_tuned='Tomcat',
-    version='1.0.1',
+    version='1.0.2',
     name_row='tomcat',
     name_doc='Each Tomcat is named as TOMCAT_JMX names it (web1: jmxs=host:port), else by its address.',
     jmx_doc=("Reads each Tomcat's JMX, at TOMCAT_JMX: jmx=host:port, or jmxs=host:port over TLS, separated by ; "
@@ -211,10 +211,10 @@ PACK = dict(
                 'and stuck, apps, sessions, servlets, JDBC pools (DBCP, Tomcat JDBC, HikariCP), resource cache and JSPs',
     works_with='Apache Tomcat 9, 10.1 and 11 (tested: 9.0, 10.1 and 11.0), with JMX on',
     needs=["each Tomcat's JMX in TOMCAT_JMX (web1: jmxs=host:port): -Dcom.sun.management.jmxremote.port and a "
-           "password and TLS in CATALINA_OPTS (packs/README.md shows how)",
+           "password and TLS in CATALINA_OPTS (packs/tomcat/README.md shows how)",
            "for JMX with a password: a secret line on the jobs: secret = TOMCAT_JMX_PASSWORD=secret:TOMCAT_JMX_PASSWORD, "
            "then vigil secret set TOMCAT_JMX_PASSWORD",
-           "for stuck requests: Tomcat's StuckThreadDetectionValve on the Host or the app (packs/README.md shows how)",
+           "for stuck requests: Tomcat's StuckThreadDetectionValve on the Host or the app (packs/tomcat/README.md shows how)",
            "for Tomcat's JVM (heap, garbage collection, threads, CPU, open files): the jvm pack, not this one: vigil "
            "pack install jvm, with each Tomcat in JVM_TARGETS named as here (web1: jmxs=host:port)"],
     config_head=['tomcat - Apache Tomcat, on this machine or any it can reach, over JMX: the',
@@ -231,7 +231,7 @@ PACK = dict(
                  'Off until enabled: vigil pack enable tomcat. Then set TOMCAT_JMX in the',
                  'jobs vigil pack enable writes into the configuration (web1:',
                  'jmxs=host:port; web2: jmxs=host:port), TOMCAT_JMX_USER, and for its',
-                 'password a secret line (packs/README.md has it all).'],
+                 'password a secret line (packs/tomcat/README.md has it all).'],
     jobs=JOBS,
 )
 

@@ -203,7 +203,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | backup_running             | the same: 1 while one runs                                          |
 | last_backup_seconds        | the same: since its last backup began, if one has since the server  |
 |                            | started (when it last succeeded is sp_dump_history's, which needs   |
-|                            | sa_role or oper_role: not this login's)                             |
+|                            | sa_role or sso_role: not this login's)                              |
+| up                         | 0, with reason=unreachable or timeout, when the server does not     |
+|                            | answer (and nothing else is printed)                                |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  online 1; data_used_pct below 80; log_used_pct below 50, falling after each dump;          |
 |       tran_dump_seconds within your dump schedule; replication_hold_seconds in seconds.          |
@@ -228,6 +230,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |               | threshold                                                                        |
 | error_count   | of each error number, how many, tagged number=<it> and severity=<the highest>;   |
 |               | the 20 most frequent                                                             |
+| up            | 0, with reason=unreachable or timeout, when the server does not answer (and      |
+|               | nothing else is printed)                                                         |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  readable 1; errors 0; severe_errors 0; log_suspends 0.                                     |
 | WATCH errors above 0: error_count says which (2812: a procedure not found, often                 |
@@ -252,6 +256,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | audit_last_event_seconds | since the last event in that table                                    |
 | audit_failed_logins      | failed logins in the last SYBASE_AUDIT_SECONDS (audited: sp_audit     |
 |                          | 'login', 'all', ...)                                                  |
+| up                       | 0, with reason=unreachable or timeout, when the server does not       |
+|                          | answer (and nothing else is printed)                                  |
 +--------------------------+-----------------------------------------------------------------------+
 | GOOD  threshold_procedure 1; checkstorage_seconds within your check schedule (a week, say); no   |
 |       faults; auditing 1, its last event seconds or minutes ago.                                 |

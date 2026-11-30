@@ -55,8 +55,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | show in jetty_requests                                                       |
 | low_on_resources  | 1 when the low resources monitor says so, else 0                             |
 | low_since_seconds | how long it has been low on resources, when it is                            |
-| ..._not_shown     | past 100 of a list (version, up, uptime_seconds, app_up, low_on_resources,   |
-|                   | low_since_seconds), how many were left out                                   |
+| ..._not_shown     | how many a list left out past its limit (version, up, uptime_seconds,        |
+|                   | app_up, low_on_resources, low_since_seconds; the limit is in the script's    |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  jmx_up 1; up 1 and every app_up 1; low_on_resources 0.                                     |
 | WATCH uptime_seconds falling back: Jetty restarted; version older than the newest of its line.   |
@@ -103,17 +104,17 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | async_waiting_max          | the most asynchronous requests waiting at once (9.4 to 11)          |
 | stats_seconds              | since these statistics began (9.4 to 11): the totals count from     |
 |                            | then                                                                |
-| ..._not_shown              | past 100 of a list (requests_count, active, active_max,             |
-|                            | responses_1xx_count, responses_2xx_count, responses_3xx_count,      |
-|                            | responses_4xx_count, responses_5xx_count, failures_count,           |
-|                            | handling_failures_count, thrown_count, dispatched_count,            |
-|                            | dispatched_active, handling_active, async_count, async_waiting,     |
-|                            | expired_count, received_bytes, sent_bytes, slowest_seconds,         |
-|                            | mean_seconds, total_seconds, handling_slowest_seconds,              |
-|                            | handling_mean_seconds, handling_active_max,                         |
-|                            | dispatched_slowest_seconds, dispatched_mean_seconds,                |
-|                            | dispatched_active_max, async_waiting_max, stats_seconds), how many  |
-|                            | were left out                                                       |
+| ..._not_shown              | how many a list left out past its limit (requests_count, active,    |
+|                            | active_max, responses_1xx_count, responses_2xx_count,               |
+|                            | responses_3xx_count, responses_4xx_count, responses_5xx_count,      |
+|                            | failures_count, handling_failures_count, thrown_count,              |
+|                            | dispatched_count, dispatched_active, handling_active, async_count,  |
+|                            | async_waiting, expired_count, received_bytes, sent_bytes,           |
+|                            | slowest_seconds, mean_seconds, total_seconds,                       |
+|                            | handling_slowest_seconds, handling_mean_seconds,                    |
+|                            | handling_active_max, dispatched_slowest_seconds,                    |
+|                            | dispatched_mean_seconds, dispatched_active_max, async_waiting_max,  |
+|                            | stats_seconds; the limit is in the script's header)                 |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  responses_5xx_count flat; active well below the thread pool's max; mean_seconds steady.    |
 | WATCH responses_4xx_count rising faster than requests: clients asking for what is not there, or  |
@@ -141,9 +142,10 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | max_available     | the most that could run the application, tagged the same                     |
 | reserved_capacity | the most threads it keeps reserved for quick work                            |
 | reserved_pending  | reserved threads starting now                                                |
-| ..._not_shown     | past 100 of a list (threads, busy, idle, ready, utilized, max_threads,       |
-|                   | min_threads, queue, utilization_pct, low_on_threads, leased, reserved,       |
-|                   | max_available, reserved_capacity, reserved_pending), how many were left out  |
+| ..._not_shown     | how many a list left out past its limit (threads, busy, idle, ready,         |
+|                   | utilized, max_threads, min_threads, queue, utilization_pct, low_on_threads,  |
+|                   | leased, reserved, max_available, reserved_capacity, reserved_pending; the    |
+|                   | limit is in the script's header)                                             |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  busy well below max_threads; queue 0; low_on_threads 0.                                    |
 | WATCH utilization_pct above 80 for minutes; queue above 0 now and then.                          |
@@ -177,13 +179,13 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | qos_max_suspended       | the most it suspends, then it refuses (12)                             |
 | selector_keys           | connections Jetty's selectors watch, every one added up                |
 | selects_count           | times they have selected                                               |
-| ..._not_shown           | past 100 of a list (open, open_max, opened_count,                      |
+| ..._not_shown           | how many a list left out past its limit (open, open_max, opened_count, |
 |                         | duration_max_seconds, duration_mean_seconds, received_bytes,           |
 |                         | sent_bytes, received_messages_count, sent_messages_count, limited,     |
 |                         | limit, limit_pending, qos_max, qos_suspended, qos_exceeded_count,      |
 |                         | qos_expired_count, qos_requests_count, qos_suspended_count,            |
-|                         | qos_max_suspended, selector_keys, selects_count), how many were left   |
-|                         | out                                                                    |
+|                         | qos_max_suspended, selector_keys, selects_count; the limit is in the   |
+|                         | script's header)                                                       |
 +-------------------------+------------------------------------------------------------------------+
 | GOOD  open well below limit; limit_pending 0; qos_exceeded_count flat.                           |
 | WATCH open near limit; qos_suspended above 0: requests wait for the QoS handler.                 |
@@ -202,9 +204,9 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | alive_mean_seconds | how long a session lives, on average, tagged the same                       |
 | alive_max_seconds  | the longest a session lived, tagged the same                                |
 | timeout_seconds    | how long an idle session lives, tagged the same                             |
-| ..._not_shown      | past 100 of a list (current, most, cached_count, created_count,             |
-|                    | alive_mean_seconds, alive_max_seconds, timeout_seconds), how many were left |
-|                    | out                                                                         |
+| ..._not_shown      | how many a list left out past its limit (current, most, cached_count,       |
+|                    | created_count, alive_mean_seconds, alive_max_seconds, timeout_seconds; the  |
+|                    | limit is in the script's header)                                            |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  current rising and falling with traffic.                                                   |
 | WATCH current climbing without falling back: sessions created and never used again hold memory   |
@@ -221,8 +223,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | heap_bytes        | heap memory its pools hold                                                   |
 | direct_free_bytes | of the direct, free to reuse (12)                                            |
 | heap_free_bytes   | of the heap, free to reuse (12)                                              |
-| ..._not_shown     | past 100 of a list (direct_bytes, heap_bytes, direct_free_bytes,             |
-|                   | heap_free_bytes), how many were left out                                     |
+| ..._not_shown     | how many a list left out past its limit (direct_bytes, heap_bytes,           |
+|                   | direct_free_bytes, heap_free_bytes; the limit is in the script's header)     |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  direct_bytes and heap_bytes steady.                                                        |
 | WATCH direct_bytes growing without falling back.                                                 |

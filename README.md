@@ -3,6 +3,7 @@
 **A job scheduler, supervisor and metrics forwarder for Windows, Linux and macOS, written only in the shells that ship with each one.**
 
 **Documentation:** [godspeedhq.github.io/vigil](https://godspeedhq.github.io/vigil/): the specification, command reference, error codes and examples, generated from this repository.
+
 Vigil runs your scripts on a schedule, watches every run from start to finish, and sends what happened to the monitoring system you already use. There is nothing to compile and no runtime to install: Windows PowerShell 5.1 on Windows, and bash 3.2 or later on Linux and macOS. The only binary in the project is NSSM, used on Windows to register a service.
 
 ```text
@@ -19,7 +20,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
-> **Status: v1 (1.0.x).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. See [What works today](#what-works-today) for what each is tested against.
+> **Status: 1.5 (1.5.4, released 2026-11-28).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
 
 ---
 
@@ -42,6 +43,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
   - [Uncertain runs](#uncertain-runs)
   - [Scheduling: slots and cursors](#scheduling-slots-and-cursors)
   - [The spool and the sender](#the-spool-and-the-sender)
+- [Packs](#packs)
 - [Writing jobs](#writing-jobs): [where your scripts go](#where-your-scripts-go)
 - [Configuration](#configuration)
 - [Commands](#commands)
@@ -116,6 +118,9 @@ Vigil's guiding rules:
 | Per-file log size cap: `max_file_mb` | Done | The suites |
 | Secrets for jobs: `env:`, `secret:` (Vigil's store, `vigil secret`), `store:` with a `helper` | Done | The suites |
 | Secret stores: HashiCorp Vault, Azure Key Vault, AWS Secrets Manager, GCP Secret Manager, over HTTPS with curl (and openssl) or .NET | Done | Real: HashiCorp Vault and OpenBao, from Linux, macOS and Windows. Azure, AWS and GCP against emulators only, which accept any credential: their sign-in has never met the real cloud |
+| Packages: `.deb`, `.rpm`, Homebrew, Scoop | Done | The suites (`.deb` and `.rpm` installed, upgraded and removed in containers; the Homebrew formula on macOS); real machines: [Packages](packaging/README.md) |
+| `vigil pack`: a signed index, `search`, `install`, `enable`, `update`, `verify`, `download` for a machine offline, `config` for a fetched configuration | Done | The suites |
+| The packs: 58, each with jobs for the platforms its page names | Done | Every pack checked and its scripts run in CI; PostgreSQL, MySQL, MariaDB, Valkey, Redis, nginx and SQL Server for real in CI; every service pack against the real product (most in Docker on Fedora, read from Linux, macOS and Windows), recorded in [the test reports](tests/integration/backends/reports/runs/) |
 
 ---
 
@@ -260,7 +265,7 @@ Homebrew keeps everything else in `$(brew --prefix)/var/vigil`, and Scoop in `~\
 
 ### Remove
 
-`vigil uninstall` lists what it will remove and asks first. `--keep-config` keeps `config/` and `scripts/`. A `.deb`, `.rpm`, Homebrew or Scoop install is removed with its package manager instead.
+`vigil uninstall` lists what it will remove and asks first. `--keep-config` keeps `config/`, `scripts/` and `packs/`. A `.deb`, `.rpm`, Homebrew or Scoop install is removed with its package manager instead.
 
 ## Update
 
@@ -284,7 +289,7 @@ Put the release a machine should run in its configuration, and Vigil updates or 
 [vigil]
 instance = db-windows
 # Change it to update or downgrade; remove it to go back to manual updates.
-version  = 1.0.0
+version  = 1.5.4
 ```
 
 - Vigil compares it with what is installed and moves only when they differ. Jobs keep running across the update.
@@ -1202,7 +1207,11 @@ The full reference is in [`SPECIFICATION.md`](SPECIFICATION.md) (§6), and [`tes
 | `vigil start` / `stop` / `restart` | Service control. Stopping never stops running jobs. |
 | `vigil status [--watch]` | The service's state, then `jobs.log`. `--watch` shows it again every 2 seconds until Ctrl+C: a live view, with each new `jobs.log` within 2 seconds of the tick that writes it. |
 | `vigil init [empty] [--instance <name>] [--backend file,datadog,otel] [--no-pack]` | Writes a starting configuration: runners for the shells found here, the backends with `env:` placeholders, and the base pack's jobs (`--no-pack`: no jobs; `empty`: runners only). Asks for what is not given at a terminal. Never overwrites a configuration, never asks for a secret value. |
-| `vigil uninstall [--yes] [--keep-config]` | Removes Vigil: the service, the running workers proven to be Vigil's (never anything else), the root (or all but `config/` and `scripts/`) and the command link or `PATH` entry. Lists what it will remove and asks first. |
+| `vigil uninstall [--yes] [--keep-config]` | Removes Vigil: the service, the running workers proven to be Vigil's (never anything else), the root (or all but `config/`, `scripts/` and `packs/`) and the command link or `PATH` entry. Lists what it will remove and asks first. |
+| `vigil doctor` | How well Vigil runs here, changing nothing: what its runs cost, how fast a shell starts, who besides their owners can change what it runs, and on Windows .NET's native images, Defender and PowerShell's logging policies. Exits 1 on any warning. |
+| `vigil version [--supervisor]` / `about` | The installed version (`--supervisor`: the version the running supervisor is on); `about` adds where Vigil is installed. |
+| `vigil self update [--check] [--version <v>]` | Updates this install to the latest release, or the one given, verified and rolled back if it does not run. `--check` only says whether there is one. See [Update](#update). |
+| `vigil pack list \| search \| info \| install \| enable \| disable \| update \| verify \| remove \| download \| config` | The packs: see [Packs](#packs). |
 
 On Linux and macOS the command is `app/vigil`; on Windows it is `app\vigil.ps1`. All take `--root <dir>` (`-Root <dir>` on Windows). Without it the root is `VIGIL_ROOT`, else the root a package names (`/opt/vigil` for the `.deb` and `.rpm`), else the folder that contains `app/`.
 
@@ -1225,6 +1234,9 @@ Everything lives under one root, so uninstalling is a single delete:
     vigil.config                  your configuration (never overwritten)
     secrets/<NAME>                Vigil's secret store: owner-only; DPAPI-encrypted on Windows
   scripts/                      your job scripts (never overwritten)
+  packs/
+    <name>/                       an installed pack: its pack.config and this platform's scripts
+    .index, .index.sig            the signed index of the packs release last read
   cache/                        fetched scripts, by source and commit or digest (safe to delete)
   state/
     supervisor.lock               held open by the live supervisor
@@ -1269,18 +1281,26 @@ app/
   lib/posix/            bash implementation        config.sh, schedule.sh, worker.sh, ...
   lib/windows/          PowerShell implementation  Config.ps1, Schedule.ps1, Worker.ps1, ...
 vendor/nssm/            NSSM 2.24-101 (public domain), registers the Windows service; NOTICE gives its source and hashes
+packs/                  the packs, one folder each: pack.config, README.md, and linux/, macos/, windows/ scripts
+packaging/              the .deb and .rpm, Homebrew, Scoop and MacPorts packages
 tests/
   run-conformance.sh    shared conformance suite, bash runner
   Run-Conformance.ps1   shared conformance suite, PowerShell runner
   conformance/          the shared cases: inputs and expected outputs
   integration/          end-to-end tests that run real jobs and a real supervisor
+  integration/backends/ real services in Docker for the backends, sources, stores and packs, and their reports
   mocks/                annotated example configurations, also tested
+tools/new-pack.sh       starts a pack; check-pack.sh and Check-Pack.ps1 check one against CONTRIBUTING.md
+tools/<family>/         the generators (gen.py) that write some packs' scripts, and their Java clients
 tools/docs/             the documentation site generator (build.sh) and publisher (publish.sh)
-tools/release/          builds the release archives and SHA256SUMS (package.sh), and packs releases (packs.sh)
+tools/release/          builds the release archives and SHA256SUMS (package.sh), the packages, and packs releases (packs.sh)
+backlog/                what is planned, and in backlog/fixed/ what was done
 install.sh, install.ps1 the one-line installers
 SPECIFICATION.md        the full design: what Vigil does and why
 VISION.md               the product vision
 WHY.md                  why Vigil exists, and where it fits beside other tools
+FAILURES.md             a failing job, from the alert to the rerun
+CONTRIBUTING.md         how to contribute a script or a pack
 ```
 
 Every file in `lib/posix/` has a twin of the same name in `lib/windows/` (`config.sh` and `Config.ps1`). Each follows its own platform's naming convention, and the two must behave identically.
@@ -1316,7 +1336,7 @@ powershell -File tests\Run-Conformance.ps1 # Windows PowerShell 5.1
 - log forwarding against a mock OTLP receiver: what stays local, checkpoints, every failure a destination can give, and every kind of gap;
 - service registration in system and user mode, with a running job that must outlive `vigil stop` and `vigil service remove`.
 
-CI runs both layers for every pull request on Ubuntu, on macOS with the system bash 3.2 (GitHub's Apple Silicon runner), and on Windows (GitHub's Server 2025 runner) with Windows PowerShell 5.1 and PowerShell 7. The service packs run against real PostgreSQL and nginx on Ubuntu and real PostgreSQL on Windows, not on macOS. Real metrics backends, secret stores and sources run outside CI, in Docker on a Fedora test machine, with Vigil on Linux, an Intel Mac (macOS 12) and Windows 11: [their reports](tests/integration/backends/reports/). The [Test evidence](https://godspeedhq.github.io/vigil/evidence/) page shows the console output of the newest passing run on `main`, for each platform.
+CI runs both layers for every pull request on Ubuntu, on macOS with the system bash 3.2 (GitHub's Apple Silicon runner), and on Windows (GitHub's Server 2025 runner) with Windows PowerShell 5.1 and PowerShell 7. Every pack is checked against [CONTRIBUTING.md](CONTRIBUTING.md) and its scripts run, on each platform. Some service packs run against the real thing in CI: PostgreSQL, MySQL, MariaDB, Valkey, Redis, nginx and SQL Server on Ubuntu, and PostgreSQL on Windows. The `.deb` and `.rpm` are installed, upgraded and removed in containers, and the Homebrew formula on macOS. Real metrics backends, secret stores, sources and the services behind the other packs run outside CI, in Docker on a Fedora test machine, with Vigil on Linux, an Intel Mac (macOS 12) and Windows 11: [their reports](tests/integration/backends/reports/). The [Test evidence](https://godspeedhq.github.io/vigil/evidence/) page shows the console output of the newest passing run on `main`, for each platform.
 
 ---
 

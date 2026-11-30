@@ -65,7 +65,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | notification_queue          | alerts waiting to be sent                                          |
 | notification_queue_capacity | how many may wait                                                  |
 | fds_pct                     | open files, as a percentage of its limit                           |
-| ..._not_shown               | past 100 of a list (notifications_errors), how many were left out  |
+| ..._not_shown               | how many a list left out past its limit (notifications_errors; the |
+|                             | limit is in the script's header)                                   |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  up 1; ready 1; config_reload_ok 1; http_5xx_count and notifications_errors_count not       |
 |       moving.                                                                                    |
@@ -104,7 +105,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                             | none down)                                                         |
 | scrape_slowest_seconds      | the slowest target's last scrape                                   |
 | samples_scraped             | samples the last scrape of every target brought                    |
-| ..._not_shown               | past 100 of a list (down), how many were left out                  |
+| ..._not_shown               | how many a list left out past its limit (down; the limit is in the |
+|                             | script's header)                                                   |
 +-----------------------------+--------------------------------------------------------------------+
 | GOOD  targets_down 0; the rejected counts not moving; scrape_slowest_seconds well under the      |
 |       scrape interval.                                                                           |
@@ -174,8 +176,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | alerts_firing             | alerts firing now                                                    |
 | alerts_pending            | alerts whose condition holds, waiting out their "for"                |
 | firing                    | the alerts firing, for each alert rule, tagged alert=<its name>      |
-| ..._not_shown             | past 100 of a list (evaluation_failures, firing), how many were left |
-|                           | out                                                                  |
+| ..._not_shown             | how many a list left out past its limit (evaluation_failures,        |
+|                           | firing; the limit is in the script's header)                         |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  evaluation_failures_count and iterations_missed_count not moving; stalest_group_seconds    |
 |       under twice the longest group interval.                                                    |
@@ -208,7 +210,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | behind_seconds        | how far the slowest remote that has sent anything is behind the newest   |
 |                       | sample ingested, in seconds                                              |
 | remotes_never_sent    | remotes that have not taken a single sample since Prometheus started     |
-| ..._not_shown         | past 100 of a list (samples_failed, pending), how many were left out     |
+| ..._not_shown         | how many a list left out past its limit (samples_failed, pending; the    |
+|                       | limit is in the script's header)                                         |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  samples_failed_count not moving; behind_seconds under a minute; samples_pending small and  |
 |       steady.                                                                                    |
@@ -236,7 +239,7 @@ Starting points, from the same figures each script's header explains; "In our te
 | `prometheus.remote_write.behind_seconds` | Under a minute | Rising | Minutes and rising: a remote is down or too slow; `pending` says which | Seconds, for the two remotes that answered |
 | `prometheus.remote_write.samples_failed_count` | Flat |  | Rising: a remote refuses samples for good (`samples_failed` says which) | Rising for `remote=mimir`, which was at its series limit |
 | `prometheus.remote_write.remotes_never_sent` | 0 |  | Above 0 a few minutes after a start: a remote that was never there | 1: the remote nothing listened to |
-| `prometheus.tsdb.head_series` | Steady | Rising fast: a label with too many values |  | About 15,600 for the stack's twelve targets |
+| `prometheus.tsdb.head_series` | Steady | Rising fast: a label with too many values |  | About 15,700 for the stack's twelve targets |
 | `prometheus.tsdb.wal_corruptions_count`, `compactions_failed_count` | 0, flat |  | Above 0, or rising: the disk is full, read-only or failing | Not caused |
 
 ## How it was tested

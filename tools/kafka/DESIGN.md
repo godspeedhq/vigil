@@ -21,7 +21,7 @@ So `kafka_jvm` goes. Its JVM half is the jvm pack's. Its Kafka half (log flush t
 
 - a `needs` line in `pack.config`, which `vigil pack info`, `install` and `enable` print:
   `needs for the brokers' JVMs (heap, garbage collection, threads, CPU, open files): the jvm pack, not this one: vigil pack install jvm, with each broker in JVM_TARGETS named as Kafka names it (kafka-1: jmxs=host:port)`;
-- its section in `packs/README.md` ("What this pack does not report"), with the naming convention, so a broker's Kafka metrics and its JVM's line up on one dashboard;
+- its page, `packs/kafka/README.md` ("The brokers' JVMs: the jvm pack"), with the naming convention, so a broker's Kafka metrics and its JVM's line up on one dashboard;
 - the header of each JMX job's script;
 - the 2.0 release notes: "Where did `kafka_jvm` go?".
 
@@ -126,7 +126,7 @@ The JMX jobs are tables run by the probe (`tools/probe/DESIGN.md`): an MBean pat
 
 ## Testing
 
-On the Fedora test machine, in Docker, as for 1.0 and the jvm pack: the four clusters above, each with SASL_SSL, SCRAM and a certificate from a test CA, JMX with a password and TLS, and the same troubles on purpose (a group behind, a partition move held back, a transaction held open, a broker stopped). Each cluster with both libraries. Then macOS, Windows 11 (PowerShell 5.1 and 7) and Windows Server 2025 through SSH tunnels; and every job on a JRE from the jar. Evidence in `tests/integration/backends/reports/runs/<date>/`, and a tested-on paragraph in `packs/README.md`.
+On the Fedora test machine, in Docker, as for 1.0 and the jvm pack: the four clusters above, each with SASL_SSL, SCRAM and a certificate from a test CA, JMX with a password and TLS, and the same troubles on purpose (a group behind, a partition move held back, a transaction held open, a broker stopped). Each cluster with both libraries. Then macOS, Windows 11 (PowerShell 5.1 and 7) and Windows Server 2025 through SSH tunnels; and every job on a JRE from the jar. Evidence in `tests/integration/backends/reports/runs/<date>/`, and a tested-on paragraph in `packs/kafka/README.md`.
 
 ## Order of work
 

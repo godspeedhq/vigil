@@ -24,7 +24,7 @@ An Apache httpd server on this machine. The pack reads its `server-status` page 
 
    Without it, the log job reads the same counts from the standard `combined` format, with no times.
 3. **For the log job, read access to the log.** On Debian and Ubuntu the logs belong to the `adm` group: `sudo usermod -aG adm vigil`, then restart Vigil. On Fedora and RHEL, `/var/log/httpd` is root's alone: `sudo setfacl -m u:vigil:rx /var/log/httpd` and `sudo setfacl -m u:vigil:r /var/log/httpd/access_log`. Until then the job reports `log_readable 0` and nothing more, and the run succeeds.
-4. `vigil pack enable httpd`, then in `vigil.config` set what differs from the defaults, in the jobs' `env` lines: `HTTPD_STATUS_URL` (`http://127.0.0.1/server-status`), `HTTPD_CONF` (by default the first of `/etc/httpd/conf/httpd.conf`, `/etc/apache2/apache2.conf`, `/usr/local/apache2/conf/httpd.conf` and Homebrew's that is there; `C:\Apache24\conf\httpd.conf` on Windows), `HTTPD_ACCESS_LOG` (by default the first of `/var/log/httpd/access_log`, `/var/log/apache2/access.log` and the others that is there), `HTTPD_TLS` (the https endpoints, `localhost:443`) and, for a private CA, `HTTPD_CACERT`.
+4. `vigil pack enable httpd`, then in `vigil.config` set what differs from the defaults, in the jobs' `env` lines: `HTTPD_STATUS_URL` (`http://127.0.0.1/server-status`), `HTTPD_CONF` (by default the first of `/etc/httpd/conf/httpd.conf`, `/etc/apache2/apache2.conf`, `/usr/local/apache2/conf/httpd.conf` and Homebrew's that is there; Linux and macOS only), `HTTPD_ACCESS_LOG` (by default the first of `/var/log/httpd/access_log`, `/var/log/apache2/access.log` and the others that is there; `C:\Apache24\logs\access.log` on Windows), `HTTPD_TLS` (the https endpoints, `localhost:443`) and, for a private CA, `HTTPD_CACERT`.
 
 **httpd that does not answer is a reading**, `up 0`, and the run succeeds. A page that answers but is not `server-status` fails the run.
 
@@ -34,7 +34,7 @@ An Apache httpd server on this machine. The pack reads its `server-status` page 
 
 | | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| On the Vigil machine | `curl`, `openssl` | `curl`, `openssl` (built in) | Nothing: `Invoke-WebRequest` and .NET |
+| On the Vigil machine | `curl`, `ps`, `openssl` | `curl`, `ps`, `openssl` (built in) | Nothing: `Invoke-WebRequest` and .NET |
 | httpd | 2.4, any MPM | | Apache Lounge's build |
 | A page | `server-status`, from this machine only (step 1) | | |
 | The log | read access (step 3) | | |
@@ -149,7 +149,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | else 0; tagged endpoint and reason=<openssl's, or Windows' word>             |
 | cert_info         | always 1, tagged endpoint, issuer=<its CN> and protocol=<the TLS version     |
 |                   | agreed>                                                                      |
-| ..._not_shown     | past 100 of a list (certs), how many were left out                           |
+| ..._not_shown     | how many a list left out past its limit (certs; the limit is in the script's |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  tls_up 1; cert_expires_days above 30; cert_valid 1; cert_verified 1.                       |
 | WATCH cert_expires_days below 30: renewal should have happened by now.                           |

@@ -194,7 +194,7 @@ Starting points, from the same figures each script's header explains; "In our te
 | `influxdb.ready` | 1 |  | 0 for minutes: it refuses writes until it has read its shards | 0 at InfluxDB 2's first start, with `health 1`; then 1 |
 | `influxdb.writes.points_dropped_count` | Flat | Rising: points outside their retention, or past the series limit |  | 151 on InfluxDB 1: a point 3 days old in a 1 h policy, and 150 series past a limit of 100; 1 on InfluxDB 2 |
 | `influxdb.writes.write_requests_failed_count` | Flat | Rising: a writer refused |  | 3 on InfluxDB 2 (a line that does not parse, a bucket not there, the old point; not the wrong token); 6 or more on InfluxDB 3 |
-| `influxdb.writes.points_failed_count` | Flat |  | Rising: writes to its shards fail | 2 on InfluxDB 3: the two lines of three that did not parse |
+| `influxdb.writes.points_failed_count` | Flat |  | Rising: writes to its shards fail | 8 on InfluxDB 3: the lines it rejected, among them the two of three that did not parse |
 | `influxdb.queries.queries_failed_count` | Flat | Rising: a dashboard or task whose query no longer works |  | 4 on InfluxDB 2 (a query that does not parse, and the failing task's runs) |
 | `influxdb.queries.auth_failed_count` | Flat | Rising: a stale password, or someone guessing |  | 1 on InfluxDB 1, for a wrong password |
 | `influxdb.storage.series`, `series_max_database` | Steady | Growing without end: a tag whose values never repeat; near max-series-per-database |  | 46 series, 26 in the largest database (InfluxDB 1) |

@@ -85,7 +85,8 @@
                dropped if there is no dead letter queue; logins_failed_count
                rising: a client with a wrong password, or someone trying.
 
-    Requires: bash, and the rabbitmq_prometheus plugin (on by default)
+    Requires: Windows PowerShell 5.1 or PowerShell 7, and the
+      rabbitmq_prometheus plugin (on by default)
     Exit code: 0 on success, nodes up or down; 1 if a setting is wrong, or a page answers but is not RabbitMQ's
 #>
 

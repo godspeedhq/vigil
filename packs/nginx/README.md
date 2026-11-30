@@ -151,7 +151,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | else 0; tagged endpoint and reason=<openssl's, or Windows' word>             |
 | cert_info         | always 1, tagged endpoint, issuer=<its CN> and protocol=<the TLS version     |
 |                   | agreed>                                                                      |
-| ..._not_shown     | past 100 of a list (certs), how many were left out                           |
+| ..._not_shown     | how many a list left out past its limit (certs; the limit is in the script's |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  tls_up 1; cert_expires_days above 30; cert_valid 1; cert_verified 1.                       |
 | WATCH cert_expires_days below 30: renewal should have happened by now.                           |

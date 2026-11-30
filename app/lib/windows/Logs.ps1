@@ -40,7 +40,8 @@
         is the record: Latin-1 turns one into the other. Must produce exactly
         what logs.sh does - tests/conformance/logs holds the shared cases.
 
-    Requires Config.ps1, Worker.ps1, Secrets.ps1, Stores.ps1 and Fetch.ps1.
+    Requires Config.ps1, Worker.ps1, Secrets.ps1, Stores.ps1, Fetch.ps1 and
+    Backends.ps1.
 #>
 
 $Script:VigilLogsLineMax = 65536
@@ -179,10 +180,11 @@ function ConvertFrom-VigilLogTime {
 }
 
 # Deletes dated log files older than their retention (13.1), whole, and
-# never for the forwarder's sake (13.4.4). The status file has no date. So
-# is the output a run left beside its job log when its worker did not live
-# to copy it in (a crashed run), by the date its run id starts with: never
-# a run's whose token is still in $StateDir. Returns the number deleted.
+# never for the forwarder's sake (13.4.4). The status file has no date. The
+# output a run left beside its job log when its worker did not live to copy
+# it in (a crashed run) goes the same way, by the date its run id starts
+# with: never that of a run whose token is still in $StateDir. Returns the
+# number deleted.
 function Remove-VigilOldLogs {
     param($Parsed, [string]$LogDir, [long]$Epoch, [string]$StateDir = '')
     $today = [long][Math]::Floor($Epoch / 86400)

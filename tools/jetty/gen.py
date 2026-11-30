@@ -176,7 +176,7 @@ JOBS = [
 
 PACK = dict(
     name='jetty', tag='jetty', product='Jetty', what_tuned='Jetty',
-    version='1.0.1',
+    version='1.0.2',
     name_row='jetty',
     name_doc='Each Jetty is named as JETTY_JMX names it (web1: jmxs=host:port), else by its address.',
     jmx_doc=("Reads each Jetty's JMX, at JETTY_JMX: jmx=host:port, or jmxs=host:port over TLS, separated by ; "
@@ -190,7 +190,7 @@ PACK = dict(
     works_with='Eclipse Jetty 9.4 to 12 (tested: 9.4, 11.0, 12.0 and 12.1), with its jmx and statistics modules',
     needs=["Jetty's jmx module, and its statistics module (stats on 9.4 to 11) for requests; each Jetty's JMX in "
            "JETTY_JMX (web1: jmxs=host:port): -Dcom.sun.management.jmxremote.port and a password and TLS in "
-           "JAVA_OPTIONS (packs/README.md shows how)",
+           "JAVA_OPTIONS (packs/jetty/README.md shows how)",
            "for JMX with a password: a secret line on the jobs: secret = JETTY_JMX_PASSWORD=secret:JETTY_JMX_PASSWORD, "
            "then vigil secret set JETTY_JMX_PASSWORD",
            "for Jetty's JVM (heap, garbage collection, threads, CPU, open files): the jvm pack, not this one: vigil "
@@ -208,7 +208,7 @@ PACK = dict(
                  '',
                  'Off until enabled: vigil pack enable jetty. Then set JETTY_JMX in the jobs',
                  'vigil pack enable writes into the configuration (web1: jmxs=host:port),',
-                 'JETTY_JMX_USER, and for its password a secret line (packs/README.md has',
+                 'JETTY_JMX_USER, and for its password a secret line (packs/jetty/README.md has',
                  'it all).'],
     jobs=JOBS,
 )

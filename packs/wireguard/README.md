@@ -57,7 +57,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                   | public key>, the 20 that have been quiet longest (never first)               |
 | rx_bytes_count    | bytes received from that peer (a running total, since the interface came up) |
 | tx_bytes_count    | bytes sent to that peer (a running total)                                    |
-| ..._not_shown     | past 100 of a list (peers), how many were left out                           |
+| ..._not_shown     | how many a list left out past its limit (peers; the limit is in the script's |
+|                   | header)                                                                      |
 +-------------------+------------------------------------------------------------------------------+
 | GOOD  peers_stale 0 for peers that should always be up (with PersistentKeepalive, they handshake |
 |       every two minutes even when idle); peers_never 0.                                          |

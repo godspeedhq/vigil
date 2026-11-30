@@ -94,7 +94,7 @@ loki() {
 }
 
 # Splunk search, through the management API, its certificate (the test
-# CA's, configs/platforms/splunk/default.yml) verified.
+# CA's, from the configs/platforms/splunk/vigil_tls app) verified.
 splunk_search() {
     local out
     out=$(printf 'user = "admin:%s"\n' "$SPLUNK_PASSWORD" |

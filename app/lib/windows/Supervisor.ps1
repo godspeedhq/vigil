@@ -29,7 +29,8 @@
 
     Requires Config.ps1, Validate.ps1, Effective.ps1, Command.ps1,
     Schedule.ps1, Outcome.ps1, Metrics.ps1, Events.ps1, Recovery.ps1,
-    Worker.ps1, Precheck.ps1, Fetch.ps1 and Logs.ps1.
+    Worker.ps1, Precheck.ps1, Fetch.ps1, Logs.ps1, Format.ps1 and
+    SelfUpdate.ps1.
 #>
 
 # How long, in seconds, a launch record may wait for its worker to claim it
@@ -1262,8 +1263,10 @@ function Invoke-VigilSupervisor {
         $bytes = [System.Text.Encoding]::ASCII.GetBytes("pid = $PID`r`n")
         $lock.Write($bytes, 0, $bytes.Length)
         $lock.Flush()
-        # Temporary files a killed supervisor left mid-write (12.3). Only the
-        # supervisor writes these, and it now holds the lock, so none is live.
+        # Temporary files a killed supervisor left mid-write (12.3). The
+        # supervisor writes these, and it now holds the lock. A launch
+        # record's may also be vigil run's, which takes no lock, so one in
+        # flight could go with them.
         foreach ($p in @(@((Join-Path $sv.State 'schedule'), '*.tmp.*'), @($sv.State, 'config.valid.tmp.*'),
                 @((Join-Path $sv.State 'locks'), '*.launch.tmp.*'),
                 @((Join-Path $sv.Logs 'supervisor'), 'jobs.log.tmp.*'), @((Join-Path $sv.Spool 'incoming'), '*-vigil_supervisor.events.tmp.*'))) {

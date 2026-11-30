@@ -24,17 +24,19 @@
         Now     local time and UTC offset, 2026-10-29T14:00:00+0100
         Prev    the previous tick in the same form, or -
         Cursor  the last slot dealt with: 2026-10-29T13:55:00Z for run_every,
-                2026-10-29T20:00:00 (local, no offset) for run_at, or -
+                2026-10-29T20:00:00 (local, no offset) for run_at and cron,
+                or -
         Active  - (none), running or queued
-      Returns { Decision; Slot; Next }. Decision is disabled, new, wait,
+      Returns { Decision; Slot; Next; Cursor }. Decision is disabled, new, wait,
       missed, run, queue, skip, or error for malformed input. Slot is the due
-      slot or -, Next the next slot after now and the cursor or -.
+      slot or -, Next the next slot after now and the cursor or -, Cursor
+      the cursor after this decision (- when deleted), slots in cursor form.
 
     Times are handled as whole seconds with the same civil-date arithmetic as
     schedule.sh rather than [DateTime], so both accept and reject exactly the
-    same input. run_every slots are UTC seconds since the epoch; run_at slots
-    are local seconds (the local date and time counted as if it were UTC), so
-    a time that occurs twice is one slot.
+    same input. run_every slots are UTC seconds since the epoch; run_at and
+    cron slots are local seconds (the local date and time counted as if it
+    were UTC), so a time that occurs twice is one slot.
 
     Requires Config.ps1 and Effective.ps1.
 #>

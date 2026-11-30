@@ -24,7 +24,7 @@
 #             or -
 #     active  - (none), running or queued
 #   Sets VIGIL_SCHED_DECISION (disabled, new, wait, missed, run, queue, skip,
-#   or error for malformed input), VIGIL_SCHED_SLOT (the due slot or -) and
+#   or error for malformed input), VIGIL_SCHED_SLOT (the due slot or -),
 #   VIGIL_SCHED_NEXT (the next slot after now and the cursor, or -) and
 #   VIGIL_SCHED_CURSOR (the cursor after this decision: - when deleted), slots in
 #   cursor form.

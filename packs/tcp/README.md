@@ -52,7 +52,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |               | bad_target: not host:port; failed: any other error                               |
 | connect_ms    | the time to look up the name and connect, when it did (with the start of a       |
 |               | subshell, a few ms)                                                              |
-| ..._not_shown | past 100 of a list (targets), how many were left out                             |
+| ..._not_shown | how many a list left out past its limit (targets; the limit is in the script's   |
+|               | header)                                                                          |
 +---------------+----------------------------------------------------------------------------------+
 | GOOD  up 1 for every target; targets_down 0.                                                     |
 | WATCH connect_ms well above its usual: a host, or the network to it, under strain.               |

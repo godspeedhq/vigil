@@ -357,7 +357,7 @@ _vigil_eff_split() {
 # Prints the effective settings of every job that is not INVALID (requires
 # vigil_config_validate to have run), one row per line:
 #   <job> TAB <key> TAB <value> TAB <source>
-# A rejected configuration (any ERROR record) prints nothing.
+# A rejected configuration (any parser error or ERROR record) prints nothing.
 vigil_config_effective_dump() {
     local s=0 i name id
     i=0

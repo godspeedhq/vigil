@@ -65,7 +65,8 @@ def containers(e):
 
 def resources(e):
     m = [UP, ('containers_measured', 'running containers measured'),
-         ('memory_total_bytes', 'memory they use, together'),
+         ('memory_total_bytes', 'memory they use, together' if e == 'docker' else
+          'memory every running container uses, together (those not measured too)'),
          ('memory_fullest_pct', 'the fullest of those with a memory limit: its memory, as a share of its limit')]
     if e == 'docker':
         m.append(('cpu_throttled_containers', 'containers held back at their CPU limit at least once since they started'))
@@ -173,7 +174,7 @@ PACKS = {
         exits_ps='0 on success, the engine up or down; 1 if DOCKER_HOST is wrong, this account may not use the engine, or what answers is not a Docker engine',
         jobs=jobs('docker', 'the engine', 'DOCKER_MOST')),
     'podman': dict(
-        version='1.0.0', platforms=['linux', 'macos'],
+        version='1.0.1', platforms=['linux', 'macos'],
         description='Podman: whether it answers, its containers by state, each container (running, restarts, health, exit code, killed for memory), each one\'s CPU, memory against its limit, network and disk, and the disk it uses (images, containers, volumes)',
         works_with='Podman 4.0 and later, rootless and as root (tested: 5.8 on Linux)',
         programs=dict(linux='bash, podman, jq', macos='bash, podman, jq'),

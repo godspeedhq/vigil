@@ -17,7 +17,7 @@
 #
 # Reads SPLUNK_PASSWORD, VIGIL_SPLUNK_METRICS_TOKEN and VIGIL_SPLUNK_LOGS_TOKEN
 # from the environment or ../../../.env. The management API serves the test
-# CA's certificate (default.yml), which curl verifies against .secrets/tls/ca.pem.
+# CA's certificate (the vigil_tls app), which curl verifies against .secrets/tls/ca.pem.
 
 set -u
 

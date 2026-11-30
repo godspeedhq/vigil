@@ -25,7 +25,7 @@
     local queue but SYSTEM.*, with the dead-letter queue and the transmission
     queues whatever their names (tagged kind=deadletter, kind=xmit). The
     oldest message's age needs queue monitoring on, for the queue or the
-    queue manager (MONQ: packs/ibmmq/README.md). It connects as status.sh
+    queue manager (MONQ: packs/ibmmq/README.md). It connects as status.ps1
     does, and sends DISPLAY commands only.
 
     Metrics (each tagged queue=<its name>, and kind=<deadletter or xmit> for

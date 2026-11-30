@@ -21,7 +21,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 # The notice sits in the header, and the longest header is a pack script's
-# (postgres replication.sh, which documents nine metrics).
+# (postgres replication.ps1 and wraparound.ps1, line 63).
 readonly HEADER_LINES=64
 
 missing=0

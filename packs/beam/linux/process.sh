@@ -117,8 +117,8 @@ for d in /proc/[0-9]*; do
     cookie=0
     for a in "${args[@]}"; do [ "$a" = -setcookie ] && cookie=1; done
 
-    # /proc/<pid>/stat: after the name in brackets, utime (14), stime (15)
-    # and the start, in ticks since boot (22).
+    # /proc/<pid>/stat: after the name in brackets, utime (14), stime (15),
+    # the start, in ticks since boot (22), and rss, in pages (24).
     stat=$(cat "$d/stat" 2> /dev/null) || continue
     set -- ${stat##*) }
     utime=${12} stime=${13} start=${20} rss_pages=${22}

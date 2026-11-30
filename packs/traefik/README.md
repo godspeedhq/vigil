@@ -56,8 +56,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | certs                     | TLS certificates it serves                                           |
 | cert_expires_at           | when the first of them expires, in Unix seconds: compare it with now |
 |                           | in the backend (the config job says it in days)                      |
-| ..._not_shown             | past 100 of a list (connections_by_entrypoint, requests_5xx), how    |
-|                           | many were left out                                                   |
+| ..._not_shown             | how many a list left out past its limit (connections_by_entrypoint,  |
+|                           | requests_5xx; the limit is in the script's header)                   |
 +---------------------------+----------------------------------------------------------------------+
 | GOOD  up 1; ping 1; requests_5xx_count rising slowly, if at all; cert_expires_at more than 30    |
 |       days ahead.                                                                                |
@@ -81,8 +81,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | requests_5xx       | the 5xx, for each service, tagged service=                                  |
 | request_avg_ms     | a request to a backend, on average, in milliseconds                         |
 | retries_count      | requests retried on another server (the retry middleware; a running total)  |
-| ..._not_shown      | past 100 of a list (server_down, down_by_service, requests_5xx), how many   |
-|                    | were left out                                                               |
+| ..._not_shown      | how many a list left out past its limit (server_down, down_by_service,      |
+|                    | requests_5xx; the limit is in the script's header)                          |
 +--------------------+-----------------------------------------------------------------------------+
 | GOOD  servers_down 0; requests_5xx_count flat.                                                   |
 | WATCH servers_down above 0 in a service with others up: it carries on with fewer; retries_count  |
@@ -100,8 +100,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | requests       | the same, for each router, tagged router=                                       |
 | requests_4xx   | the 4xx, for each router                                                        |
 | requests_5xx   | the 5xx, for each router                                                        |
-| ..._not_shown  | past 100 of a list (requests, requests_4xx, requests_5xx), how many were left   |
-|                | out                                                                             |
+| ..._not_shown  | how many a list left out past its limit (requests, requests_4xx, requests_5xx;  |
+|                | the limit is in the script's header)                                            |
 +----------------+---------------------------------------------------------------------------------+
 | GOOD  requests_5xx flat for each router.                                                         |
 | WATCH requests_4xx rising for one router: a client or a link that is wrong.                      |
@@ -129,7 +129,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                       | reason=<the start of its error>                                          |
 | cert_expires_days     | days until the soonest certificate expires (below 0: expired)            |
 | certs_expiring_30d    | certificates that expire within 30 days                                  |
-| ..._not_shown         | past 100 of a list (router_errors), how many were left out               |
+| ..._not_shown         | how many a list left out past its limit (router_errors; the limit is in  |
+|                       | the script's header)                                                     |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  routers_errors, services_errors and middlewares_errors 0; certificates_warnings 0.         |
 | WATCH the warnings above 0; certs_expiring_30d above 0.                                          |

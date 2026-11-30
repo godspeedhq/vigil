@@ -1,6 +1,6 @@
 -- SQL Agent's jobs, from msdb: those that failed in the last 24 hours,
 -- those running now, and how long the longest has run. Reading them needs
--- SELECT on four of msdb's tables (packs/README.md): without it, readable 0
+-- SELECT on four of msdb's tables (packs/mssql/README.md): without it, readable 0
 -- and nothing else. SQLAgentReaderRole does not give it: it works through
 -- Agent's procedures.
 IF HAS_PERMS_BY_NAME(N'msdb.dbo.sysjobs', N'OBJECT', N'SELECT') = 1

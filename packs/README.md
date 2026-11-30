@@ -95,7 +95,7 @@ For what a server runs. They are off until you turn one on: `vigil init` never e
 
 ### postgres
 
-A PostgreSQL server, on this machine or any it can reach (a container, another server, a managed service such as RDS or Cloud SQL), through PostgreSQL's own client tools (`psql`, `pg_isready`): a machine that runs Vigil but not PostgreSQL needs only the client package. It logs in as a read-only role, never a superuser.
+A PostgreSQL server, on this machine or any it can reach (a container, another server, a managed service such as RDS or Cloud SQL), through PostgreSQL's own client tools (`psql`, `pg_isready`): a machine that runs Vigil but not PostgreSQL needs only the client package. It logs in as a read-only role, never a superuser. Linux, macOS and Windows.
 
 **Its page: [packs/postgres/README.md](postgres/README.md)**, with how to set it up, each job, what to alert on, and how it was tested.
 

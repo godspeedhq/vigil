@@ -63,8 +63,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | plugin_errors_count   | of those, the ones that failed (a running total)                         |
 | plugin_errors         | the same, for each plugin, tagged plugin=<its id>                        |
 | live_clients          | browsers connected to Grafana Live                                       |
-| ..._not_shown         | past 100 of a list (datasources_by_type, plugin_errors), how many were   |
-|                       | left out                                                                 |
+| ..._not_shown         | how many a list left out past its limit (datasources_by_type,            |
+|                       | plugin_errors; the limit is in the script's header)                      |
 +-----------------------+--------------------------------------------------------------------------+
 | GOOD  up 1; healthy 1; http_5xx_count and plugin_errors_count not moving.                        |
 | WATCH db_waits_count moving (requests queue for the database: raise max_open_conn, or the        |
@@ -100,8 +100,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | silences_active            | silences in force                                                   |
 | alerts_received_count      | alerts its rules sent to its Alertmanager (a running total)         |
 | alerts_invalid_count       | of those, refused as invalid (a running total)                      |
-| ..._not_shown              | past 100 of a list (alerts, notifications_failed), how many were    |
-|                            | left out                                                            |
+| ..._not_shown              | how many a list left out past its limit (alerts,                    |
+|                            | notifications_failed; the limit is in the script's header)          |
 +----------------------------+---------------------------------------------------------------------+
 | GOOD  evaluation_failures_count and notifications_failed_count not moving; alerts_error and      |
 |       alerts_nodata 0; last_tick_seconds under a minute.                                         |
@@ -124,7 +124,8 @@ Every job, every metric it prints and what it measures, and what good, watch and
 |                     | name> and type=<its kind>                                                  |
 | datasources         | data sources configured                                                    |
 | datasources_failing | of those checked, the ones that did not answer                             |
-| ..._not_shown       | past 100 of a list (datasources), how many were left out                   |
+| ..._not_shown       | how many a list left out past its limit (datasources; the limit is in the  |
+|                     | script's header)                                                           |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  login_ok 1; datasources_failing 0.                                                         |
 | WATCH datasources_not_shown above 0: only the first 20 by name are checked.                      |

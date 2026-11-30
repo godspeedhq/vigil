@@ -13,7 +13,7 @@
     for any claim, damages or other liability arising from its use. See the
     LICENSE file for the full terms.
 .DESCRIPTION
-    Every job (/api/json, four levels of folders deep): its last completed
+    Every job (/api/json, four levels deep, three folders in): its last completed
     build's result, its health (Jenkins' weather), when it last succeeded and
     failed, its last ten builds. The worst first: failing, then unstable,
     then the longest without a success; past 100, the rest counted in the
