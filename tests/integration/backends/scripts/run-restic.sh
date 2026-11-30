@@ -54,7 +54,7 @@ dc() { docker compose -p vigil-restic --project-directory "$bk_dir" -f "$bk_dir/
 # The passwords, each a value the evidence must not hold.
 secrets() { cat "$work"/secret.* 2> /dev/null; }
 trap 'dc down -v > /dev/null 2>&1; evidence_save $(secrets); rm -rf "$work"' EXIT
-for n in web db text stuck private wrong rest-backup rest-monitor; do (umask 077 && openssl rand -hex 16 > "$work/secret.$n"); done
+for n in web db text stuck half private wrong rest-backup rest-monitor; do (umask 077 && openssl rand -hex 16 > "$work/secret.$n"); done
 # The REST server's users, before it starts: it reads them then.
 {
     for u in backup monitor; do
@@ -167,15 +167,42 @@ as root text '' "restic -r /repos/text init -q && chgrp -R restic /repos/text &&
 job stats text.stats text '' RESTIC_REPOSITORY=/repos/text
 check 'text: compressed, more than 3 to 1' yes "$(least text.stats compression_ratio '' 3)"
 
-say 'stuck, a folder: a prune killed (SIGKILL), holding its exclusive lock (killed once the lock is written, not while it is: a half-written one, "-tmp-", restic does not count).'
-as root stuck '' "restic -r /repos/stuck init -q && chgrp -R restic /repos/stuck && chmod -R g+rX /repos/stuck && restic -r /repos/stuck backup /data/site -q && restic -r /repos/stuck backup /data/text -q && restic -r /repos/stuck forget --keep-last 1 -q" && echo 'stuck: 2 backups, the first forgotten'
-as root stuck '' 'restic -r /repos/stuck prune > /dev/null 2>&1 & p=$!; for i in $(seq 1 100); do ls /repos/stuck/locks 2> /dev/null | grep -qv -- -tmp- && break; sleep 0.05; done; kill -9 $p; wait $p 2> /dev/null; ls /repos/stuck/locks | sed "s/^/  its lock: /"'
+# killprune <repository>: two backups, the first forgotten, then a prune
+# killed (SIGKILL) once its lock is written and made group-readable: restic
+# writes it as "<id>-tmp-...", renames it, then chmods it
+# (internal/backend/local/local.go), and a kill between leaves it 0600.
+docker exec -i "$c" bash -c 'cat > /usr/local/bin/killprune && chmod 755 /usr/local/bin/killprune' << 'EOF'
+#!/bin/bash
+r=$1
+restic -r "$r" init -q && chgrp -R restic "$r" && chmod -R g+rX "$r" && restic -r "$r" backup /data/site -q && restic -r "$r" backup /data/text -q && restic -r "$r" forget --keep-last 1 -q && echo "  $(basename "$r"): 2 backups, the first forgotten"
+restic -r "$r" prune > /dev/null 2>&1 &
+p=$!
+for i in $(seq 1 400); do
+    for f in "$r"/locks/*; do
+        case $f in *-tmp-* | *'*') ;; *) [ "$(stat -c %a "$f" 2> /dev/null)" = 440 ] && break 3 ;; esac
+    done
+    sleep 0.01
+done
+kill -9 $p
+wait $p 2> /dev/null
+ls -l "$r/locks" | awk 'NR > 1 { print "  its lock: " $1 " " $NF }'
+EOF
+
+say 'stuck, a folder: a prune killed (SIGKILL), holding its exclusive lock.'
+as root stuck '' 'killprune /repos/stuck'
 stuck_at=$(date +%s)
 job locks stuck.locks stuck '' RESTIC_REPOSITORY=/repos/stuck
-check 'stuck: one lock, exclusive, not stale yet' '1 1 0' "$(val stuck.locks locks '') $(val stuck.locks exclusive_locks '') $(val stuck.locks stale_locks '')"
+check 'stuck: one lock, exclusive, not stale yet, read' '1 1 0 0' "$(val stuck.locks locks '') $(val stuck.locks exclusive_locks '') $(val stuck.locks stale_locks '') $(val stuck.locks unreadable_locks '')"
 as root stuck '' 'restic -r /repos/stuck backup /data/site' > "$work/stuck.next" 2>&1
 printf '  the next backup: exit %s: %s\n' "$?" "$(grep -m 1 -i 'locked' "$work/stuck.next")"
 check 'stuck: the next backup refused, locked exclusively' yes "$(grep -qi 'locked exclusively' "$work/stuck.next" && echo yes || echo no)"
+
+say 'half, a folder: the same, its lock left 0600, as a kill between restic'"'"'s rename and its chmod leaves it (one of our runs did).'
+as root half '' 'killprune /repos/half && chmod 600 /repos/half/locks/* && ls -l /repos/half/locks | awk "NR > 1 { print \"  now: \" \$1 }"'
+job locks half.locks half '' RESTIC_REPOSITORY=/repos/half
+check 'half: the lock counted, as one it cannot read, and says why' '0 1 1 yes' "$(code half.locks) $(val half.locks locks '') $(val half.locks unreadable_locks '') $(said half.locks 'cannot be read')"
+as root half '' 'restic -r /repos/half backup /data/site' > "$work/half.next" 2>&1
+check 'half: and the next backup refused for it' yes "$(grep -qi 'locked exclusively' "$work/half.next" && echo yes || echo no)"
 
 say 'private: made without the group, which vigil cannot read.'
 as root private '' 'restic -r /repos/private init -q && restic -r /repos/private backup /data/site -q && ls -ld /repos/private | sed "s/^/  /"'

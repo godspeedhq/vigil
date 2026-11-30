@@ -146,7 +146,7 @@ function Invoke-Restic {
     $out = $outTask.Result
     $rc = $p.ExitCode
     if ($rc -eq 0) { return $out }
-    if ($Soft) { return $null }
+    if ($Soft) { return [pscustomobject]@{ Failed = $true; Err = ($err -join ' ') } }
     # Its last word: with --json, a JSON line from 0.17 on; before that,
     # its lines from the last "Fatal:" on; else its last line.
     $lines = @($err | Where-Object { $_ -match '\S' })

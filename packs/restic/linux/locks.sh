@@ -37,6 +37,11 @@
 #                         there is none)
 #   stale_locks           locks not refreshed for 30 minutes: left by a
 #                         process that has gone
+#   unreadable_locks      locks it cannot read, counted in locks but not in
+#                         the rest: on a folder, restic makes a lock
+#                         readable to the repository's group only once it is
+#                         written, so a process killed in between leaves one
+#                         that its owner alone can read
 #
 # Example output:
 #   metric up 1
@@ -44,6 +49,7 @@
 #   metric exclusive_locks 1
 #   metric oldest_lock_seconds 7400
 #   metric stale_locks 1
+#   metric unreadable_locks 0
 #
 # Reading the results (starting points: tune them to your schedule):
 #   Healthy  locks 0 between backups; while they run, oldest_lock_seconds
@@ -51,7 +57,8 @@
 #            minutes); stale_locks 0.
 #   Watch    exclusive_locks 1 for longer than your prune takes;
 #            oldest_lock_seconds past 600: a process that stopped
-#            refreshing its lock.
+#            refreshing its lock; unreadable_locks above 0 for more than a
+#            run: almost surely one left by a process that died.
 #   Act      stale_locks above 0: a process died holding its lock. An
 #            exclusive one fails every backup; any one fails every prune,
 #            and the repository grows. Once nothing runs, restic unlock
@@ -146,16 +153,21 @@ now=$(date +%s)
 n=$(grep -c . "$work/list")
 : > "$work/locks"
 # Each lock's time and kind (the first 20: each is a run of restic). One
-# gone since the list (its backup done) is not counted.
+# gone since the list (its backup done) is not counted; one that cannot be
+# read is, as unreadable.
+unread=0
 for id in $(head -n 20 "$work/list"); do
-    if "$restic" --no-lock cat lock "$id" < /dev/null > "$work/lock" 2> /dev/null; then
+    if "$restic" --no-lock cat lock "$id" < /dev/null > "$work/lock" 2> "$work/lockerr"; then
         tr -d '\n' < "$work/lock" >> "$work/locks"
         echo >> "$work/locks"
-    else
+    elif grep -qi 'no such file\|does not exist\|not found\|cannot find' "$work/lockerr"; then
         n=$((n - 1))
+    else
+        unread=$((unread + 1))
+        echo "$job: lock $(printf '%.8s' "$id") cannot be read: $(grep -v '^[[:space:]]*$' "$work/lockerr" | tail -n 1)" >&2
     fi
 done
-awk -v now="$now" -v n="$n" "$epoch"'
+awk -v now="$now" -v n="$n" -v unread="$unread" "$epoch"'
     match($0, /"time": *"[^"]*"/) {
         t = substr($0, RSTART, RLENGTH); sub(/^"time": *"/, "", t); sub(/"$/, "", t)
         age = now - epoch(t)
@@ -169,4 +181,5 @@ awk -v now="$now" -v n="$n" "$epoch"'
         print "metric exclusive_locks " excl + 0
         printf "metric oldest_lock_seconds %d\n", oldest + 0
         print "metric stale_locks " stale + 0
+        print "metric unreadable_locks " unread
     }' "$work/locks"

@@ -39,6 +39,11 @@
                             there is none)
       stale_locks           locks not refreshed for 30 minutes: left by a
                             process that has gone
+      unreadable_locks      locks it cannot read, counted in locks but not in
+                            the rest: on a folder, restic makes a lock
+                            readable to the repository's group only once it is
+                            written, so a process killed in between leaves one
+                            that its owner alone can read
 
     Example output:
       metric up 1
@@ -46,6 +51,7 @@
       metric exclusive_locks 1
       metric oldest_lock_seconds 7400
       metric stale_locks 1
+      metric unreadable_locks 0
 
     Reading the results (starting points: tune them to your schedule):
       Healthy  locks 0 between backups; while they run, oldest_lock_seconds
@@ -53,7 +59,8 @@
                minutes); stale_locks 0.
       Watch    exclusive_locks 1 for longer than your prune takes;
                oldest_lock_seconds past 600: a process that stopped
-               refreshing its lock.
+               refreshing its lock; unreadable_locks above 0 for more than a
+               run: almost surely one left by a process that died.
       Act      stale_locks above 0: a process died holding its lock. An
                exclusive one fails every backup; any one fails every prune,
                and the repository grows. Once nothing runs, restic unlock
@@ -134,7 +141,7 @@ function Invoke-Restic {
     $out = $outTask.Result
     $rc = $p.ExitCode
     if ($rc -eq 0) { return $out }
-    if ($Soft) { return $null }
+    if ($Soft) { return [pscustomobject]@{ Failed = $true; Err = ($err -join ' ') } }
     # Its last word: with --json, a JSON line from 0.17 on; before that,
     # its lines from the last "Fatal:" on; else its last line.
     $lines = @($err | Where-Object { $_ -match '\S' })
@@ -191,11 +198,19 @@ $n = $ids.Count
 $oldest = 0
 $stale = 0
 $excl = 0
+$unread = 0
 # Each lock's time and kind (the first 20: each is a run of restic). One
-# gone since the list (its backup done) is not counted.
+# gone since the list (its backup done) is not counted; one that cannot be
+# read is, as unreadable.
 foreach ($id in ($ids | Select-Object -First 20)) {
     $text = Invoke-Restic @('cat', 'lock', $id.Trim()) -Soft
     if ($null -eq $text) { $n--; continue }
+    if ($text -isnot [string]) {
+        if ($text.Err -match '(?i)no such file|does not exist|not found|cannot find') { $n--; continue }
+        $unread++
+        [Console]::Error.WriteLine("${job}: lock $($id.Trim().Substring(0, [Math]::Min(8, $id.Trim().Length))) cannot be read: $($text.Err)")
+        continue
+    }
     $l = ConvertFrom-ResticJson $text
     $age = $now - (ConvertTo-Epoch "$($l.time)")
     if ($age -gt $oldest) { $oldest = $age }
@@ -207,4 +222,5 @@ Write-Output "metric locks $n"
 Write-Output "metric exclusive_locks $excl"
 Write-Output "metric oldest_lock_seconds $([long][Math]::Floor($oldest))"
 Write-Output "metric stale_locks $stale"
+Write-Output "metric unreadable_locks $unread"
 exit 0

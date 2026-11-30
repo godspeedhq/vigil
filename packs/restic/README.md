@@ -33,6 +33,7 @@ A backup that fails, or is cut short, makes no snapshot in restic: nothing in th
 Each script's header says what its metrics mean and how to read them. Worth knowing:
 
 - **A lock left behind stops restic until someone removes it.** A restic process refreshes its lock every 5 minutes, and calls one not refreshed for 30 minutes stale. But only `restic unlock` acts on that: a backup refuses a stale exclusive lock as it refuses a live one. In our test, a prune killed holding its lock refused every backup after it, still 31 minutes on, until `restic unlock` removed it. A backup killed (SIGKILL, a machine that lost power) leaves its own lock, which refuses every prune: the repository grows.
+- **A lock the monitor cannot read still counts.** On a folder, restic writes a lock, renames it into place, and only then makes it readable to the repository's group. A process killed in between leaves a lock that its owner alone can read: the monitor, reading through the group, sees it listed but cannot open it. It is counted in `locks` and in `unreadable_locks`, and the run says which lock and why. One of our runs killed a prune at that very moment, and the first version of the pack, taking an unreadable lock for one already gone, read 0 locks while every backup was refused.
 - **restic retries a repository it cannot reach for minutes.** The jobs stop as soon as restic says it is retrying a connection that failed (refused, no such host, timed out), and read `up` 0, `reason=unreachable`: in seconds, not at the end of `max_runtime`.
 - **Each host is read apart**: `host_last_snapshot_seconds` tagged with its name. A repository shared by many machines shows the one that stopped backing up, where the time since the last snapshot of all would not.
 - `restic_stats` reads the repository's index: it takes longer the larger the repository, hence once an hour, with a `max_runtime` of 30 minutes.
@@ -83,11 +84,16 @@ Every job, every metric it prints and what it measures, and what good, watch and
 | exclusive_locks     | of those, exclusive                                                        |
 | oldest_lock_seconds | since the oldest lock was last refreshed (0 when there is none)            |
 | stale_locks         | locks not refreshed for 30 minutes: left by a process that has gone        |
+| unreadable_locks    | locks it cannot read, counted in locks but not in the rest: on a folder,   |
+|                     | restic makes a lock readable to the repository's group only once it is     |
+|                     | written, so a process killed in between leaves one that its owner alone    |
+|                     | can read                                                                   |
 +---------------------+----------------------------------------------------------------------------+
 | GOOD  locks 0 between backups; while they run, oldest_lock_seconds under 600 (a running process  |
 |       refreshes its lock every 5 minutes); stale_locks 0.                                        |
 | WATCH exclusive_locks 1 for longer than your prune takes; oldest_lock_seconds past 600: a        |
-|       process that stopped refreshing its lock.                                                  |
+|       process that stopped refreshing its lock; unreadable_locks above 0 for more than a run:    |
+|       almost surely one left by a process that died.                                             |
 | BAD   stale_locks above 0: a process died holding its lock. An exclusive one fails every backup; |
 |       any one fails every prune, and the repository grows. Once nothing runs, restic unlock      |
 |       removes them.                                                                              |
@@ -124,6 +130,7 @@ Starting points, from the same figures the scripts' headers explain; "In our tes
 | `restic.last_files`, `last_bytes` | Steady |  | Near 0: the source is empty or not mounted | 3 files, 400 KB |
 | `restic.last_added_bytes` | Small beside `last_bytes` | Jumping: something large and new, or not excluded |  | 2302 bytes: one file changed, one new |
 | `restic.locks.stale_locks` | 0 |  | Above 0: a process died holding its lock | 1 for the prune killed, 31 minutes on; the backup still refused, until `restic unlock` |
+| `restic.locks.unreadable_locks` | 0 | Above 0 for more than a run: almost surely a lock left by a process that died |  | 1 for a lock left readable by its owner alone; the backup refused for it |
 | `restic.locks.exclusive_locks` | 0 between prunes | 1 for longer than a prune takes |  | 1 for the prune killed; the next backup refused |
 | `restic.locks.oldest_lock_seconds` | Under 600 while backups run (refreshed every 5 minutes) | Past 600: a process that stopped refreshing it | Past 1800: stale | 9 for the backup killed, seconds after |
 | `restic.stats.stored_bytes` | Growing with your data, falling after each prune | Growing faster than the data: prunes that do not run (a lock left behind) | Near the space under the repository |  |
@@ -137,7 +144,7 @@ RESULTS
 
 - **restic retries a repository it cannot reach for minutes**: a port where nothing listened was still being retried at 2 minutes, the next try 80 seconds on. The jobs watch restic's own words, and stop at the first retry of a connection that failed.
 - **A stale lock is no less a lock**: restic's own code (`internal/repository/lock_file.go`) refuses a backup for any exclusive lock, and keeps "stale" for `restic unlock`. The test waited 31 minutes to see it: the backup was still refused.
-- **A process killed while it writes its lock leaves a half-written one** (`…-tmp-…`), which restic does not count: the test kills its prune once the lock is written.
+- **A process killed while it writes its lock leaves a half-written one** (`…-tmp-…`), which restic does not count; **killed a moment later, it leaves one its owner alone can read** (restic chmods it after the rename: `internal/backend/local/local.go`). The first version of `restic_locks` counted that lock as gone, and read 0 locks while the backups were refused: it now counts it as unreadable. The test kills its prune once the lock is group-readable, and makes a lock 0600 for the other case.
 - **A user added to restic's REST server while it ran was refused** (401): the test writes its users before the server starts.
 - **PowerShell 7 makes restic's times into its own DateTimes** as it reads the JSON, and restic writes a lock's JSON with spaces (`"time": "…"`): the Windows scripts keep the times as text, and read them to the nanosecond.
 - **restic 0.16 has no exit codes for a missing repository or a wrong password**, and writes its error over several lines: the jobs read its words from its last `Fatal:` on.
