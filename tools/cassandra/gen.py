@@ -100,7 +100,7 @@ JOBS = [
 
 PACK = dict(
     name='cassandra', tag='node', product='Cassandra', what_tuned='Cassandra',
-    version='1.0.0',
+    version='1.0.1',
     name_row='node',
     name_doc='Each node is named as CASSANDRA_JMX names it (db1: jmx=host:port), else by its address.',
     jmx_doc=("Reads each Cassandra node's JMX, at CASSANDRA_JMX: jmx=host:port, or jmxs=host:port over TLS, "

@@ -845,7 +845,7 @@ def pack_config():
           'programs_linux = Java 11 or later, a JDK or a JRE, to run its client',
           'programs_macos = Java 11 or later, a JDK or a JRE, to run its client',
           'programs_windows = Java 11 or later, a JDK or a JRE, to run its client',
-          'docs        = https://github.com/godspeedhq/vigil/blob/main/packs/README.md#jvm',
+          'docs        = https://github.com/godspeedhq/vigil/blob/main/packs/jvm/README.md',
           'needs       = for the JVM\'s own counters (heap, GC, threads without JMX): Vigil running as root or an administrator, or as the JVM\'s own account',
           'needs       = for everything else: each JVM\'s JMX address in JVM_TARGETS (jmx=host:port), with -Dcom.sun.management.jmxremote.port and a password and TLS (packs/jvm/README.md shows how)',
           'needs       = for JMX with a password: a secret line on the jobs: secret = JVM_JMX_PASSWORD=secret:JVM_JMX_PASSWORD, then vigil secret set JVM_JMX_PASSWORD',

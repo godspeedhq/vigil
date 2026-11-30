@@ -276,7 +276,7 @@ def pack_config(p):
           'works_with  = %s' % p['works_with']]
     for o in ('linux', 'macos', 'windows'):
         c += ['programs_%s = Java 11 or later, a JDK or a JRE, to run the probe' % o]
-    c += ['docs        = https://github.com/godspeedhq/vigil/blob/main/packs/README.md#%s' % p['name']]
+    c += ['docs        = https://github.com/godspeedhq/vigil/blob/main/packs/%s/README.md' % p['name']]
     c += ['needs       = %s' % n for n in p['needs']]
     c += ['']
     for j in p['jobs']:

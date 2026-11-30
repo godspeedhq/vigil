@@ -701,7 +701,7 @@ def pack_config():
           "programs_linux = Java 11 or later, a JDK or a JRE; Kafka's library (a Kafka download, or its jars)",
           "programs_macos = Java 11 or later, a JDK or a JRE; Kafka's library (a Kafka download, or its jars)",
           "programs_windows = Java 11 or later, a JDK or a JRE; Kafka's library (a Kafka download, or its jars)",
-          'docs        = https://github.com/godspeedhq/vigil/blob/main/packs/README.md#kafka',
+          'docs        = https://github.com/godspeedhq/vigil/blob/main/packs/kafka/README.md',
           "needs       = a user that may only describe, as an administrator: kafka-configs --alter --entity-type users --entity-name vigil_monitor --add-config 'SCRAM-SHA-512=[password=...]'",
           'needs       = its ACLs: ' + ACLS,
           "needs       = Kafka's library: KAFKA_HOME, a Kafka download (its libs/), or KAFKA_LIBS, a folder of its jars",
