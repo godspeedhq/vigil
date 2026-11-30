@@ -107,9 +107,11 @@ for a in interfaces 'all latest-handshakes' 'all transfer'; do
 done
 
 # The interfaces, one a line; then each peer: interface, public key, last
-# handshake (0: never), received, sent.
+# handshake (0: never), received, sent. The byte totals stay as wg wrote
+# them: an old mawk prints a number past 2^31 as 5e+09, or clamps it in %d.
 tr ' \t' '\n\n' < "$work/interfaces" | grep -v '^$' > "$work/ifs"
-awk -F'\t' 'NR == FNR { rx[$1 FS $2] = $3; tx[$1 FS $2] = $4; next } { print $1, $2, $3, rx[$1 FS $2] + 0, tx[$1 FS $2] + 0 }' \
+awk -F'\t' 'NR == FNR { rx[$1 FS $2] = $3; tx[$1 FS $2] = $4; next }
+    { r = rx[$1 FS $2]; t = tx[$1 FS $2]; print $1, $2, $3, (r == "" ? 0 : r), (t == "" ? 0 : t) }' \
     "$work/transfer" "$work/latest-handshakes" > "$work/peers"
 
 awk -v now="$now" -v stale="$stale" -v ifs="$work/ifs" '
@@ -124,7 +126,7 @@ awk -v now="$now" -v stale="$stale" -v ifs="$work/ifs" '
         else if (age > stale) old++
         # Never first, then the longest quiet.
         key[n] = ($3 == 0) ? 1e18 : age
-        line[n] = sprintf("metric handshake_seconds %d interface=%s peer=%s\nmetric rx_bytes_count %d interface=%s peer=%s\nmetric tx_bytes_count %d interface=%s peer=%s",
+        line[n] = sprintf("metric handshake_seconds %d interface=%s peer=%s\nmetric rx_bytes_count %s interface=%s peer=%s\nmetric tx_bytes_count %s interface=%s peer=%s",
             age, tag($1), tag($2), $4, tag($1), tag($2), $5, tag($1), tag($2))
     }
     END {
