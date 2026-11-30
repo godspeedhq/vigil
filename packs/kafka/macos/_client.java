@@ -255,7 +255,7 @@ class KafkaClient {
         } else if (c instanceof AuthenticationException) {
             Jmx.fail("the cluster refused the login: " + why + " (KAFKA_USER, and the secret behind KAFKA_PASSWORD)");
         } else if (c instanceof AuthorizationException) {
-            Jmx.say(what + ": the user may not describe it: " + why + " (packs/README.md lists the ACLs it needs)");
+            Jmx.say(what + ": the user may not describe it: " + why + " (packs/kafka/README.md lists the ACLs it needs)");
         } else if (c instanceof org.apache.kafka.common.errors.TimeoutException) {
             Jmx.say(what + ": the cluster does not answer: " + why + " (" + bootstrap() + ")");
         } else {
