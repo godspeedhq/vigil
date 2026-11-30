@@ -160,7 +160,8 @@ jq -r --argjson now "$now" "$defs"'
     "metric in_queue \([$j[] | select(.inQueue == true)] | length)",
     "metric builds_last_hour \($hour | length)",
     "metric failures_last_hour \([$hour[] | select(.result == "FAILURE")] | length)",
-    ($j | sort_by([(if .res == "FAILURE" then 0 elif .res == "UNSTABLE" then 1 else 2 end), -.age]) | .[0:100][] |
+    # Never a success is the longest without one.
+    ($j | sort_by([(if .res == "FAILURE" then 0 elif .res == "UNSTABLE" then 1 else 2 end), (if .age < 0 then -1e18 else -.age end)]) | .[0:100][] |
         "job=\(. | fullname | safe)" as $t |
         "metric job_failing \(if .res == "FAILURE" then 1 else 0 end) \($t)",
         "metric job_unstable \(if .res == "UNSTABLE" then 1 else 0 end) \($t)",

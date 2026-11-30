@@ -171,7 +171,8 @@ Write-Output "metric building $(@($jobs | Where-Object { $_.Color.EndsWith('_ani
 Write-Output "metric in_queue $(@($jobs | Where-Object { $_.InQueue }).Count)"
 Write-Output "metric builds_last_hour $($hour.Count)"
 Write-Output "metric failures_last_hour $(@($hour | Where-Object { $_.result -eq 'FAILURE' }).Count)"
-foreach ($x in ($jobs | Sort-Object Rank, @{ Expression = 'Age'; Descending = $true } | Select-Object -First 100)) {
+# Never a success is the longest without one.
+foreach ($x in ($jobs | Sort-Object Rank, @{ Expression = { if ($_.Age -lt 0) { [double]::MaxValue } else { $_.Age } }; Descending = $true } | Select-Object -First 100)) {
     $t = "job=$(Safe $x.Name)"
     Write-Output "metric job_failing $(if ($x.Res -eq 'FAILURE') { 1 } else { 0 }) $t"
     Write-Output "metric job_unstable $(if ($x.Res -eq 'UNSTABLE') { 1 } else { 0 }) $t"
