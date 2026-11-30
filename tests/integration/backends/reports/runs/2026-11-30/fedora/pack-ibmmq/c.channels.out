@@ -1,0 +1,18 @@
+metric up 1
+metric running 0 channel=QM1.HALTED type=sdr
+metric retrying 0 channel=QM1.HALTED type=sdr
+metric stopped 1 channel=QM1.HALTED type=sdr
+metric messages 0 channel=QM1.HALTED type=sdr
+metric running 1 channel=QM1.TO.QM2 type=sdr
+metric retrying 0 channel=QM1.TO.QM2 type=sdr
+metric stopped 0 channel=QM1.TO.QM2 type=sdr
+metric messages 1 channel=QM1.TO.QM2 type=sdr
+metric running 0 channel=QM1.TO.GONE type=sdr
+metric retrying 1 channel=QM1.TO.GONE type=sdr
+metric stopped 0 channel=QM1.TO.GONE type=sdr
+metric messages 0 channel=QM1.TO.GONE type=sdr
+metric instances 1 channel=DEV.APP.SVRCONN type=svrconn
+metric channels 4
+metric channels_running 1
+metric channels_retrying 1
+metric channels_stopped 1

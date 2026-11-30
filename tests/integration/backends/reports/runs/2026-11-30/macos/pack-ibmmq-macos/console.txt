@@ -1,0 +1,177 @@
+== pack-ibmmq-macos
+date     2026-11-30
+host     the Intel Mac test machine (macOS 12.7.6), over SSH
+vigil    3f2814c (deployed copy)
+servers  none: runmqsc's output, recorded from run-ibmmq.sh's QM1 (IBM MQ 9.4.5.0) on the Fedora test machine as vigilmon, replayed by a stand-in runmqsc. IBM's MQ toolkit for macOS (10.0.0.0, 10.0.1.0) is built for Apple silicon only (lipo: arm64), and this Mac is Intel
+bash 3.2.57(1)-release; awk: awk version 20200816
+
+$ MQ_QMGR=QM1 bash packs/ibmmq/macos/status.sh
+metric up 1
+metric info 1 version=9.4.5.0 qmgr=QM1
+metric uptime_seconds 119
+metric command_server 1
+metric channel_initiator 1
+metric connections 26
+metric log_in_use_pct 3
+metric log_utilization_pct 3
+metric filesystem_used_pct 27
+metric queue_monitoring 1
+metric dead_letter_messages 3 queue=DEV.DEAD.LETTER.QUEUE
+metric dead_letter_pct 0.06
+  PASS  QM1: up, 9.4.5.0, its command server and channel initiator running, 3 dead letters
+  PASS  QM1: its uptime, read with BSD date and this awk
+
+$ MQ_QMGR=QM1 bash packs/ibmmq/macos/queues.sh
+metric up 1
+metric depth 95 queue=APP.ORDERS
+metric max_depth 100 queue=APP.ORDERS
+metric depth_pct 95.00 queue=APP.ORDERS
+metric readers 0 queue=APP.ORDERS
+metric writers 0 queue=APP.ORDERS
+metric oldest_message_seconds 96 queue=APP.ORDERS
+metric file_used_pct 0.00 queue=APP.ORDERS
+metric uncommitted 0 queue=APP.ORDERS
+metric get_enabled 1 queue=APP.ORDERS
+metric put_enabled 1 queue=APP.ORDERS
+metric depth 5 queue=APP.HELD
+metric max_depth 5000 queue=APP.HELD
+metric depth_pct 0.10 queue=APP.HELD
+metric readers 0 queue=APP.HELD
+metric writers 0 queue=APP.HELD
+metric oldest_message_seconds 92 queue=APP.HELD
+metric file_used_pct 0.00 queue=APP.HELD
+metric uncommitted 0 queue=APP.HELD
+metric get_enabled 0 queue=APP.HELD
+metric put_enabled 1 queue=APP.HELD
+metric depth 3 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric max_depth 5000 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric depth_pct 0.06 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric readers 0 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric writers 0 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric oldest_message_seconds 90 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric file_used_pct 0.00 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric uncommitted 0 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric get_enabled 1 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric put_enabled 1 queue=DEV.DEAD.LETTER.QUEUE kind=deadletter
+metric depth 1 queue=GONE kind=xmit
+metric max_depth 5000 queue=GONE kind=xmit
+metric depth_pct 0.02 queue=GONE kind=xmit
+metric readers 0 queue=GONE kind=xmit
+metric writers 0 queue=GONE kind=xmit
+metric oldest_message_seconds 89 queue=GONE kind=xmit
+metric file_used_pct 0.00 queue=GONE kind=xmit
+metric uncommitted 0 queue=GONE kind=xmit
+metric get_enabled 0 queue=GONE kind=xmit
+metric put_enabled 1 queue=GONE kind=xmit
+metric depth 0 queue=DEV.QUEUE.1
+metric max_depth 5000 queue=DEV.QUEUE.1
+metric depth_pct 0.00 queue=DEV.QUEUE.1
+metric readers 0 queue=DEV.QUEUE.1
+metric writers 0 queue=DEV.QUEUE.1
+metric oldest_message_seconds 0 queue=DEV.QUEUE.1
+metric file_used_pct 0.00 queue=DEV.QUEUE.1
+metric uncommitted 0 queue=DEV.QUEUE.1
+metric get_enabled 1 queue=DEV.QUEUE.1
+metric put_enabled 1 queue=DEV.QUEUE.1
+metric depth 0 queue=DEV.QUEUE.2
+metric max_depth 5000 queue=DEV.QUEUE.2
+metric depth_pct 0.00 queue=DEV.QUEUE.2
+metric readers 0 queue=DEV.QUEUE.2
+metric writers 0 queue=DEV.QUEUE.2
+metric oldest_message_seconds 0 queue=DEV.QUEUE.2
+metric file_used_pct 0.00 queue=DEV.QUEUE.2
+metric uncommitted 0 queue=DEV.QUEUE.2
+metric get_enabled 1 queue=DEV.QUEUE.2
+metric put_enabled 1 queue=DEV.QUEUE.2
+metric depth 0 queue=DEV.QUEUE.3
+metric max_depth 5000 queue=DEV.QUEUE.3
+metric depth_pct 0.00 queue=DEV.QUEUE.3
+metric readers 0 queue=DEV.QUEUE.3
+metric writers 0 queue=DEV.QUEUE.3
+metric oldest_message_seconds 0 queue=DEV.QUEUE.3
+metric file_used_pct 0.00 queue=DEV.QUEUE.3
+metric uncommitted 0 queue=DEV.QUEUE.3
+metric get_enabled 1 queue=DEV.QUEUE.3
+metric put_enabled 1 queue=DEV.QUEUE.3
+metric depth 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric max_depth 999999999 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric depth_pct 0.00 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric readers 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric writers 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric oldest_message_seconds 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric file_used_pct 0.00 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric uncommitted 0 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric get_enabled 1 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric put_enabled 1 queue=SYSTEM.CLUSTER.TRANSMIT.QUEUE kind=xmit
+metric depth 0 queue=APP.LIVE
+metric max_depth 5000 queue=APP.LIVE
+metric depth_pct 0.00 queue=APP.LIVE
+metric readers 1 queue=APP.LIVE
+metric writers 0 queue=APP.LIVE
+metric oldest_message_seconds 0 queue=APP.LIVE
+metric file_used_pct 0.00 queue=APP.LIVE
+metric last_get_seconds 107 queue=APP.LIVE
+metric uncommitted 0 queue=APP.LIVE
+metric get_enabled 1 queue=APP.LIVE
+metric put_enabled 1 queue=APP.LIVE
+metric depth 0 queue=QM2 kind=xmit
+metric max_depth 5000 queue=QM2 kind=xmit
+metric depth_pct 0.00 queue=QM2 kind=xmit
+metric readers 1 queue=QM2 kind=xmit
+metric writers 1 queue=QM2 kind=xmit
+metric oldest_message_seconds 0 queue=QM2 kind=xmit
+metric file_used_pct 0.00 queue=QM2 kind=xmit
+metric last_get_seconds 102 queue=QM2 kind=xmit
+metric uncommitted 0 queue=QM2 kind=xmit
+metric get_enabled 1 queue=QM2 kind=xmit
+metric put_enabled 1 queue=QM2 kind=xmit
+metric depth 0 queue=HALTED kind=xmit
+metric max_depth 5000 queue=HALTED kind=xmit
+metric depth_pct 0.00 queue=HALTED kind=xmit
+metric readers 0 queue=HALTED kind=xmit
+metric writers 0 queue=HALTED kind=xmit
+metric oldest_message_seconds 0 queue=HALTED kind=xmit
+metric file_used_pct 0.00 queue=HALTED kind=xmit
+metric uncommitted 0 queue=HALTED kind=xmit
+metric get_enabled 0 queue=HALTED kind=xmit
+metric put_enabled 1 queue=HALTED kind=xmit
+metric queues 11
+metric queues_nearly_full 1
+  PASS  APP.ORDERS 95 of 100, nobody reading; APP.HELD gets disabled; GONE a transmission queue; the dead-letter queue tagged
+  PASS  one queue nearly full; SYSTEM.* left out
+
+$ MQ_QMGR=QM1 bash packs/ibmmq/macos/channels.sh
+metric up 1
+metric running 1 channel=QM1.TO.QM2 type=sdr
+metric retrying 0 channel=QM1.TO.QM2 type=sdr
+metric stopped 0 channel=QM1.TO.QM2 type=sdr
+metric messages 1 channel=QM1.TO.QM2 type=sdr
+metric running 0 channel=QM1.TO.GONE type=sdr
+metric retrying 1 channel=QM1.TO.GONE type=sdr
+metric stopped 0 channel=QM1.TO.GONE type=sdr
+metric messages 0 channel=QM1.TO.GONE type=sdr
+metric running 0 channel=QM1.HALTED type=sdr
+metric retrying 0 channel=QM1.HALTED type=sdr
+metric stopped 1 channel=QM1.HALTED type=sdr
+metric messages 0 channel=QM1.HALTED type=sdr
+metric channels 3
+metric channels_running 1
+metric channels_retrying 1
+metric channels_stopped 1
+  PASS  QM1.TO.QM2 running, QM1.TO.GONE retrying, QM1.HALTED stopped; the totals
+
+$ MQ_QMGR=QM3 bash packs/ibmmq/macos/status.sh
+metric up 0 reason=stopped
+status: AMQ8146E: IBM MQ queue manager not available.
+  PASS  QM3, made and not started: up 0, stopped
+
+$ MQ_QMGR=NOPE bash packs/ibmmq/macos/status.sh
+metric up 0 reason=missing
+status: AMQ8118E: IBM MQ queue manager does not exist.
+  PASS  a queue manager not there: up 0, missing
+
+$  bash packs/ibmmq/macos/queues.sh
+metric up 0 reason=unset
+queues: MQ_QMGR is not set: the queue manager's name, in the job's env line
+  PASS  no MQ_QMGR: up 0, unset
+8 passed, 0 failed
