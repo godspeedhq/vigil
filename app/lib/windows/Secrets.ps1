@@ -264,7 +264,7 @@ function Resolve-VigilSecret {
     if ($Reference.StartsWith('secret:', [System.StringComparison]::Ordinal)) {
         return Read-VigilStoredSecret $Root $Reference.Substring(7)
     }
-    if ($Reference.StartsWith('store:', [System.StringComparison]::Ordinal)) {
+    if ($Reference.StartsWith('store:', [System.StringComparison]::Ordinal) -and $Reference.IndexOf('/') -gt 0) {
         $rest = $Reference.Substring(6)
         $slash = $rest.IndexOf('/')
         $store = $rest.Substring(0, $slash)

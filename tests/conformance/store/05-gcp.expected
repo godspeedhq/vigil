@@ -29,6 +29,8 @@ fetch store:gcp/db/v3
 ! not a valid Secret Manager secret name
 fetch store:gcp/db/3/4
 ! not a valid Secret Manager secret name
+fetch store:gcp
+! not a secret reference
 fetch store:gcp/db-password
 > GET http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token (10s, metadata)
 >   Metadata-Flavor: Google
@@ -61,3 +63,15 @@ fetch store:gcp/db-password
 > GET https://secretmanager.googleapis.com/v1/projects/ops-prod/secrets/db-password/versions/latest:access (10s)
 >   Authorization: Bearer t
 ! unexpected answer: no payload.data
+fetch store:gcp/db-password
+> GET http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token (10s, metadata)
+>   Metadata-Flavor: Google
+> GET https://secretmanager.googleapis.com/v1/projects/ops-prod/secrets/db-password/versions/latest:access (10s)
+>   Authorization: Bearer t
+! a value that is not UTF-8 text is not supported
+fetch store:gcp/db-password
+> GET http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token (10s, metadata)
+>   Metadata-Flavor: Google
+> GET https://secretmanager.googleapis.com/v1/projects/ops-prod/secrets/db-password/versions/latest:access (10s)
+>   Authorization: Bearer t
+! a value that is not UTF-8 text is not supported
