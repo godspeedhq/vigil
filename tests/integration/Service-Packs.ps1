@@ -262,7 +262,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'packs\jenkins\pack.config') -Destination $jk
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\jenkins\windows') | Copy-Item -Destination $jk
     $obsPacks = @('prometheus', 'alertmanager', 'grafana', 'loki', 'mimir', 'tempo', 'otelcol', 'victoriametrics', 'victorialogs', 'etcd', 'openbao', 'traefik', 'nats', 'influxdb')
-    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2', 'memcached') + $obsPacks) {
+    foreach ($sp in @('elasticsearch', 'opensearch', 'cockroachdb', 'clickhouse', 'zookeeper', 'mongodb', 'oracle', 'nginx', 'httpd', 'caddy', 'iis', 'docker', 'sqlite', 'tls', 'http', 'tcp', 'dns', 'ntp', 'db2', 'memcached', 'restic') + $obsPacks) {
         $sd = Join-Path $root "packs\$sp"
         [void](New-Item -ItemType Directory -Force -Path $sd)
         Copy-Item -LiteralPath (Join-Path $repo "packs\$sp\pack.config") -Destination $sd
@@ -2325,6 +2325,70 @@ try {
             $r = Invoke-Vigil run "${p}_status"
             Test-Equal "${p}, nothing listening: the run succeeds, up 0" '0 0' "$($r.Code) $(Get-Printed "${p}_status" up)"
         }
+    }
+    # --- restic ------------------------------------------------------------
+    # A restic repository on a REST server, through Vigil, its login added as
+    # an operator adds it (scripts/run-restic.sh holds its server with
+    # VIGIL_IT_RESTIC_HOLD, reached through a tunnel): VIGIL_IT_RESTIC_REPOSITORY
+    # and _PASSWORD, and optional _REST_USERNAME and _REST_PASSWORD.
+    if (-not $env:VIGIL_IT_RESTIC_REPOSITORY -or -not $env:VIGIL_IT_RESTIC_PASSWORD) { Write-Host '  SKIP  restic: set VIGIL_IT_RESTIC_REPOSITORY and VIGIL_IT_RESTIC_PASSWORD (scripts/run-restic.sh sets them up)' }
+    elseif (-not (Get-Command restic.exe -CommandType Application -ErrorAction SilentlyContinue)) { Write-Host '  SKIP  restic: restic.exe is not on the PATH' }
+    else {
+        $p = 'restic'
+        foreach ($v in 'REPOSITORY', 'PASSWORD', 'REST_USERNAME', 'REST_PASSWORD', 'BIN') { Remove-Item "Env:\RESTIC_$v" -ErrorAction SilentlyContinue }
+        Write-Host "${p}: $($env:VIGIL_IT_RESTIC_REPOSITORY)"
+        $cfg = Join-Path $root 'config\vigil.config'
+        $tjobs = @(([System.IO.File]::ReadAllLines((Join-Path $root "packs\$p\pack.config")) | Where-Object { $_ -match '^\[job\.(\w+)\]' } | ForEach-Object { $Matches[1] }))
+        $tn = $tjobs.Count
+        $on = {
+            $list = (Invoke-Vigil pack list).Text
+            $st = @($list.Split("`n") | Where-Object { $_ -match "^\s*${p}_\w+\s" } | ForEach-Object { ($_.Trim() -split '\s+')[1] })
+            (@($st | Group-Object | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Count)" })) -join ' '
+        }
+        Test-Equal "${p}: off until enabled" "off=$tn" (& $on)
+        $r = Invoke-Vigil pack enable $p
+        Test-Equal "${p}: enabled" '0' ([string]$r.Code)
+        Write-Host ($r.Text -replace '(?m)^', '        ')
+        Test-Equal "${p}: its jobs are on" "on=$tn" (& $on)
+        Test-Equal "${p}: the password is a secret reference, on every job" ([string]$tn) ([string]([regex]::Matches([System.IO.File]::ReadAllText($cfg), '(?m)^secret\s*=\s*RESTIC_PASSWORD=secret:RESTIC_PASSWORD')).Count)
+        # A REST server's login, under each job's RESTIC_REPOSITORY: its user
+        # in an env line, its password a secret, as packs/restic/README.md says.
+        if ($env:VIGIL_IT_RESTIC_REST_USERNAME) {
+            $lines = New-Object System.Collections.Generic.List[string]
+            foreach ($l in [System.IO.File]::ReadAllLines($cfg)) {
+                $lines.Add($l)
+                if ($l -match '^env\s*=\s*RESTIC_REPOSITORY=') {
+                    $lines.Add('env         = RESTIC_REST_USERNAME=' + $env:VIGIL_IT_RESTIC_REST_USERNAME)
+                    $lines.Add('secret      = RESTIC_REST_PASSWORD=secret:RESTIC_REST_PASSWORD')
+                }
+            }
+            [System.IO.File]::WriteAllLines($cfg, [string[]]$lines)
+        }
+        # A logon with no password (SSH with a key) cannot use the secret
+        # store: then the jobs take the passwords by env: references.
+        Set-VigilSecret 'RESTIC_PASSWORD' $env:VIGIL_IT_RESTIC_PASSWORD
+        if ($env:VIGIL_IT_RESTIC_REST_USERNAME) { Set-VigilSecret 'RESTIC_REST_PASSWORD' $env:VIGIL_IT_RESTIC_REST_PASSWORD }
+        if ((Invoke-Vigil secret list).Text -notmatch 'RESTIC_PASSWORD') {
+            Write-Host "  note  ${p}: this logon cannot use the secret store (it has no password): the jobs take the passwords by env:VIGIL_IT_RESTIC_PASSWORD and env:VIGIL_IT_RESTIC_REST_PASSWORD"
+            [System.IO.File]::WriteAllText($cfg, ([System.IO.File]::ReadAllText($cfg) -replace '(?m)^(secret\s*=\s*RESTIC_PASSWORD=)secret:RESTIC_PASSWORD', '${1}env:VIGIL_IT_RESTIC_PASSWORD' -replace '(?m)^(secret\s*=\s*RESTIC_REST_PASSWORD=)secret:RESTIC_REST_PASSWORD', '${1}env:VIGIL_IT_RESTIC_REST_PASSWORD'))
+        }
+        Set-Env 'RESTIC_REPOSITORY' $env:VIGIL_IT_RESTIC_REPOSITORY
+        $failed = @()
+        foreach ($j in $tjobs) {
+            $r = Invoke-Vigil run "${p}_$j"
+            if ($r.Code -ne 0) { $failed += $j; Write-Host ($r.Text -replace '(?m)^', '        ') }
+        }
+        Test-Equal "${p}: every job runs" '' ($failed -join ' ')
+        Test-Equal "${p}: the repository answers, its snapshots listed, its size read" '1 True True' "$(Get-Printed "${p}_snapshots" up) $([string]([double](Get-Printed "${p}_snapshots" snapshots) -ge 1)) $([string]([double](Get-Printed "${p}_stats" stored_bytes) -ge 1))"
+        Test-Equal "${p}: its locks read" 'True' ([string]((Get-Printed "${p}_locks" locks) -ne ''))
+        $leaks = @()
+        foreach ($d in 'logs', 'state', 'spool', 'metrics') {
+            foreach ($f in Get-ChildItem -LiteralPath (Join-Path $root $d) -Recurse -File -ErrorAction SilentlyContinue) {
+                $t = [System.IO.File]::ReadAllText($f.FullName)
+                if ($t.Contains($env:VIGIL_IT_RESTIC_PASSWORD) -or ($env:VIGIL_IT_RESTIC_REST_PASSWORD -and $t.Contains($env:VIGIL_IT_RESTIC_REST_PASSWORD))) { $leaks += $f.Name }
+            }
+        }
+        Test-Equal "${p}: the passwords are written nowhere" '' ($leaks -join ' ')
     }
 }
 finally {

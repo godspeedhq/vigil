@@ -176,6 +176,13 @@
 #                                        and _CACERT (one with TLS) and
 #                                        VIGIL_IT_MEMCACHED_DOWN_PORT (nothing
 #                                        listening) (scripts/run-memcached.sh)
+#   VIGIL_IT_RESTIC_REPOSITORY           a restic repository for the restic
+#                                        pack, with VIGIL_IT_RESTIC_PASSWORD,
+#                                        and optional
+#                                        VIGIL_IT_RESTIC_REST_USERNAME and
+#                                        _REST_PASSWORD (a REST server's
+#                                        login) (run in the client of
+#                                        scripts/run-restic.sh)
 #   VIGIL_IT_WIREGUARD                   1 where WireGuard runs and this account
 #                                        has the wireguard pack's sudoers rule,
 #                                        with VIGIL_IT_WIREGUARD_SECRETS, a file of
@@ -257,7 +264,7 @@ cp -R "$repo/app" "$repo/vendor" "$root/"
 vigil init --instance svcpack --backend file --no-pack > "$work/out" 2>&1
 check 'init' 0 "$?"
 obs_packs='prometheus alertmanager grafana loki mimir tempo otelcol victoriametrics victorialogs etcd openbao traefik nats influxdb'
-for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg memcached; do
+for p in postgres mysql redis mssql kafka jvm beam rabbitmq jenkins elasticsearch opensearch cockroachdb clickhouse zookeeper mongodb oracle nginx httpd caddy haproxy phpfpm $obs_packs docker podman sqlite tls http tcp dns ntp systemd sybase db2 wireguard borg memcached restic; do
     [ -d "$repo/packs/$p/$os" ] || continue
     mkdir -p "$root/packs/$p"
     cp "$repo/packs/$p/pack.config" "$repo/packs/$p/$os"/* "$root/packs/$p/"
@@ -2399,6 +2406,43 @@ else
         vigil run memcached_status > "$work/out" 2>&1
         check 'memcached, nothing listening: the run succeeds, up 0' '0 0' "$? $(printed memcached_status up)"
     fi
+fi
+
+# --- restic -----------------------------------------------------------------
+# A restic repository on a REST server, through Vigil, its login added as an
+# operator adds it, as scripts/run-restic.sh sets it up, in its client.
+if [ -z "${VIGIL_IT_RESTIC_REPOSITORY-}" ] || [ -z "${VIGIL_IT_RESTIC_PASSWORD-}" ]; then
+    printf '  SKIP  restic: set VIGIL_IT_RESTIC_REPOSITORY and VIGIL_IT_RESTIC_PASSWORD (scripts/run-restic.sh runs it in its client)\n'
+elif ! command -v restic > /dev/null 2>&1; then
+    printf '  SKIP  restic: restic is not installed here\n'
+else
+    unset RESTIC_REPOSITORY RESTIC_PASSWORD RESTIC_REST_USERNAME RESTIC_REST_PASSWORD RESTIC_BIN
+    tjobs=$(sed -n 's/^\[job\.\(.*\)\]$/\1/p' "$repo/packs/restic/pack.config")
+    tn=$(printf '%s\n' $tjobs | wc -l | tr -d ' ')
+    tjobs_on() { vigil pack list | awk '$1 ~ /^restic_/ { print $2 }' | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//'; }
+    check 'restic: off until enabled' "off=$tn" "$(tjobs_on)"
+    out=$(vigil pack enable restic 2>&1)
+    check 'restic: enabled' 0 "$?"
+    printf '%s\n' "$out" | sed 's/^/        /'
+    check 'restic: its jobs are on' "on=$tn" "$(tjobs_on)"
+    check 'restic: it names the secret it needs, not set' yes "$(printf '%s\n' "$out" | grep -q 'needs secret:RESTIC_PASSWORD: not set' && echo yes || echo no)"
+    check 'restic: the password is a secret reference, on every job' "$tn" "$(grep -c '^secret *= RESTIC_PASSWORD=secret:RESTIC_PASSWORD' "$root/config/vigil.config")"
+    printf '%s' "$VIGIL_IT_RESTIC_PASSWORD" | vigil secret set RESTIC_PASSWORD --stdin > /dev/null
+    set_env RESTIC_REPOSITORY "$VIGIL_IT_RESTIC_REPOSITORY"
+    # A REST server's login, under each job's RESTIC_REPOSITORY: its user in
+    # an env line, its password a secret, as packs/restic/README.md says.
+    if [ -n "${VIGIL_IT_RESTIC_REST_USERNAME-}" ]; then
+        printf '%s' "$VIGIL_IT_RESTIC_REST_PASSWORD" | vigil secret set RESTIC_REST_PASSWORD --stdin > /dev/null
+        awk -v u="$VIGIL_IT_RESTIC_REST_USERNAME" '{ print } /^env *= RESTIC_REPOSITORY=/ { print "env         = RESTIC_REST_USERNAME=" u; print "secret      = RESTIC_REST_PASSWORD=secret:RESTIC_REST_PASSWORD" }' "$root/config/vigil.config" > "$work/cfg" && cat "$work/cfg" > "$root/config/vigil.config"
+    fi
+    check 'restic: precheck is happy' 0 "$(vigil precheck > "$work/precheck" 2>&1; echo $?)"
+    [ "$(grep -c FAIL "$work/precheck")" -eq 0 ] || sed 's/^/        /' "$work/precheck"
+    failed=''
+    for j in $tjobs; do vigil run "restic_$j" > "$work/out" 2>&1 || { failed="$failed $j"; sed 's/^/        /' "$work/out"; }; done
+    check 'restic: every job runs' '' "$failed"
+    check 'restic: the repository answers, its snapshots listed, its size read' 'yes yes yes' "$([ "$(printed restic_snapshots up)" = 1 ] && echo yes || echo no) $([ "$(printed restic_snapshots snapshots)" -ge 1 ] 2> /dev/null && echo yes || echo no) $([ "$(printed restic_stats stored_bytes)" -ge 1 ] 2> /dev/null && echo yes || echo no)"
+    check 'restic: its locks read' yes "$([ -n "$(printed restic_locks locks)" ] && echo yes || echo no)"
+    check 'restic: the passwords in no log, no metric, no state file' no "$(grep -rlF -e "$VIGIL_IT_RESTIC_PASSWORD" ${VIGIL_IT_RESTIC_REST_PASSWORD:+-e "$VIGIL_IT_RESTIC_REST_PASSWORD"} "$root/logs" "$root/metrics" "$root/state" 2> /dev/null | grep -q . && echo yes || echo no)"
 fi
 
 # --- wireguard --------------------------------------------------------------
