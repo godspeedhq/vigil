@@ -405,7 +405,8 @@ _vigil_pack_compare() {
     local LC_ALL=C
     _vp_count=0 _vp_changed='' _vp_missing='' _vp_added='' _vp_kept=''
     for f in "$rel"/* "$rel"/.[!.]*; do
-        [ -e "$f" ] || continue
+        # Files only, as Pack.ps1 counts them: a folder is not one.
+        [ -f "$f" ] || continue
         b=${f##*/}
         _vp_count=$((_vp_count + 1))
         if [ ! -f "$here/$b" ]; then

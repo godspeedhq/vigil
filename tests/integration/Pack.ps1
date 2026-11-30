@@ -60,10 +60,12 @@ function Get-Count { param([string]$Pattern) [string]([regex]::Matches((Get-Text
 function Get-PackVersion { if ((Get-Text "$root\packs\base\pack.config") -cmatch '(?m)^version = (\S+)') { $Matches[1] } }
 function Get-Snapshot { (Get-Text $cfg) + (Get-Text "$root\packs\base\pack.config") }
 
-# Writes pack base at $Version with these jobs in a folder.
+# Writes pack base at $Version with these jobs in a folder, with a folder
+# $Dir in it when given.
 function New-TestPack {
-    param([string]$To, [string]$Version, [string[]]$Jobs, [string]$Min = '0.0.1', [string]$Every = '1h', [string]$About = 'For the test')
+    param([string]$To, [string]$Version, [string[]]$Jobs, [string]$Min = '0.0.1', [string]$Every = '1h', [string]$About = 'For the test', [string]$Dir = '')
     [void](New-Item -ItemType Directory -Force -Path $To)
+    if ($Dir) { [void](New-Item -ItemType Directory -Force -Path "$To\$Dir"); [System.IO.File]::WriteAllText("$To\$Dir\note.txt", "x`n") }
     $m = "[pack]`nversion = $Version`nvigil = $Min`ndescription = $About`n`n"
     foreach ($j in $Jobs) {
         $m += "[job.$j]`nmetric_name = it.$j`nmetrics = up`nrun_every = $Every`nmax_runtime = 30s`n`n"
@@ -75,12 +77,12 @@ function New-TestPack {
 # Adds pack $Name at $Version with these jobs to packs release $Tag, and
 # makes $Tag the newest: its index carries every version published before.
 function Publish-Pack {
-    param([string]$Tag, [string]$Name, [string]$Version, [string[]]$Jobs, [string]$Key = "$work/release.key", [string]$Min = '0.0.1', [string]$About = 'For the test')
+    param([string]$Tag, [string]$Name, [string]$Version, [string[]]$Jobs, [string]$Key = "$work/release.key", [string]$Min = '0.0.1', [string]$About = 'For the test', [string]$Dir = '')
     $d = "$www\releases\download\$Tag"
     $stage = "$work\stage"
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     [void](New-Item -ItemType Directory -Force -Path $d)
-    New-TestPack "$stage\$Name" $Version $Jobs -Min $Min -About $About
+    New-TestPack "$stage\$Name" $Version $Jobs -Min $Min -About $About -Dir $Dir
     $f = "vigil-pack-$Name-$Version-windows.zip"
     Compress-Archive -LiteralPath "$stage\$Name" -DestinationPath "$d\$f" -Force
     $h = (Get-FileHash -Algorithm SHA256 -LiteralPath "$d\$f").Hash.ToLowerInvariant()
@@ -332,11 +334,19 @@ try {
     Test-Equal 'one not installed' 'vigil: pack nosuch is not installed: vigil pack list|1' "$($r.Text.TrimEnd())|$($r.Code)"
     $r = Invoke-Vigil pack verify web@1.0.0
     Test-Equal 'a version is not asked for' 'vigil: pack verify checks the version installed here: vigil pack verify web|1' "$($r.Text.TrimEnd())|$($r.Code)"
-    Test-Equal 'an option it does not know' '64' ([string](Invoke-Vigil pack verify --all).Code)
+    $r = Invoke-Vigil pack verify --all
+    Test-Equal 'an option it does not know' '64' ([string]$r.Code)
+    Test-Equal 'and the usage names verify' 'True' ([string]$r.Text.Contains('pack enable <what> | disable <what> | verify [<name>...] [--from <folder>]'))
     # What it read, it did not change.
     $before = Get-Text $ws
     [void](Invoke-Vigil pack verify)
     Test-Equal 'verify changes nothing' $before (Get-Text $ws)
+    # A folder in a pack is not one of its files, as pack.sh counts them.
+    Publish-Pack 'packs-2026.01.05' deep '1.0.0' @('run') -Dir 'docs'
+    [void](Invoke-Vigil pack install deep)
+    $r = Invoke-Vigil pack verify deep
+    Test-Equal 'a folder in the release is not a file' 'pack deep 1.0.0: its 2 files match packs-2026.01.05|0' "$(Join-Lines $r.Text.TrimEnd())|$($r.Code)"
+    [void](Invoke-Vigil pack remove deep)
 
     Write-Host 'Removing'
     [void](Invoke-Vigil pack enable web)
