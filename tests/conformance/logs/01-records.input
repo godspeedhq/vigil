@@ -18,3 +18,4 @@ jobs/quiet/2026-10-30.log	2026-10-30T15:07:35Z 20261030T150733Z-16052 out forwar
 jobs/quiet/2026-10-30.log	2026-10-30T15:07:35Z 20261030T150733Z-16052 run start
 jobs/gone/2026-10-30.log	2026-10-30T15:07:35Z 20261030T150733Z-16052 out a job no longer configured
 jobs/vigil_fetch/2026-10-30.log	an old line in no format
+supervisor/1970-01-01.log	1970-01-01T00:00:00Z INFO supervisor the first second
