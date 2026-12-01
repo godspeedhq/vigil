@@ -20,7 +20,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
-> **Status: 1.5 (1.5.7, released 2026-12-01).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
+> **Status: 1.5 (1.5.7, released 2026-12-01).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook that says when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
 
 ---
 
@@ -43,6 +43,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
   - [Uncertain runs](#uncertain-runs)
   - [Scheduling: slots and cursors](#scheduling-slots-and-cursors)
   - [The spool and the sender](#the-spool-and-the-sender)
+  - [Being told when a job fails](#being-told-when-a-job-fails)
 - [Packs](#packs)
 - [Writing jobs](#writing-jobs): [where your scripts go](#where-your-scripts-go)
 - [Configuration](#configuration)
@@ -102,6 +103,7 @@ Vigil's guiding rules:
 | Backend: `otel` (OTLP/HTTP JSON) | Done | The suites; real: Grafana LGTM, Prometheus, Mimir, the OpenTelemetry Collector, Alloy, Uptrace and others, on Linux; LGTM on macOS and Windows too |
 | Backend: `splunk` (HTTP Event Collector) | Done | The suites; real: Splunk Enterprise 10.6, on Linux |
 | Backend: `datadog` (Series API v2) | Done | The suites, against a mock only: never run against Datadog itself |
+| Backend: `webhook` (a JSON post when a job's outcome changes, for chat tools and anything else) | Done | The suites, against a mock |
 | Backends: the rest | Planned, not built | |
 | `vigil precheck`: every configuration problem, pre-flight checks, effective settings | Done | The suites |
 | `vigil doctor`: what Vigil's runs cost here, how fast a shell starts, who besides their owners can change what it runs, and on Windows .NET's native images, Defender and PowerShell's logging policies | Done | The suites; real machines: Fedora 44, Intel macOS 12, Windows 11 |
@@ -827,7 +829,29 @@ storage:
     out_of_order_time_window: 6h
 ```
 
-Today `file`, `datadog`, `otel` and `splunk` deliver. Events for an enabled backend of any other type are not queued: they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
+Today `file`, `datadog`, `otel`, `splunk` and `webhook` deliver. Events for an enabled backend of any other type are not queued: they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
+
+### Being told when a job fails
+
+Vigil doesn't need a monitoring backend: with none configured it runs your scripts and sends nothing at all. If you'd still like to be told when one starts failing, add a **`webhook`** backend. It isn't a metrics backend. It posts once when a job's run ends differently from its last one: when a job that succeeded fails, and when it succeeds again. A job failing every minute tells you once, not every minute.
+
+```ini
+[backend.alerts]
+type     = webhook
+endpoint = env:ALERTS_WEBHOOK_URL
+```
+
+The body is JSON. `text` and `content` hold one sentence for a person, which Slack, Mattermost and Google Chat (`text`) and Discord (`content`) show as they are, and `vigil` holds the details for anything else:
+
+```json
+{"text":"vigil: backup_check on fedora is now failed (exit code 2), was succeeded",
+ "content":"vigil: backup_check on fedora is now failed (exit code 2), was succeeded",
+ "vigil":{"instance":"fedora","host":"fedora","job":"backup_check","outcome":"failed",
+          "previous":"succeeded","exit_code":"2","run_id":"20261201T120000Z-1234-5",
+          "time":"2026-12-01T12:00:03Z"}}
+```
+
+The outcomes are a run's own: `succeeded`, `warning`, `failed`, `timed_out` and `crashed`. A job's first run is posted only if it didn't succeed, so adding a webhook doesn't announce every healthy job. A chat tool's webhook URL holds its secret, so `endpoint` can be an `env:`, `secret:` or `store:` reference, and it is never shown. `header_name` and `header_value` add a header for a receiver that wants a token. A job's `backends` key chooses which jobs a webhook hears about. A webhook that's down is retried like any backend, and the change is posted once it's back. If it stays down for longer than `[spool] max_age` (`6h` by default), the changes it missed are dropped, counted with `reason=too_old`, and never posted. The next run that differs from what was last posted is still posted, so you learn the current state, late, without the changes in between. Set `max_age` longer, or `0s`, to keep them through a longer outage.
 
 ---
 

@@ -30,7 +30,7 @@
 # backends.sh.
 
 VIGIL_SEND_BATCH=500
-VIGIL_SEND_TYPES=' file datadog otel splunk '
+VIGIL_SEND_TYPES=' file datadog otel splunk webhook '
 # An HTTP backend's request: at most this many bytes of events, so the body
 # stays within Datadog's 500 KB, and at most this many requests per run.
 VIGIL_SEND_HTTP_BYTES=160000
@@ -230,6 +230,39 @@ EOF
     done
 }
 
+# Delivers webhook backend $1 (15.3): batches of the oldest files, until the
+# queue is empty, a post fails or VIGIL_SEND_HTTP_REQUESTS batches were read.
+_vigil_send_webhook() {
+    local b=$1 q="$_sd_be/$1" requests=0 f reason count
+    local -a batch
+    while [ "$requests" -lt "$VIGIL_SEND_HTTP_REQUESTS" ]; do
+        batch=()
+        for f in "$q"/*.events; do
+            [ -f "$f" ] || continue
+            batch[${#batch[@]}]=$f
+            [ "${#batch[@]}" -ge "$VIGIL_SEND_BATCH" ] && break
+        done
+        [ "${#batch[@]}" -gt 0 ] || return 0
+        requests=$((requests + 1))
+        if ! vigil_webhook_send "$_vw_root" "$b" "$_vw_statedir/backends/$b.jobs" "${batch[@]}"; then
+            while read -r reason count; do
+                [ -n "$reason" ] && _vigil_send_dropn "$b" "$reason" "$count"
+            done <<EOF
+$_vb_drops
+EOF
+            _vigil_send_failed "$b" "$_vb_why"
+            return 1
+        fi
+        while read -r reason count; do
+            [ -n "$reason" ] && _vigil_send_dropn "$b" "$reason" "$count"
+        done <<EOF
+$_vb_drops
+EOF
+        vigil_fault sender.after_send
+        rm -f "${batch[@]}" "$_vw_statedir/backends/$b.state"
+    done
+}
+
 # Delivers backend $1's queue, oldest first.
 _vigil_send_deliver() {
     local b=$1 q="$_sd_be/$1" sfile="$_vw_statedir/backends/$1.state" next=0 line f n=0 path tmp
@@ -244,6 +277,10 @@ _vigil_send_deliver() {
     # has its own queue and its own state file.
     [ "$_sd_epoch" -lt "$next" ] && return 0
     _vigil_wk_get "backend.$b" type "$b"
+    if [ "$_vw_value" = webhook ]; then
+        _vigil_send_webhook "$b"
+        return 0
+    fi
     if [ "$_vw_value" != file ]; then
         _vigil_send_http "$b" "$_vw_value"
         return 0

@@ -268,3 +268,137 @@ function Send-VigilBackend {
     if ($r.Status -eq 401 -or $r.Status -eq 403) { return & $fail "permission denied (HTTP $($r.Status))" }
     return & $fail "HTTP $($r.Status) from $hostPart"
 }
+
+# The webhook backend (15.3): a JSON POST when a job's run ends differently
+# from its last one. The run's outcome is the line straight after
+# "<m>.runs", where the supervisor reads it too (11.3); in a run's own file
+# only the first, since the job's own lines follow it. The first run seen
+# for a job is posted only when it did not succeed. Each job's last outcome
+# is kept in $StateFile, saved after each post, so a batch sent again never
+# posts the same change twice. Returns @{ Ok; Sent; Drops; Why }.
+$Script:VigilWebhookOutcomes = @{ succeeded = 'succeeded'; warnings = 'warning'; failures = 'failed'; timeouts = 'timed_out'; crashes = 'crashed' }
+function Send-VigilWebhook {
+    param([string]$Root, $Parsed, [string]$Name, [string[]]$Events, [string]$StateFile)
+    $drops = New-Object System.Collections.Generic.List[string]
+    $fail = { param([string]$Why) @{ Ok = $false; Sent = 0; Drops = $drops; Why = $Why } }
+    $url = ''; $hname = ''; $hvalue = ''; $ca = ''; $timeout = 10
+    foreach ($e in $Parsed.Entries) {
+        if ($e.Section -cne "backend.$Name") { continue }
+        switch -CaseSensitive ($e.Key) {
+            'endpoint' { $url = $e.Value }
+            'header_name' { $hname = $e.Value }
+            'header_value' { $hvalue = $e.Value }
+            'ca_file' { $ca = $e.Value }
+            'timeout' { $timeout = ConvertTo-VigilSeconds $e.Value }
+        }
+    }
+    if ($ca -and -not ($ca.StartsWith('/') -or [System.IO.Path]::IsPathRooted($ca))) { $ca = Join-Path $Root $ca }
+
+    # Each run's outcome, in the order the files hold them.
+    $changes = New-Object System.Collections.Generic.List[object]
+    foreach ($f in $Events) {
+        if (-not [System.IO.File]::Exists($f)) { continue }
+        $stem = [System.IO.Path]::GetFileNameWithoutExtension($f)
+        $runId = ''
+        if ($stem -cmatch '^[0-9]+-([a-z0-9_]+)-(.+)$' -and -not $Matches[1].StartsWith('vigil_', [System.StringComparison]::Ordinal)) { $runId = $Matches[2] }
+        $lines = [System.IO.File]::ReadAllText($f).Split("`n")
+        for ($i = 0; $i -lt $lines.Length - 1; $i++) {
+            $w = $lines[$i].Split([char[]]@(' '), [System.StringSplitOptions]::RemoveEmptyEntries)
+            if ($w.Length -lt 4 -or $w[3] -cne 'count' -or -not $w[1].EndsWith('.runs', [System.StringComparison]::Ordinal)) { continue }
+            $m = $w[1].Substring(0, $w[1].Length - 5)
+            $n = $lines[$i + 1].Split([char[]]@(' '), [System.StringSplitOptions]::RemoveEmptyEntries)
+            if ($n.Length -lt 4 -or -not $n[1].StartsWith("$m.", [System.StringComparison]::Ordinal)) { continue }
+            $kind = $n[1].Substring($m.Length + 1)
+            if (-not $Script:VigilWebhookOutcomes.ContainsKey($kind)) { continue }
+            $c = @{ Outcome = $Script:VigilWebhookOutcomes[$kind]; Epoch = $n[0]; RunId = $runId; Job = ''; Host = ''; Instance = ''; ExitCode = '' }
+            for ($t = 4; $t -lt $n.Length; $t++) {
+                $eq = $n[$t].IndexOf('=')
+                if ($eq -lt 1) { continue }
+                $v = $n[$t].Substring($eq + 1)
+                switch -CaseSensitive ($n[$t].Substring(0, $eq)) { 'job' { $c.Job = $v } 'host' { $c.Host = $v } 'instance' { $c.Instance = $v } 'exit_code' { $c.ExitCode = $v } }
+            }
+            if ($c.Job) { $changes.Add($c) }
+            if ($runId) { break }
+        }
+    }
+
+    $last = [ordered]@{}
+    if ([System.IO.File]::Exists($StateFile)) {
+        foreach ($l in [System.IO.File]::ReadAllLines($StateFile)) { if ($l -cmatch '^([a-z0-9_]+) ([a-z_]+)$') { $last[$Matches[1]] = $Matches[2] } }
+    }
+    $save = {
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $StateFile))
+        Write-VigilFileAtomic -Path $StateFile -Text (@(foreach ($k in $last.Keys) { "$k $($last[$k])`n" }) -join '')
+    }
+    $q = { param([string]$s) ConvertTo-VigilJsonQuoted $s }
+    $target = $null
+    $sent = 0
+    foreach ($c in $changes) {
+        $prev = if ($last.Contains($c.Job)) { $last[$c.Job] } else { '' }
+        if ($prev -ceq $c.Outcome) { continue }
+        if (-not $prev -and $c.Outcome -ceq 'succeeded') { $last[$c.Job] = $c.Outcome; continue }
+        if (-not $target) {
+            # Resolved once, and only when there is something to post.
+            $target = Resolve-VigilWebhookTarget -Root $Root -Parsed $Parsed -Url $url -HeaderName $hname -HeaderValue $hvalue
+            if ($target.Why) { & $save; return & $fail $target.Why }
+        }
+        $time = [DateTimeOffset]::FromUnixTimeSeconds([long]$c.Epoch).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+        $text = "vigil: $($c.Job) on $($c.Host) is now $($c.Outcome)"
+        if ($c.ExitCode) { $text += " (exit code $($c.ExitCode))" }
+        if ($prev) { $text += ", was $prev" }
+        $body = "{`"text`":$(& $q $text),`"content`":$(& $q $text),`"vigil`":{`"instance`":$(& $q $c.Instance),`"host`":$(& $q $c.Host),`"job`":$(& $q $c.Job),`"outcome`":$(& $q $c.Outcome),`"previous`":$(& $q $prev),`"exit_code`":$(& $q $c.ExitCode),`"run_id`":$(& $q $c.RunId),`"time`":$(& $q $time)}}"
+        $r = Invoke-VigilHttpSend -Timeout $timeout -Method 'POST' -Url $target.Url -CaFile $ca -Metadata $target.Local -Headers $target.Headers -Body $body
+        if (-not $r.Ok) {
+            & $save
+            $why = switch ($r.Fail) {
+                'resolve' { "cannot resolve $($target.Host)" }
+                'connect' { "cannot connect to $($target.Host)" }
+                'timeout' { "no answer from $($target.Host) within ${timeout}s" }
+                'untrusted' { "the certificate of $($target.Host) is not trusted" }
+                'tls' { "no secure connection to $($target.Host)" }
+                'cafile' { "cannot read ca_file $ca" }
+                default { "the request to $($target.Host) failed" }
+            }
+            return & $fail $why
+        }
+        # Malformed or too large: sending it again cannot succeed.
+        if ($r.Status -eq 400 -or $r.Status -eq 413) { $drops.Add('rejected 1') }
+        elseif ($r.Status -eq 401 -or $r.Status -eq 403) { & $save; return & $fail "permission denied (HTTP $($r.Status))" }
+        elseif ($r.Status -lt 200 -or $r.Status -gt 299) { & $save; return & $fail "HTTP $($r.Status) from $($target.Host)" }
+        else { $sent++ }
+        $last[$c.Job] = $c.Outcome
+        & $save
+    }
+    & $save
+    return @{ Ok = $true; Sent = $sent; Drops = $drops; Why = '' }
+}
+
+# The webhook's URL and headers (15.3): url is an https URL, plain http to
+# this host, or a reference to one (env:, secret:, store:), since a chat
+# tool's webhook URL carries its secret; it is never shown. Returns
+# @{ Url; Host; Local; Headers; Why }.
+function Resolve-VigilWebhookTarget {
+    param([string]$Root, $Parsed, [string]$Url, [string]$HeaderName, [string]$HeaderValue)
+    $r = @{ Url = ''; Host = ''; Local = $false; Headers = @('Content-Type: application/json'); Why = '' }
+    if (-not $Url) { $r.Why = "the backend needs 'endpoint'"; return $r }
+    if ($Url -cnotmatch '^https?://') {
+        $s = Resolve-VigilSecret -Root $Root -Parsed $Parsed -Reference $Url
+        if (-not $s.Ok) { $r.Why = "endpoint ${Url}: $($s.Why)"; return $r }
+        if ($s.Value -match '[\x00-\x1f\x7f]') { $r.Why = "endpoint ${Url}: contains a control character"; return $r }
+        $Url = $s.Value
+    }
+    $hostPart = if ($Url.IndexOf('://') -ge 0) { $Url.Substring($Url.IndexOf('://') + 3) } else { $Url }
+    $hostPart = $hostPart.Split('/')[0].Split('?')[0]
+    if ($Url -cmatch '^http://(localhost|127\.0\.0\.1|\[::1\])([:/].*)?$') { $r.Local = $true }
+    elseif (-not $Url.StartsWith('https://', [System.StringComparison]::Ordinal)) { $r.Why = 'endpoint must be https (plain http only to this host)'; return $r }
+    if ($hostPart.IndexOf('@') -ge 0) { $r.Why = 'endpoint must not hold credentials'; return $r }
+    $r.Url = $Url
+    $r.Host = $hostPart
+    if ($HeaderName) {
+        $s = Resolve-VigilSecret -Root $Root -Parsed $Parsed -Reference $HeaderValue
+        if (-not $s.Ok) { $r.Why = "header_value ${HeaderValue}: $($s.Why)"; return $r }
+        if ($s.Value -match '[\x00-\x1f\x7f]') { $r.Why = "header_value ${HeaderValue}: contains a control character"; return $r }
+        $r.Headers += "${HeaderName}: $($s.Value)"
+    }
+    return $r
+}

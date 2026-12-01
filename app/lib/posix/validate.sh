@@ -154,6 +154,7 @@ _vigil_val_keytype() {
         backend:type) _vv_type=backend_type ;;
         backend:enabled) _vv_type=bool ;;
         backend:timeout) _vv_type=dur ;;
+        backend:header_name) _vv_type=header_name ;;
         # Any backend key that looks like a credential is treated as one, so a key
         # added for a new backend is protected without anyone remembering to list it.
         backend:username | backend:password | backend:token | backend:api_key | \
@@ -506,6 +507,16 @@ _vigil_val_check() {
                 *) _vv_code=E_URL; _vv_msg="'$key' must start with https://" ;;
             esac
             ;;
+        webhook_url)
+            # A URL as log_url, or an env:, secret: or store: reference to one.
+            case $value in
+                https://*) _vigil_val_authority "${value#https://}" https ;;
+                http://localhost | http://localhost[:/]* | http://127.0.0.1 | http://127.0.0.1[:/]* | 'http://[::1]' | 'http://[::1]'[:/]*)
+                    _vigil_val_authority "${value#http://}" https ;;
+                http://*) _vv_code=E_URL; _vv_msg="'$key' must start with https://" ;;
+                *) _vigil_val_secret_ref "$key" "$value" 1 ;;
+            esac
+            ;;
         runner_ref)
             case $_vv_runners in
                 *$'\n'"$value"$'\n'*) ;;
@@ -714,7 +725,7 @@ vigil_config_validate() {
     local nl=$'\n'
     local count=${#VIGIL_CFG_KEY[@]}
     local s si e name sline kind sub key value line seen req auth pointer=''
-    local has_file has_every has_at has_days has_cron cron_line cron_value has_command has_type has_sha256
+    local has_file has_every has_at has_days has_cron cron_line cron_value has_command has_type has_sha256 has_endpoint btype
     local has_config_file has_release_url has_release_path has_release_hname has_release_hvalue i n
     local tag_keys env_names
 
@@ -838,7 +849,13 @@ vigil_config_validate() {
         seen=$nl
         tag_keys=$nl
         env_names=$nl
-        has_file=0 has_every=0 has_at=0 has_days=0 has_cron=0 cron_line='' cron_value='' has_command=0 has_type=0 has_sha256=0
+        has_file=0 has_every=0 has_at=0 has_days=0 has_cron=0 cron_line='' cron_value='' has_command=0 has_type=0 has_sha256=0 has_endpoint=0
+        # A backend's type, by its first 'type' or its name (15.3).
+        btype=''
+        if [ "$kind" = backend ]; then
+            _vigil_val_first "$si" type
+            btype=${_vv_first:-$sub}
+        fi
         has_config_file=0 has_release_url=0 has_release_path=0 has_release_hname=0 has_release_hvalue=0
 
         while [ "$e" -lt "$count" ] && [ "${VIGIL_CFG_SECTION[$e]}" = "$name" ]; do
@@ -855,6 +872,7 @@ vigil_config_validate() {
                 cron) has_cron=1 cron_line=$line cron_value=$value ;;
                 command) has_command=1 ;;
                 type) has_type=1 ;;
+                endpoint) has_endpoint=1 ;;
                 sha256) has_sha256=1 ;;
                 config_file) has_config_file=1 ;;
                 release_url) has_release_url=1 ;;
@@ -888,6 +906,9 @@ vigil_config_validate() {
                     ;;
                 *)
                     _vigil_val_keytype "$kind" "$key"
+                    # A webhook's endpoint is its URL, or a reference to one, since
+                    # a chat tool's webhook URL carries its secret (15.3).
+                    [ "$btype" = webhook ] && [ "$key" = endpoint ] && _vv_type=webhook_url
                     ;;
             esac
 
@@ -1136,6 +1157,10 @@ vigil_config_validate() {
                         *$nl"$sub"$nl*) ;;
                         *) _vigil_val_report "$sline" E_BACKEND_TYPE "[$name] needs 'type': '$sub' is not a backend type" ;;
                     esac
+                fi
+                # A webhook needs somewhere to post (15.3).
+                if [ "$btype" = webhook ] && [ "$has_endpoint" -eq 0 ]; then
+                    _vigil_val_report "$sline" E_KEY_REQUIRED "[$name] needs 'endpoint'"
                 fi
                 ;;
         esac
