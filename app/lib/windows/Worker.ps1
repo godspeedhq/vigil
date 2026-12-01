@@ -456,6 +456,17 @@ function Get-VigilConfigValue {
     return $Default
 }
 
+# Whether the configuration enables any [backend.*] (4.5): without one,
+# nothing would receive events, so none are sent.
+function Test-VigilBackendEnabled {
+    param($Parsed)
+    if (-not $Parsed) { return $false }
+    foreach ($sec in $Parsed.Sections) {
+        if ($sec.Name.StartsWith('backend.', [System.StringComparison]::Ordinal) -and (Get-VigilConfigValue $Parsed $sec.Name 'enabled' 'true') -cne 'false') { return $true }
+    }
+    return $false
+}
+
 # The log file of a day in a directory to write to: the last one, or the
 # next in sequence once it has reached [log] max_file_mb (13.1). Log files
 # are never truncated or renamed.

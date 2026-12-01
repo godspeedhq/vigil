@@ -1042,7 +1042,7 @@ _vigil_sup_remove() {
 }
 
 _vigil_sup_tick() {
-    local s name job cursor cfile active next i ok sl due why accounted=''
+    local s name job cursor cfile active next i ok sl due why accounted='' send
     # Read once: every job in a tick is decided against the same moment.
     set -- $(date '+%s %Y-%m-%dT%H:%M:%S%z %Y-%m-%d')
     _su_epoch=$1
@@ -1220,14 +1220,19 @@ _vigil_sup_tick() {
 
     [ "$_su_waiting" = 1 ] || _vigil_sup_lower
 
-    # The supervisor's events for this tick (4.5).
+    # The supervisor's events for this tick (4.5). With no backend enabled
+    # nothing would receive them: it writes none, and starts no sender below.
+    send=1
+    [ "$_su_waiting" = 1 ] || vigil_backend_enabled || send=0
     mkdir -p "$_su_spooldir/incoming"
-    i="$_su_spooldir/incoming/$_su_epoch-vigil_supervisor.events"
-    s=0
-    while [ "$s" -lt "${#_su_events[@]}" ]; do
-        printf '%s\n' "${_su_events[$s]}"
-        s=$((s + 1))
-    done > "$i.tmp.$$" && mv -f "$i.tmp.$$" "$i"
+    if [ "$send" = 1 ]; then
+        i="$_su_spooldir/incoming/$_su_epoch-vigil_supervisor.events"
+        s=0
+        while [ "$s" -lt "${#_su_events[@]}" ]; do
+            printf '%s\n' "${_su_events[$s]}"
+            s=$((s + 1))
+        done > "$i.tmp.$$" && mv -f "$i.tmp.$$" "$i"
+    fi
 
     # The sender (4.5): one at a time, started once a file in the spool has
     # waited 30 seconds or three ticks, whichever is less, so what arrives
@@ -1236,7 +1241,23 @@ _vigil_sup_tick() {
     # back) or unreadable has waited long enough. VIGIL_TEST_SENDER_BATCH
     # takes the wait's place in the tests (22.4.8).
     _vigil_sup_account vigil_sender
-    if [ "$_su_active" = - ] && [ "$_su_waiting" = 0 ]; then
+    if [ "$_su_active" = - ] && [ "$send" = 0 ]; then
+        # Nothing would receive them: what a sender would take is deleted
+        # instead, a run's events once its token is gone (a run still holding
+        # one may yet need its file, 11.3), and what a backend since removed
+        # left queued.
+        for i in "$_su_spooldir"/incoming/*.events; do
+            [ -f "$i" ] || continue
+            s=${i##*/}
+            s=${s%.events}
+            s=${s#*-}
+            case $s in *-*) [ -e "$_su_statedir/locks/${s%%-*}.${s#*-}.token" ] && continue ;; esac
+            rm -f "$i"
+        done
+        for i in "$_su_spooldir"/fanout/* "$_su_spooldir"/backends/*; do
+            [ -e "$i" ] && rm -rf "${i:?}"
+        done
+    elif [ "$_su_active" = - ] && [ "$_su_waiting" = 0 ]; then
         s=$((3 * _su_tick))
         [ "$s" -le 30 ] || s=30
         case ${VIGIL_TEST_SENDER_BATCH-} in '' | *[!0-9]*) ;; *) s=$((10#$VIGIL_TEST_SENDER_BATCH)) ;; esac

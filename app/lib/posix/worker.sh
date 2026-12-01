@@ -191,6 +191,20 @@ _vigil_wk_host() {
 }
 
 # The first value of key $2 in section $1, or $3. Result in _vw_value.
+# Whether the parsed configuration enables any [backend.*] (4.5): without
+# one, nothing would receive events, so none are sent.
+vigil_backend_enabled() {
+    local s=0 name
+    while [ "$s" -lt "${#VIGIL_CFG_SEC_NAME[@]}" ]; do
+        name=${VIGIL_CFG_SEC_NAME[$s]}
+        s=$((s + 1))
+        case $name in backend.*) ;; *) continue ;; esac
+        _vigil_wk_get "$name" enabled true
+        [ "$_vw_value" = false ] || return 0
+    done
+    return 1
+}
+
 _vigil_wk_get() {
     local i end
     _vw_value=$3

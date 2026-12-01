@@ -1143,9 +1143,12 @@ function Invoke-VigilSupervisor {
             }
         }
         if (-not $sv.Waiting) { & $lower }
+        # With no backend enabled nothing would receive events (4.5): the
+        # supervisor writes none of its own, and starts no sender below.
+        $toSend = $sv.Waiting -or (Test-VigilBackendEnabled -Parsed $sv.Parsed)
         $incoming = Join-Path $sv.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $incoming)
-        Write-VigilFileAtomic -Path (Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events") -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '')
+        if ($toSend) { Write-VigilFileAtomic -Path (Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events") -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
 
         # The sender (4.5): one at a time, started once a file in the spool
         # has waited 30 seconds or three ticks, whichever is less, so what
@@ -1154,7 +1157,26 @@ function Invoke-VigilSupervisor {
         # future (a clock set back) or unreadable has waited long enough.
         # VIGIL_TEST_SENDER_BATCH takes the wait's place in the tests (22.4.8).
         $acc = & $account 'vigil_sender'
-        if ($acc.Active -ceq '-' -and -not $sv.Waiting) {
+        if ($acc.Active -ceq '-' -and -not $toSend) {
+            # Nothing would receive them: what a sender would take is deleted
+            # instead, a run's events once its token is gone (a run still
+            # holding one may yet need its file, 11.3), and what a backend
+            # since removed left queued.
+            foreach ($f in [System.IO.Directory]::GetFiles($incoming, '*.events')) {
+                $stem = [System.IO.Path]::GetFileNameWithoutExtension($f)
+                $stem = $stem.Substring($stem.IndexOf('-') + 1)
+                $dash = $stem.IndexOf('-')
+                if ($dash -gt 0 -and [System.IO.File]::Exists((Join-Path $sv.State "locks\$($stem.Substring(0, $dash)).$($stem.Substring($dash + 1)).token"))) { continue }
+                try { [System.IO.File]::Delete($f) } catch { }
+            }
+            foreach ($d in @((Join-Path $sv.Spool 'fanout'), (Join-Path $sv.Spool 'backends'))) {
+                if (-not [System.IO.Directory]::Exists($d)) { continue }
+                foreach ($e in [System.IO.Directory]::GetFileSystemEntries($d)) {
+                    try { if ([System.IO.Directory]::Exists($e)) { [System.IO.Directory]::Delete($e, $true) } else { [System.IO.File]::Delete($e) } } catch { }
+                }
+            }
+        }
+        elseif ($acc.Active -ceq '-' -and -not $sv.Waiting) {
             $batch = [Math]::Min(30, 3 * $sv.Tick)
             if ($env:VIGIL_TEST_SENDER_BATCH -cmatch '^[0-9]+$') { $batch = [long]$env:VIGIL_TEST_SENDER_BATCH }
             $dirs = New-Object 'System.Collections.Generic.List[string]'
