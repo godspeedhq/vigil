@@ -679,7 +679,8 @@ check 'and starts no second run beside the first' 1 "$(vlog | grep -c 'job long:
 # the supervisor's directory, whatever the file says now.
 i=0; while [ "$(vlog | grep -c 'job long: run .* started')" -lt 2 ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
 i=0; while [ "$(vtokens)" -lt 1 ] && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
-check 'a run started after the edit claims its launch there' '1 0' "$(vtokens) $(ls "$vroot/state/locks" | grep -c '\.launch$')"
+# Its own launch records: a sender may be launching at this moment.
+check 'a run started after the edit claims its launch there' '1 0' "$(vtokens) $(ls "$vroot/state/locks" | grep -c '^long\..*\.launch$')"
 kill "$vsup" 2> /dev/null
 wait "$vsup" 2> /dev/null
 
