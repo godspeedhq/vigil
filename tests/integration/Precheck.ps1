@@ -122,8 +122,9 @@ require_env = VIGIL_IT_SURELY_UNSET
     [void](Invoke-Vigil @('secret', 'delete', 'VAULT_TOKEN'))
     $env:VIGIL_FAULT = 'crash'
     $env:VIGIL_TEST_SENDER_LIMIT = '3'
+    $env:VIGIL_TEST_SENDER_BATCH = '0'
     $rc = Invoke-Vigil @('precheck')
-    Remove-Item Env:\VIGIL_FAULT, Env:\VIGIL_TEST_SENDER_LIMIT
+    Remove-Item Env:\VIGIL_FAULT, Env:\VIGIL_TEST_SENDER_LIMIT, Env:\VIGIL_TEST_SENDER_BATCH
     Test-Equal 'fails: exit code' '1' "$rc"
     Test-Equal 'fails: the good job still passes' 'True' (Test-Has '  ok    job.show')
     Test-Equal 'fails: working directory' 'True' (Test-Has "  FAIL  job.broken: working directory not found: $root\no\such\dir")
@@ -134,7 +135,8 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'fails: store credential' 'True' (Test-Has "  FAIL  secret_store.vault: token secret:VAULT_TOKEN unavailable: not found in Vigil's secret store (vigil secret set VAULT_TOKEN)")
     Test-Equal 'fails: VIGIL_FAULT' 'True' (Test-Has '  FAIL  VIGIL_FAULT is set: fault injection is for tests only (22.4.1)')
     Test-Equal 'fails: VIGIL_TEST_SENDER_LIMIT' 'True' (Test-Has "  FAIL  VIGIL_TEST_SENDER_LIMIT is set: the sender's shorter limit is for tests only (22.4.7)")
-    Test-Equal 'fails: result' 'True' (Test-Has 'precheck failed: 8 problem(s)')
+    Test-Equal 'fails: VIGIL_TEST_SENDER_BATCH' 'True' (Test-Has "  FAIL  VIGIL_TEST_SENDER_BATCH is set: the sender's shorter wait is for tests only (22.4.8)")
+    Test-Equal 'fails: result' 'True' (Test-Has 'precheck failed: 9 problem(s)')
     Test-Equal 'no secret value printed' '' (@($script:lines | Where-Object { $_.Contains("pg value $PID") -or $_.Contains("vault value $PID") }) -join ' ')
 
     # 4. A rejected configuration: every problem, in file order, and nothing else.
@@ -165,6 +167,38 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'busiest minute: said' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start together')
     [void](Invoke-Vigil @('precheck', 'a'))
     Test-Equal 'busiest minute: not for one job' 'False' "$(@($script:lines | Where-Object { $_ -match 'busiest minute' }).Count -gt 0)"
+
+    # 7. The CPU the runs need (8, 16.4): each job's runs in the next 24
+    # hours at what its runs took in the last hour, plus a sender each tick,
+    # against this machine's cores. A warning above half of them; nothing
+    # said before a job's run was measured.
+    [System.IO.File]::WriteAllText($cfg, ("[scheduler]`ntick = 10s`n`n" +
+        "[job.heavy]`nfile      = scripts\ok.ps1`nrun_every = 1m`n`n" +
+        "[job.unmeasured]`nfile   = scripts\ok.ps1`nrun_at = 03:00`n"))
+    $cpuSaid = { "$(@($script:lines | Where-Object { $_ -match 'CPU:' }).Count -gt 0)" }
+    [void](Invoke-Vigil @('precheck'))
+    Test-Equal 'cpu need: nothing before a run is measured' 'False' (& $cpuSaid)
+    $cpuLog = {
+        param([string]$Job, [string]$Cpu)
+        $d = Join-Path $root "logs\jobs\$Job"
+        [void](New-Item -ItemType Directory -Force -Path $d)
+        $iso = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+        [System.IO.File]::WriteAllText((Join-Path $d "$((Get-Date).ToString('yyyy-MM-dd')).log"), "$iso 20260101T000000Z-1-1 run end succeeded in 1s, cpu ${Cpu}s`r`n")
+    }
+    # 1440 runs a day at 5000 CPU s: above half of any machine.
+    & $cpuLog 'heavy' '5000.00'
+    $rc = Invoke-Vigil @('precheck')
+    Test-Equal 'cpu need: exit code' '0' "$rc"
+    Test-Equal 'cpu need: a warning above half the cores' 'True' "$(@($script:lines | Where-Object { $_ -cmatch "^  WARN  CPU: the jobs and the sender need about [0-9]+\.[0-9]{2} of this machine's [0-9]+ cores, at what their runs took in the last hour: above half of them" }).Count -gt 0)"
+    Test-Equal 'cpu need: counted as a warning' 'True' "$(@($script:lines | Where-Object { $_ -cmatch '^precheck passed with [1-9][0-9]* warning\(s\)$' }).Count -gt 0)"
+    # 1440 runs at 0.01 s, one unmeasured at their average, and 8640 senders
+    # at 0.01 s: about 0.00 of a core.
+    & $cpuLog 'heavy' '0.01'
+    & $cpuLog 'vigil_sender' '0.01'
+    [void](Invoke-Vigil @('precheck'))
+    Test-Equal 'cpu need: ok when light' 'True' "$(@($script:lines | Where-Object { $_ -cmatch "^  ok    CPU: the jobs and the sender need about 0\.0[0-9] of this machine's [0-9]+ cores" }).Count -gt 0)"
+    [void](Invoke-Vigil @('precheck', 'heavy'))
+    Test-Equal 'cpu need: not for one job' 'False' (& $cpuSaid)
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

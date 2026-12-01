@@ -102,9 +102,10 @@ function Test-VigilWritableDir {
 function Invoke-VigilPrecheck {
     param([string]$Root, [string]$Job)
     $out = New-Object 'System.Collections.Generic.List[string]'
-    $n = @{ Failed = 0 }
+    $n = @{ Failed = 0; Warned = 0 }
     $ok = { param($What) $out.Add("  ok    $What") }
     $fail = { param($What) $out.Add("  FAIL  $What"); $n.Failed++ }
+    $warn = { param($What) $out.Add("  WARN  $What"); $n.Warned++ }
 
     $path = Join-Path $Root 'config\vigil.config'
     $parsed = ConvertFrom-VigilConfig -Path $path
@@ -304,6 +305,21 @@ function Invoke-VigilPrecheck {
         $now = [DateTimeOffset]::Now
         $busy = Get-VigilScheduleBusiest -Index $jobsIndex -Now ($now.ToString('yyyy-MM-ddTHH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + $now.ToString('zzz').Replace(':', ''))
         if ($busy.Count -ge 2) { $out.Add("  note  busiest minute in the next 24 hours: $($busy.At), $($busy.Count) jobs start together") }
+        # What those runs would keep busy, at what they took in the last
+        # hour: a warning when it is above half the machine (8, 16.4).
+        $logDir = Get-VigilConfigValue $parsed 'log' 'dir' 'logs'
+        if (-not [System.IO.Path]::IsPathRooted($logDir)) { $logDir = Join-Path $Root $logDir }
+        $tick = Get-VigilIndexValue -Index $jobsIndex -Section 'scheduler' -Key 'tick'
+        $tickSecs = if ($tick.Found) { ConvertFrom-VigilDuration $tick.Value } else { 60 }
+        $jobLogs = Join-Path $logDir 'jobs'
+        $need = if (Get-VigilDenied $jobLogs) { $null } else { Get-VigilCpuNeed -Runs $busy.Runs -JobLogs $jobLogs -Tick $tickSecs }
+        if ($need) {
+            $inv = [System.Globalization.CultureInfo]::InvariantCulture
+            $text = "CPU: the jobs and the sender need about $($need.Cores.ToString('0.00', $inv)) of this machine's $($need.Machine) cores, at what their runs took in the last hour"
+            if ($need.Cores -gt $need.Machine / 2) { & $warn "${text}: above half of them, so runs slow each other down; run fewer jobs, less often, or on a bigger machine" }
+            elseif ($need.Cores -gt $need.Machine / 4) { $out.Add("  note  ${text}: above a quarter of them") }
+            else { & $ok $text }
+        }
     }
     # The release the configuration names (18.11), and whether this account
     # can move app\ to it.
@@ -329,11 +345,12 @@ function Invoke-VigilPrecheck {
     if ($env:VIGIL_TEST_SSH_CONFIG) { & $fail 'VIGIL_TEST_SSH_CONFIG is set: the ssh configuration override is for tests only (22.4.3)' }
     if ($env:VIGIL_TEST_RELEASE_URL) { & $fail 'VIGIL_TEST_RELEASE_URL is set: the release server override is for tests only (22.4.4)' }
     if ($env:VIGIL_TEST_NGEN_MISSING) { & $fail 'VIGIL_TEST_NGEN_MISSING is set: the missing native images stand-in is for tests only (22.4.6)' }
+    if ($env:VIGIL_TEST_SENDER_BATCH) { & $fail 'VIGIL_TEST_SENDER_BATCH is set: the sender''s shorter wait is for tests only (22.4.8)' }
     if ($env:VIGIL_TEST_SENDER_LIMIT) { & $fail 'VIGIL_TEST_SENDER_LIMIT is set: the sender''s shorter limit is for tests only (22.4.7)' }
 
     $out.Add('')
     if ($n.Failed -gt 0) { $out.Add("precheck failed: $($n.Failed) problem(s)") }
-    elseif ($warnings -gt 0) { $out.Add("precheck passed with $warnings warning(s)") }
+    elseif ($warnings + $n.Warned -gt 0) { $out.Add("precheck passed with $($warnings + $n.Warned) warning(s)") }
     else { $out.Add('precheck passed') }
     return @{ Code = $(if ($n.Failed -gt 0) { 1 } else { 0 }); Lines = $out }
 }

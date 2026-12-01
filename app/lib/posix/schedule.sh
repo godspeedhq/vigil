@@ -318,6 +318,29 @@ _vigil_sched_cron_latest() {
     done
 }
 
+# How far a run_every job's slots are shifted from the epoch's multiples
+# (7.2): FNV-1a of its id ($1), in seconds, below the interval ($2) and below
+# 5 minutes. The same id always gets the same shift, on every host, so jobs
+# due together start over a few minutes instead of at the same second.
+# Result in _vs_shift.
+_vigil_sched_shift() {
+    local id=$1 w=$2 h=2166136261 i c
+    [ "$w" -le 300 ] || w=300
+    _vs_shift=0
+    [ "$w" -gt 1 ] || return 0
+    for ((i = 0; i < ${#id}; i++)); do
+        printf -v c '%d' "'${id:i:1}"
+        h=$((((h ^ c) * 16777619) & 0xFFFFFFFF))
+    done
+    _vs_shift=$((h % w))
+}
+
+# The latest run_every slot at or before $1: the shift plus whole intervals
+# since the epoch. Result in _vs_c.
+_vigil_sched_every_slot() {
+    _vs_c=$((($1 - _vs_shift) / _vs_every * _vs_every + _vs_shift))
+}
+
 # Loads a job's effective schedule settings, cached per job and parse.
 # Returns 1 when the job does not exist.
 _vigil_sched_job() {
@@ -387,6 +410,8 @@ _vigil_sched_job() {
     _vigil_eff_get scheduler tick
     if [ "$_ve_found" -eq 1 ]; then _vigil_sched_dur "$_ve_value"; else _vs_dur=60; fi
     _vs_tick=$_vs_dur
+    _vs_shift=0
+    if [ "$_vs_every" -gt 0 ]; then _vigil_sched_shift "$1" "$_vs_every"; fi
 
     _vs_job=$1
     _vs_gen=$VIGIL_CFG_GENERATION
@@ -406,13 +431,15 @@ _vigil_sched_latest() {
     if [ "$_vs_cron" = 1 ]; then _vigil_sched_cron_latest "$1"; return 0; fi
     _vs_slot=-1
     if [ "$_vs_every" -gt 0 ]; then
-        c=$((now / _vs_every * _vs_every))
+        _vigil_sched_every_slot "$now"
+        c=$_vs_c
         k=0
         while [ "$k" -lt 8 ]; do
             day=$(((c + off) / 86400))
             if _vigil_sched_day_ok "$day"; then _vs_slot=$c; return 0; fi
             # The last slot before that local day began.
-            c=$(((day * 86400 - off - 1) / _vs_every * _vs_every))
+            _vigil_sched_every_slot $((day * 86400 - off - 1))
+            c=$_vs_c
             k=$((k + 1))
         done
     else
@@ -439,13 +466,15 @@ _vigil_sched_next() {
     if [ "$_vs_cron" = 1 ]; then _vigil_sched_cron_next "$1"; return 0; fi
     _vs_slot=-1
     if [ "$_vs_every" -gt 0 ]; then
-        c=$((now / _vs_every * _vs_every + _vs_every))
+        _vigil_sched_every_slot "$now"
+        c=$((_vs_c + _vs_every))
         k=0
         while [ "$k" -lt 8 ]; do
             day=$(((c + off) / 86400))
             if _vigil_sched_day_ok "$day"; then _vs_slot=$c; return 0; fi
             # The first slot once the next local day begins.
-            c=$((((day + 1) * 86400 - off + _vs_every - 1) / _vs_every * _vs_every))
+            _vigil_sched_every_slot $(((day + 1) * 86400 - off - 1))
+            c=$((_vs_c + _vs_every))
             k=$((k + 1))
         done
     else
@@ -562,15 +591,19 @@ vigil_schedule_decide() {
 # 16.4), from the parsed configuration; now as for vigil_schedule_decide.
 # Sets VIGIL_SCHED_BUSY_COUNT (0 when nothing is scheduled) and
 # VIGIL_SCHED_BUSY_AT, that minute's local time as HH:MM, the earliest of
-# equals. A job counts once per minute. Local slots are taken at the current
+# equals, and VIGIL_SCHED_RUNS_JOB and VIGIL_SCHED_RUNS_N: each enabled job
+# and its number of runs in those 24 hours. A job counts once per minute in
+# the busiest minute. Local slots are taken at the current
 # UTC offset. run_every slots are stepped through directly: one every minute
 # is 1440 of them.
 vigil_schedule_busiest() {
-    local now_e off end s name c idx last best=0 bidx=-1 i
+    local now_e off end s name c idx last best=0 bidx=-1 i count
     local -a bucket
     bucket=()
     VIGIL_SCHED_BUSY_COUNT=0
     VIGIL_SCHED_BUSY_AT=''
+    VIGIL_SCHED_RUNS_JOB=()
+    VIGIL_SCHED_RUNS_N=()
     _vigil_sched_parse "$1" || return 1
     now_e=$_vs_secs off=$_vs_off
     end=$((now_e + 86400))
@@ -582,13 +615,18 @@ vigil_schedule_busiest() {
         _vigil_sched_job "${name#job.}" || continue
         [ "$_vs_enabled" = true ] || continue
         last=-1
+        count=0
         if [ "$_vs_every" -gt 0 ]; then
-            c=$((now_e / _vs_every * _vs_every + _vs_every))
+            _vigil_sched_every_slot "$now_e"
+            c=$((_vs_c + _vs_every))
             while [ "$c" -lt "$end" ]; do
                 idx=$((c / 60 - now_e / 60))
-                if [ "$idx" -ne "$last" ] && _vigil_sched_day_ok $(((c + off) / 86400)); then
-                    bucket[idx]=$((${bucket[idx]-0} + 1))
-                    last=$idx
+                if _vigil_sched_day_ok $(((c + off) / 86400)); then
+                    count=$((count + 1))
+                    if [ "$idx" -ne "$last" ]; then
+                        bucket[idx]=$((${bucket[idx]-0} + 1))
+                        last=$idx
+                    fi
                 fi
                 c=$((c + _vs_every))
             done
@@ -598,6 +636,7 @@ vigil_schedule_busiest() {
                 _vigil_sched_next "$c" "$off"
                 [ "$_vs_slot" -ge 0 ] && [ $((_vs_slot - off)) -lt "$end" ] || break
                 c=$_vs_slot
+                count=$((count + 1))
                 idx=$(((c - off) / 60 - now_e / 60))
                 if [ "$idx" -ne "$last" ]; then
                     bucket[idx]=$((${bucket[idx]-0} + 1))
@@ -605,6 +644,8 @@ vigil_schedule_busiest() {
                 fi
             done
         fi
+        VIGIL_SCHED_RUNS_JOB+=("${name#job.}")
+        VIGIL_SCHED_RUNS_N+=("$count")
     done
     for i in ${bucket[@]+"${!bucket[@]}"}; do
         if [ "${bucket[i]}" -gt "$best" ]; then

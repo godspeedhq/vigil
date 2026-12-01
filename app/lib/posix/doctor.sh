@@ -86,6 +86,39 @@ EOF
     _dr_runs=$1 _dr_measured=$2 _dr_sum=$3 _dr_time=$4
 }
 
+# vigil_doctor_cpu_need <job logs dir> <tick seconds>
+# What the configuration's runs would keep busy, in cores (16.4): each
+# enabled job's runs in the next 24 hours (VIGIL_SCHED_RUNS_*, from
+# vigil_schedule_busiest) at what its runs took in the last hour, or the
+# average of the jobs measured for one with none, plus a sender at every tick
+# at what its runs took. Sets _dr_need (cores, two decimals) and _dr_cores
+# (this machine's). Returns 1 when no job's run was measured in the hour.
+vigil_doctor_cpu_need() {
+    local since i rows='' sender=''
+    _vigil_wk_now
+    since=$(date -u -d "@$((_vw_epoch - 3600))" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -r "$((_vw_epoch - 3600))" '+%Y-%m-%dT%H:%M:%SZ')
+    i=0
+    while [ "$i" -lt "${#VIGIL_SCHED_RUNS_JOB[@]}" ]; do
+        vigil_doctor_runs_since "$1/${VIGIL_SCHED_RUNS_JOB[$i]}" "$since"
+        rows="$rows${VIGIL_SCHED_RUNS_N[$i]} $_dr_measured $_dr_sum
+"
+        i=$((i + 1))
+    done
+    vigil_doctor_runs_since "$1/vigil_sender" "$since"
+    [ "$_dr_measured" -gt 0 ] && [ "$2" -gt 0 ] && sender="$((86400 / $2)) $_dr_measured $_dr_sum"
+    _dr_cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+    # awk does the arithmetic: bash has no fractions.
+    _dr_need=$(printf '%s' "$rows" | LC_ALL=C awk -v sender="$sender" '
+        { runs[NR] = $1; if ($2 > 0) { per[NR] = $3 / $2; sum += per[NR]; n++ } }
+        END {
+            if (!n) exit
+            for (i = 1; i <= NR; i++) cpu += runs[i] * ((i in per) ? per[i] : sum / n)
+            if (sender != "") { split(sender, s, " "); cpu += s[1] * s[3] / s[2] }
+            printf "%.2f", cpu / 86400
+        }')
+    [ -n "$_dr_need" ]
+}
+
 # The CPU this shell's waited-for children have used, in milliseconds, in
 # _dr_ms: the second line of bash's times, read through the file $1 (in a
 # $(...) subshell it would be the subshell's).

@@ -124,6 +124,30 @@ function Get-VigilRunsSince {
     return $r
 }
 
+# What the configuration's runs would keep busy, in cores (16.4): each
+# enabled job's runs in the next 24 hours ($Runs, from
+# Get-VigilScheduleBusiest) at what its runs took in the last hour, or the
+# average of the jobs measured for one with none, plus a sender at every tick
+# at what its runs took. $null when no job's run was measured in the hour.
+function Get-VigilCpuNeed {
+    param([hashtable]$Runs, [string]$JobLogs, [long]$Tick)
+    $since = [DateTime]::UtcNow.AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+    $per = @{}
+    $sum = 0.0
+    $n = 0
+    foreach ($job in @(@($Runs.Keys) + 'vigil_sender')) {
+        $r = Get-VigilRunsSince -Dir (Join-Path $JobLogs $job) -Since $since
+        if ($r.Measured -eq 0) { continue }
+        $per[$job] = $r.Cpu / $r.Measured
+        if ($job -cne 'vigil_sender') { $sum += $per[$job]; $n++ }
+    }
+    if ($n -eq 0) { return $null }
+    $cpu = 0.0
+    foreach ($job in $Runs.Keys) { $cpu += $Runs[$job] * $(if ($per.ContainsKey($job)) { $per[$job] } else { $sum / $n }) }
+    if ($per.ContainsKey('vigil_sender') -and $Tick -gt 0) { $cpu += [Math]::Floor(86400 / $Tick) * $per['vigil_sender'] }
+    return @{ Cores = $cpu / 86400; Machine = [Environment]::ProcessorCount }
+}
+
 # When the supervisor last started, from its log of today or yesterday
 # ("<ISO> INFO supervisor supervisor started, pid <n>", 13.1): the ISO
 # time, or '' when no log says.

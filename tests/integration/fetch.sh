@@ -22,6 +22,9 @@
 # Exit code: 0 all passed, 1 any failed.
 
 set -u
+# A sender at every tick with anything in the spool, as these tests expect
+# (22.4.8); precheck refuses it, so it is left out of precheck.
+export VIGIL_TEST_SENDER_BATCH=0
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$(dirname "$here")")
@@ -45,6 +48,7 @@ check() {
 yes_no() { if "$@" > /dev/null 2>&1; then echo yes; else echo no; fi; }
 
 vigil() {
+    if [ "${1-}" = precheck ]; then (unset VIGIL_TEST_SENDER_BATCH; "$BASH" "$vigil_cmd" --root "$root" "$@"); return; fi
     "$BASH" "$vigil_cmd" --root "$root" "$@"
 }
 

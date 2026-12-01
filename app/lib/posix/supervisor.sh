@@ -1229,15 +1229,24 @@ _vigil_sup_tick() {
         s=$((s + 1))
     done > "$i.tmp.$$" && mv -f "$i.tmp.$$" "$i"
 
-    # The sender (4.5): one at a time, started whenever the spool holds
-    # anything. It is Vigil's own worker.
+    # The sender (4.5): one at a time, started once a file in the spool has
+    # waited 30 seconds or three ticks, whichever is less, so what arrives
+    # meanwhile goes in the same run. It is Vigil's own worker. A file's name
+    # starts with its epoch; one whose epoch is in the future (a clock set
+    # back) or unreadable has waited long enough. VIGIL_TEST_SENDER_BATCH
+    # takes the wait's place in the tests (22.4.8).
     _vigil_sup_account vigil_sender
     if [ "$_su_active" = - ] && [ "$_su_waiting" = 0 ]; then
+        s=$((3 * _su_tick))
+        [ "$s" -le 30 ] || s=30
+        case ${VIGIL_TEST_SENDER_BATCH-} in '' | *[!0-9]*) ;; *) s=$((10#$VIGIL_TEST_SENDER_BATCH)) ;; esac
         for i in "$_su_spooldir"/incoming/*.events "$_su_spooldir"/fanout/*.events "$_su_spooldir"/backends/*/*.events; do
-            if [ -f "$i" ]; then
-                _vigil_sup_start vigil_sender
-                break
-            fi
+            [ -f "$i" ] || continue
+            i=${i##*/}
+            i=${i%%-*}
+            case $i in '' | *[!0-9]* | 0?*) ;; *) [ "${#i}" -le 18 ] && [ "$i" -le "$_su_epoch" ] && [ $((_su_epoch - i)) -lt "$s" ] && continue ;; esac
+            _vigil_sup_start vigil_sender
+            break
         done
     fi
 

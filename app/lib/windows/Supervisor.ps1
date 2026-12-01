@@ -1147,21 +1147,33 @@ function Invoke-VigilSupervisor {
         [void](New-Item -ItemType Directory -Force -Path $incoming)
         Write-VigilFileAtomic -Path (Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events") -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '')
 
-        # The sender (4.5): one at a time, started whenever the spool holds
-        # anything. It is Vigil's own worker.
+        # The sender (4.5): one at a time, started once a file in the spool
+        # has waited 30 seconds or three ticks, whichever is less, so what
+        # arrives meanwhile goes in the same run. It is Vigil's own worker.
+        # A file's name starts with its epoch; one whose epoch is in the
+        # future (a clock set back) or unreadable has waited long enough.
+        # VIGIL_TEST_SENDER_BATCH takes the wait's place in the tests (22.4.8).
         $acc = & $account 'vigil_sender'
         if ($acc.Active -ceq '-' -and -not $sv.Waiting) {
-            $queued = $false
-            foreach ($d in @((Join-Path $sv.Spool 'incoming'), (Join-Path $sv.Spool 'fanout'))) {
-                if ([System.IO.Directory]::Exists($d) -and [System.IO.Directory]::GetFiles($d, '*.events').Count -gt 0) { $queued = $true }
-            }
+            $batch = [Math]::Min(30, 3 * $sv.Tick)
+            if ($env:VIGIL_TEST_SENDER_BATCH -cmatch '^[0-9]+$') { $batch = [long]$env:VIGIL_TEST_SENDER_BATCH }
+            $dirs = New-Object 'System.Collections.Generic.List[string]'
+            $dirs.Add((Join-Path $sv.Spool 'incoming'))
+            $dirs.Add((Join-Path $sv.Spool 'fanout'))
             $be = Join-Path $sv.Spool 'backends'
-            if (-not $queued -and [System.IO.Directory]::Exists($be)) {
-                foreach ($d in [System.IO.Directory]::GetDirectories($be)) {
-                    if ([System.IO.Directory]::GetFiles($d, '*.events').Count -gt 0) { $queued = $true; break }
+            if ([System.IO.Directory]::Exists($be)) { foreach ($d in [System.IO.Directory]::GetDirectories($be)) { $dirs.Add($d) } }
+            $due = $false
+            foreach ($d in $dirs) {
+                if (-not [System.IO.Directory]::Exists($d)) { continue }
+                foreach ($f in [System.IO.Directory]::GetFiles($d, '*.events')) {
+                    $name = [System.IO.Path]::GetFileName($f)
+                    $dash = $name.IndexOf('-')
+                    $e = [long]0
+                    if ($dash -lt 1 -or -not [long]::TryParse($name.Substring(0, $dash), [ref]$e) -or $e -gt $sv.Epoch -or $sv.Epoch - $e -ge $batch) { $due = $true; break }
                 }
+                if ($due) { break }
             }
-            if ($queued) { & $start 'vigil_sender' }
+            if ($due) { & $start 'vigil_sender' }
         }
 
         # The fetcher (16.5): like the sender, one at a time, started apart

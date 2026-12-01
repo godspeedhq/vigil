@@ -264,6 +264,27 @@ function Get-VigilCronLatest {
     return [long]-1
 }
 
+# How far a run_every job's slots are shifted from the epoch's multiples (7.2):
+# FNV-1a of its id, in seconds, below the interval and below 5 minutes. The
+# same id always gets the same shift, on every host, so jobs due together
+# start over a few minutes instead of at the same second.
+$Script:VigilSpreadMax = [long]300
+function Get-VigilScheduleShift {
+    param([string]$Id, [long]$Every)
+    $w = [Math]::Min($Every, $Script:VigilSpreadMax)
+    if ($w -le 1) { return [long]0 }
+    $h = [uint64]2166136261
+    foreach ($b in [System.Text.Encoding]::ASCII.GetBytes($Id)) { $h = (($h -bxor [uint64]$b) * [uint64]16777619) % [uint64]4294967296 }
+    return [long]($h % [uint64]$w)
+}
+
+# The latest run_every slot at or before $T: slots are the shift plus whole
+# intervals since the epoch.
+function Get-VigilEverySlot {
+    param($Job, [long]$T)
+    return (Get-VigilQuotient ($T - $Job.Shift) $Job.Every) * $Job.Every + $Job.Shift
+}
+
 # A job's effective schedule settings, or $null when the job does not exist.
 function Get-VigilScheduleJob {
     param([Parameter(Mandatory = $true)]$Index, [Parameter(Mandatory = $true)][string]$Id)
@@ -271,6 +292,7 @@ function Get-VigilScheduleJob {
     if (-not $Index.Sections.ContainsKey("job.$Id")) { return $null }
     $job = @{
         Every   = [long]0
+        Shift   = [long]0
         Cron    = $null
         Times   = New-Object 'System.Collections.Generic.List[long]'
         Mask    = '1111111'
@@ -311,6 +333,7 @@ function Get-VigilScheduleJob {
     }
     $tick = Get-VigilIndexValue -Index $Index -Section 'scheduler' -Key 'tick'
     if ($tick.Found) { $job.Tick = ConvertFrom-VigilDuration $tick.Value }
+    if ($job.Every -gt 0) { $job.Shift = Get-VigilScheduleShift -Id $Id -Every $job.Every }
     return $job
 }
 
@@ -328,12 +351,12 @@ function Get-VigilLatestSlot {
     if ($Job.Cron) { return Get-VigilCronLatest $Job.Cron $Now }
     $every = $Job.Every
     if ($every -gt 0) {
-        $c = (Get-VigilQuotient $Now $every) * $every
+        $c = Get-VigilEverySlot $Job $Now
         for ($k = 0; $k -lt 8; $k++) {
             $day = Get-VigilQuotient ($c + $Off) 86400
             if (Test-VigilScheduleDay $Job $day) { return $c }
             # The last slot before that local day began.
-            $c = (Get-VigilQuotient ($day * 86400 - $Off - 1) $every) * $every
+            $c = Get-VigilEverySlot $Job ($day * 86400 - $Off - 1)
         }
     }
     else {
@@ -357,12 +380,12 @@ function Get-VigilNextSlot {
     if ($Job.Cron) { return Get-VigilCronNext $Job.Cron $Now }
     $every = $Job.Every
     if ($every -gt 0) {
-        $c = (Get-VigilQuotient $Now $every) * $every + $every
+        $c = (Get-VigilEverySlot $Job $Now) + $every
         for ($k = 0; $k -lt 8; $k++) {
             $day = Get-VigilQuotient ($c + $Off) 86400
             if (Test-VigilScheduleDay $Job $day) { return $c }
             # The first slot once the next local day begins.
-            $c = (Get-VigilQuotient (($day + 1) * 86400 - $Off + $every - 1) $every) * $every
+            $c = (Get-VigilEverySlot $Job (($day + 1) * 86400 - $Off - 1)) + $every
         }
     }
     else {
@@ -463,14 +486,15 @@ function Get-VigilScheduleDecision {
 }
 
 # The minute of the next 24 hours at which the most enabled jobs start (8,
-# 16.4); $Now as for Get-VigilScheduleDecision. Returns @{ Count; At }: At is
-# that minute's local time as HH:MM, the earliest of equals; Count is 0 when
-# nothing is scheduled. A job counts once per minute. Local slots are taken
+# 16.4); $Now as for Get-VigilScheduleDecision. Returns @{ Count; At; Runs }:
+# At is that minute's local time as HH:MM, the earliest of equals; Count is 0
+# when nothing is scheduled; Runs is each enabled job's number of runs in
+# those 24 hours. A job counts once per minute. Local slots are taken
 # at the current UTC offset. run_every slots are stepped through inline: one
 # every minute is 1440 of them, too many for a function call each.
 function Get-VigilScheduleBusiest {
     param([Parameter(Mandatory = $true)]$Index, [Parameter(Mandatory = $true)][string]$Now)
-    $none = @{ Count = 0; At = '' }
+    $none = @{ Count = 0; At = ''; Runs = @{} }
     $n = ConvertFrom-VigilScheduleTime $Now
     if (-not $n) { return $none }
     $nowE = [long]$n.Secs
@@ -478,20 +502,25 @@ function Get-VigilScheduleBusiest {
     $end = $nowE + 86400
     $base = [Math]::Floor($nowE / 60)
     $bucket = @{}
+    $runs = @{}
     foreach ($name in @($Index.Sections.Keys)) {
         if (-not $name.StartsWith('job.', [System.StringComparison]::Ordinal)) { continue }
         $job = Get-VigilScheduleJob -Index $Index -Id $name.Substring(4)
         if (-not $job -or $job.Enabled -cne 'true') { continue }
         $last = [long]-1
+        $count = 0
         if ($job.Every -gt 0) {
             $every = [long]$job.Every
-            $c = ([Math]::Floor($nowE / $every)) * $every + $every
+            $c = (Get-VigilEverySlot $job $nowE) + $every
             while ($c -lt $end) {
                 $idx = [long]([Math]::Floor($c / 60) - $base)
                 $day = [long][Math]::Floor(($c + $off) / 86400)
-                if ($idx -ne $last -and $job.Mask[[int](($day + 4) % 7)] -ceq '1') {
-                    $bucket[$idx] = 1 + $(if ($bucket.ContainsKey($idx)) { $bucket[$idx] } else { 0 })
-                    $last = $idx
+                if ($job.Mask[[int](($day + 4) % 7)] -ceq '1') {
+                    $count++
+                    if ($idx -ne $last) {
+                        $bucket[$idx] = 1 + $(if ($bucket.ContainsKey($idx)) { $bucket[$idx] } else { 0 })
+                        $last = $idx
+                    }
                 }
                 $c += $every
             }
@@ -502,6 +531,7 @@ function Get-VigilScheduleBusiest {
                 $slot = Get-VigilNextSlot $job $c $off
                 if ($slot -lt 0 -or ($slot - $off) -ge $end) { break }
                 $c = $slot
+                $count++
                 $idx = [long]([Math]::Floor(($c - $off) / 60) - $base)
                 if ($idx -ne $last) {
                     $bucket[$idx] = 1 + $(if ($bucket.ContainsKey($idx)) { $bucket[$idx] } else { 0 })
@@ -509,15 +539,16 @@ function Get-VigilScheduleBusiest {
                 }
             }
         }
+        $runs[$name.Substring(4)] = $count
     }
     $best = 0
     $bidx = [long]-1
     foreach ($k in ($bucket.Keys | Sort-Object)) {
         if ($bucket[$k] -gt $best) { $best = $bucket[$k]; $bidx = $k }
     }
-    if ($bidx -lt 0) { return $none }
+    if ($bidx -lt 0) { return @{ Count = 0; At = ''; Runs = $runs } }
     $text = Format-VigilSlot -Seconds ((($base + $bidx) * 60) + $off) -Utc $false
-    return @{ Count = $best; At = $text.Substring(11, 5) }
+    return @{ Count = $best; At = $text.Substring(11, 5); Runs = $runs }
 }
 
 # Splits a decisions-table line into its eight columns, as bash `read` does:
