@@ -1,0 +1,25 @@
+# Schedule decisions for run_every jobs with a shift (SPECIFICATION.md 7.2,
+# 7.9). Columns as in 01-interval.table. 2026-10-29 is a Thursday;
+# [scheduler] tick is 60s.
+#
+# job                 now                       prev                      cursor                active   decision  slot                  next
+
+# A 1m job's slots are 49 seconds past each minute.
+base_cpu              2026-10-29T14:00:40+0000  2026-10-29T13:59:40+0000  2026-10-29T13:59:49Z  -        wait      -                     2026-10-29T14:00:49Z
+base_cpu              2026-10-29T14:01:40+0000  2026-10-29T14:00:40+0000  2026-10-29T13:59:49Z  -        run       2026-10-29T14:00:49Z  2026-10-29T14:01:49Z
+
+# A 5m job's are at :02:19, :07:19 ...: a whole five minutes is not a slot.
+every5                2026-10-29T14:02:10+0000  -                         -                     -        new       -                     2026-10-29T14:02:19Z
+every5                2026-10-29T14:03:10+0000  2026-10-29T14:02:10+0000  2026-10-29T14:02:10Z  -        run       2026-10-29T14:02:19Z  2026-10-29T14:07:19Z
+every5                2026-10-29T14:05:10+0000  2026-10-29T14:04:10+0000  2026-10-29T14:02:19Z  -        wait      -                     2026-10-29T14:07:19Z
+every5                2026-10-29T14:07:20+0000  2026-10-29T14:06:20+0000  2026-10-29T14:02:19Z  -        run       2026-10-29T14:07:19Z  2026-10-29T14:12:19Z
+
+# Longer intervals are shifted by less than 5 minutes, not anywhere in them.
+hourly                2026-10-29T14:00:40+0000  2026-10-29T13:59:40+0000  2026-10-29T13:01:32Z  -        wait      -                     2026-10-29T14:01:32Z
+hourly                2026-10-29T14:01:40+0000  2026-10-29T14:00:40+0000  2026-10-29T13:01:32Z  -        run       2026-10-29T14:01:32Z  2026-10-29T15:01:32Z
+daily                 2026-10-30T00:03:30+0000  2026-10-30T00:02:30+0000  2026-10-29T00:03:18Z  -        run       2026-10-30T00:03:18Z  2026-10-31T00:03:18Z
+
+# run_on_days takes the shifted slot's local day: at +0100, Monday's first
+# slot is 00:02:58 local, and Friday's last 23:02:58.
+weekdays_hourly       2026-11-01T23:30:00+0100  2026-11-01T23:29:00+0100  2026-10-30T22:02:58Z  -        wait      -                     2026-11-01T23:02:58Z
+weekdays_hourly       2026-11-02T00:03:10+0100  2026-11-02T00:02:10+0100  2026-10-30T22:02:58Z  -        run       2026-11-01T23:02:58Z  2026-11-02T00:02:58Z

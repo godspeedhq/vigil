@@ -254,7 +254,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-vigil() { bash "$root/app/vigil" --root "$root" "$@"; }
+# A tick starts a sender for anything in the spool, as these tests expect
+# (22.4.8); only for supervise, since precheck refuses it.
+vigil() { if [ "${1-}" = supervise ]; then VIGIL_TEST_SENDER_BATCH=0 bash "$root/app/vigil" --root "$root" "$@"; else bash "$root/app/vigil" --root "$root" "$@"; fi; }
 # The value job $1's last run printed for metric $2 (tags $3, if any).
 printed() {
     grep -h " out metric $2 " "$root/logs/jobs/$1"/*.log 2> /dev/null | grep -- "${3-}" | tail -n 1 | awk '{ print $6 }'

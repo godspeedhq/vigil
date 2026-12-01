@@ -32,6 +32,9 @@ $PSNativeCommandArgumentPassing = 'Legacy'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent (Split-Path -Parent $here)
 $vigil = Join-Path $repo 'app\vigil.ps1'
+# A sender at every tick with anything in the spool, as these tests expect
+# (22.4.8); precheck refuses it, so it is left out of precheck.
+$env:VIGIL_TEST_SENDER_BATCH = '0'
 $root = Join-Path ([System.IO.Path]::GetTempPath()) "vigil-fetch.$PID"
 $shell = (Get-Process -Id $PID).Path
 $script:pass = 0
@@ -45,8 +48,12 @@ function Test-Equal {
 
 function Invoke-Vigil {
     param([string[]]$Arguments)
-    $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root @Arguments 2>&1
-    return @{ Code = $LASTEXITCODE; Output = @($out | ForEach-Object { "$_" }) }
+    # precheck refuses VIGIL_TEST_SENDER_BATCH (22.4.8).
+    $batch = $env:VIGIL_TEST_SENDER_BATCH
+    if ($Arguments[0] -ceq 'precheck') { $env:VIGIL_TEST_SENDER_BATCH = $null }
+    try { $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root @Arguments 2>&1; $code = $LASTEXITCODE }
+    finally { $env:VIGIL_TEST_SENDER_BATCH = $batch }
+    return @{ Code = $code; Output = @($out | ForEach-Object { "$_" }) }
 }
 
 # One supervisor tick, then wait (up to 60s) for the fetcher and sender it

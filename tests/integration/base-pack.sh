@@ -36,7 +36,9 @@ check() {
 }
 trap 'rm -rf "$work"' EXIT
 
-vigil() { bash "$root/app/vigil" --root "$root" "$@"; }
+# A tick starts a sender for anything in the spool, as these tests expect
+# (22.4.8); only for supervise, since precheck refuses it.
+vigil() { if [ "${1-}" = supervise ]; then VIGIL_TEST_SENDER_BATCH=0 bash "$root/app/vigil" --root "$root" "$@"; else bash "$root/app/vigil" --root "$root" "$@"; fi; }
 reports() {
     if grep -q "^$1" "$root/metrics/vigil.prom" 2> /dev/null; then echo yes; else echo no; fi
 }

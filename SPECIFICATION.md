@@ -191,7 +191,7 @@ Workers never talk to backends. A worker writes its run's metric events to one s
 
 **Sender.** The sender is a worker like any other, with one fixed job id, `vigil_sender`:
 
-- On each tick where the spool is not empty and no sender is alive, the supervisor starts one, exactly as it starts a job: detached, with its own state file, identity check (§11) and log.
+- On each tick where no sender is alive and a file in the spool has waited 30 seconds or three ticks, whichever is less, the supervisor starts one, exactly as it starts a job: detached, with its own state file, identity check (§11) and log. A file's wait is from the epoch its name starts with; a name whose epoch is in the future (a clock set back) or cannot be read counts as waited. What arrives in the meantime goes in the same run: the spool is never empty for long (the supervisor writes its own events every tick, and each sender run its own), so starting one at every tick with anything in the spool started one at every tick, which on Windows is a PowerShell process every tick. Batched, a 10-second tick starts a sender every 30 seconds instead of every 10; a 60-second tick still starts one every tick.
 - Only one sender runs at a time. It has a fixed internal `max_runtime` of 5 minutes: its state records the deadline, and the sender as its own job process, so the supervisor ends it past that as it ends a job (§10.3), recorded `timed_out`. On Linux and macOS it is started in its own process group, as a worker starts a job, so what it started (`curl`, subshells) is ended with it (§11.6). What it was sending is not retired, so the next sender sends it again: at least once, never lost.
 - Like every worker, it keeps running if the supervisor stops, and is never started while the supervisor is down.
 
@@ -215,7 +215,7 @@ So a dead Datadog delays only Datadog's queue; Splunk and the local file still r
 
 **Limits and guarantees.**
 
-- **Delay:** normally at most one tick (60 seconds by default).
+- **Delay:** normally at most 30 seconds or three ticks, whichever is less, plus a tick (§4.5): about 40 seconds at a 10-second tick, and at most one tick at the default 60 seconds. Every event carries the time it was taken, so the delay moves only when it arrives.
 - **At-least-once delivery:** a crash between "sent" and "deleted" can resend a batch. Gauges are unaffected; a count may occasionally be duplicated.
 - **Age limit:** queued files older than `[spool] max_age` (a duration, default `6h`; `0s` is no limit) are dropped before delivery and counted in `vigil.spool.dropped` with `reason=too_old`, tagged by backend. The age is the epoch the file's name starts with. Most backends refuse samples that old anyway (Prometheus beyond its out-of-order window, Datadog beyond an hour), so after a long outage the sender does not spend hours on them before current metrics.
 - **Size cap:** when a backend's queue pushes the spool past `max_mb`, that queue's oldest (or newest, per `when_full`) files are dropped and counted in `vigil.spool.dropped`, tagged by backend.
@@ -750,7 +750,9 @@ run_every = 5m
 
 Intervals use scheduled-time semantics: the next run is due one interval after the previous **scheduled** time, not after the previous run finished. A long run does not shift the schedule; overlap is handled by the overlap policy (§9).
 
-Interval slots are aligned to the Unix epoch: a job with `run_every = 5m` is scheduled at every UTC time that is a whole multiple of five minutes since 1970-01-01T00:00:00Z. This makes the schedule independent of when the job was added or the supervisor started, the same on every host, and unaffected by daylight saving, since intervals measure elapsed time. In a time zone whose offset is not a whole number of hours, `run_every = 1h` therefore runs at half past the local hour; use `run_at` for times tied to the local clock.
+Interval slots are aligned to the Unix epoch, plus a shift of the job's own: a job with `run_every = 5m` is scheduled at every UTC time that is its shift past a whole multiple of five minutes since 1970-01-01T00:00:00Z. This makes the schedule independent of when the job was added or the supervisor started, the same on every host, and unaffected by daylight saving, since intervals measure elapsed time. In a time zone whose offset is not a whole number of hours, `run_every = 1h` therefore runs about half past the local hour; use `run_at` for times tied to the local clock.
+
+**The shift** spreads jobs that share an interval, so that they do not all start at the same second: on Windows each run starts PowerShell processes, and ten of them at once kept a 4-core server at 100% for ten seconds a minute. It is the job id's 32-bit FNV-1a hash (offset basis 2166136261, prime 16777619, over the id's bytes), modulo the smaller of the interval and 5 minutes, in whole seconds. A job with `run_every = 1m` therefore runs somewhere in each minute, always at the same second, and one with `run_every = 1h` or `1d` within the first 5 minutes of its hour or day. The same id gets the same shift on every host, and `jobs.log`, which `vigil status` shows, has the times it gives (`NEXT`, §7.9). Changing a job's interval can change its shift; renaming a job always can. `run_at` and `cron` are not shifted: their times were chosen.
 
 ### 7.3 Time-of-Day Scheduling
 
@@ -875,7 +877,7 @@ Each field is `*`, a value, a range `a-b`, a step `*/n` or `a-b/n`, or `a/n` (fr
 
 Vigil runs every job the configuration names, at its time, however many are due at once. It never delays or skips a run to limit how many run together: how much a server can take is its operator's decision, and the configuration is the limit. A job has at most one run active at a time (§9), so N jobs never need more than N workers. A run whose launch fails (its launch record cannot be written, or its worker cannot be started) is lost, not retried: the failure is logged against that job, the other runs due in the same tick start, and no job already started is ever started again for it.
 
-Each run has a worker of its own: a bash process on Linux and macOS, a PowerShell process on Windows. Many jobs due in the same minute start that many processes together. `vigil precheck` reports the minute of the next 24 hours at which the most jobs start, and how many (§16.4), so it can be seen before it happens. It is information, never a failure.
+Each run has a worker of its own: a bash process on Linux and macOS, a PowerShell process on Windows. Jobs that share an interval are spread over it by their shift (§7.2), not started at the same second; that is a fixed time of each job's, never a delay. Many jobs due in the same tick still start that many processes together. `vigil precheck` reports the minute of the next 24 hours at which the most jobs start, and how many (§16.4), so it can be seen before it happens. It is information, never a failure.
 
 Runs that `queue_one` holds (§9) survive a supervisor restart, in `state/pending`, because their jobs' cursors have already moved past them (§7.9). The file is saved before the tick's runs start, so it never names a run that is starting: a supervisor that crashes after launching a held run cannot start it a second time, and one that crashes just before loses that run rather than doubling it. Because workers outlive the supervisor, a restarted supervisor accounts for the workers that are still alive (from their state files) before it starts anything.
 
@@ -1748,8 +1750,9 @@ Backend sections are checked for `type`, `enabled`, `timeout` and the reference 
 - Every job file exists and is runnable through its resolved runner, its runner `command` exists, and its `working_dir` exists: the checks a worker makes before a run (§4.3).
 - Every `secret` of every job resolves, and every `require_env` variable is set (or provided by a `secret`). Backend and secret store credentials (`env:`, `secret:` references) resolve, and each cloud secret store says whether it uses its vendor's CLI or Vigil's own HTTPS (§6.5.3). Values are fetched and thrown away; only references are printed.
 - State, log and spool directories are writable: each, or the nearest folder above it that exists, since precheck creates nothing.
-- `VIGIL_FAULT`, `VIGIL_TEST_IMDS`, `VIGIL_TEST_SSH_CONFIG`, `VIGIL_TEST_RELEASE_URL`, `VIGIL_TEST_SENDER_LIMIT` and, on Windows, `VIGIL_TEST_DPAPI_REFUSED` and `VIGIL_TEST_NGEN_MISSING` are not set (§22.4.1 to §22.4.7).
+- `VIGIL_FAULT`, `VIGIL_TEST_IMDS`, `VIGIL_TEST_SSH_CONFIG`, `VIGIL_TEST_RELEASE_URL`, `VIGIL_TEST_SENDER_LIMIT`, `VIGIL_TEST_SENDER_BATCH` and, on Windows, `VIGIL_TEST_DPAPI_REFUSED` and `VIGIL_TEST_NGEN_MISSING` are not set (§22.4.1 to §22.4.8).
 - The minute of the next 24 hours at which the most jobs start, and how many, when it is more than one: a `note`, never a failure (§8). Each job's starts are worked out from its schedule as the supervisor would, at the current UTC offset.
+- The CPU the runs need, in cores: each enabled job's starts in those 24 hours, times what its runs took on average in the last hour (`cpu_seconds`, read from the run end lines, §13.1), plus a sender each batch (every 30 seconds or three ticks, whichever is less, or every tick when a tick is longer, §4.5) at what its runs took, over the 86400 seconds of the day. A job with no run measured in the hour is counted at the average of those with one. Against the machine's cores: a `WARN` above half of them, counted as a warning and never a failure, since runs then slow each other down; a `note` above a quarter; `ok` otherwise. Nothing is said until some job's run has been measured, or for `vigil precheck <job>`. It is an estimate from what runs cost lately, not a limit: Vigil still runs every job at its time (§8).
 - On Windows, whether Windows PowerShell starts with .NET's native images: a `note` when it does not, never a failure (§16.7).
 
 `vigil precheck <job>` checks only that job, and also prints its effective settings and their sources (§6.6).
@@ -1766,7 +1769,8 @@ Checks
   ok    state directory: /opt/vigil/state
   ok    log directory: /opt/vigil/logs
   ok    spool directory: /opt/vigil/spool
-  note  busiest minute in the next 24 hours: 01:00, 12 jobs start together
+  note  busiest minute in the next 24 hours: 01:00, 12 jobs start in it
+  ok    CPU: the jobs and the sender need about 0.21 of this machine's 4 cores, at what their runs took in the last hour
 
 precheck failed: 2 problem(s)
 ```
@@ -2537,6 +2541,10 @@ CI's Windows runners have .NET's native images, and removing them from a machine
 ### 22.4.7 Test Sender Limit
 
 The sender's 5-minute `max_runtime` (§4.5) is too long to wait for in a test. `VIGIL_TEST_SENDER_LIMIT`, a number of seconds, takes its place in the sender's deadline, so a test can hang a backend and see the supervisor end the sender, recorded `timed_out`, and a later sender deliver what it was sending (`tests/integration/backends.sh`, `Backends.ps1`). Anything but digits is ignored. Pre-flight fails if it is set, like `VIGIL_FAULT`.
+
+### 22.4.8 Test Sender Batch
+
+A sender starts once a file in the spool has waited 30 seconds or three ticks (§4.5), and a test that ticks with `vigil supervise --once` does not wait that long between ticks. `VIGIL_TEST_SENDER_BATCH`, a number of seconds, takes the wait's place: `0` starts a sender at every tick with anything in the spool, as the tests of delivery expect. The tests of the batching itself leave it unset. Anything but digits is ignored. Pre-flight fails if it is set, like `VIGIL_FAULT`.
 
 ### 22.5 Platform Matrix
 

@@ -112,7 +112,7 @@ secret      = X=secret:NO_SUCH_SECRET
 require_env = VIGIL_IT_SURELY_UNSET
 EOF
 vigil secret delete VAULT_TOKEN > /dev/null
-out=$(VIGIL_FAULT=crash VIGIL_TEST_SENDER_LIMIT=3 vigil precheck 2>&1)
+out=$(VIGIL_FAULT=crash VIGIL_TEST_SENDER_LIMIT=3 VIGIL_TEST_SENDER_BATCH=0 vigil precheck 2>&1)
 check "fails: exit code" 1 "$?"
 check "fails: the good job still passes" yes "$(has '  ok    job.show')"
 check "fails: working directory" yes "$(has "  FAIL  job.broken: working directory not found: $root/no/such/dir")"
@@ -123,7 +123,8 @@ check "fails: require_env" yes "$(has '  FAIL  job.broken: missing environment v
 check "fails: store credential" yes "$(has "  FAIL  secret_store.vault: token secret:VAULT_TOKEN unavailable: not found in Vigil's secret store (vigil secret set VAULT_TOKEN)")"
 check "fails: VIGIL_FAULT" yes "$(has '  FAIL  VIGIL_FAULT is set: fault injection is for tests only (22.4.1)')"
 check "fails: VIGIL_TEST_SENDER_LIMIT" yes "$(has "  FAIL  VIGIL_TEST_SENDER_LIMIT is set: the sender's shorter limit is for tests only (22.4.7)")"
-check "fails: result" yes "$(has 'precheck failed: 8 problem(s)')"
+check "fails: VIGIL_TEST_SENDER_BATCH" yes "$(has "  FAIL  VIGIL_TEST_SENDER_BATCH is set: the sender's shorter wait is for tests only (22.4.8)")"
+check "fails: result" yes "$(has 'precheck failed: 9 problem(s)')"
 check "no secret value printed" "" "$(printf '%s\n' "$out" | grep -e "pg value $$" -e "vault value $$")"
 
 # 4. A rejected configuration: every problem, in file order, and nothing else.
@@ -177,9 +178,52 @@ enabled = false
 EOF
 out=$(vigil precheck 2>&1)
 check "busiest minute: exit code" 0 "$?"
-check "busiest minute: said" yes "$(has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start together')"
+check "busiest minute: said" yes "$(has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')"
 out=$(vigil precheck a 2>&1)
 check "busiest minute: not for one job" no "$(printf '%s\n' "$out" | grep -q 'busiest minute' && echo yes || echo no)"
+
+# 7. The CPU the runs need (8, 16.4): each job's runs in the next 24 hours
+# at what its runs took in the last hour, plus a sender each tick, against
+# this machine's cores. A warning above half of them; nothing said before a
+# job's run was measured.
+cat > "$root/config/vigil.config" <<EOF
+[scheduler]
+tick = 10s
+
+[runner.sh]
+command = /bin/sh
+
+[runners]
+.sh = sh
+
+[job.heavy]
+file      = scripts/ok.sh
+run_every = 1m
+
+[job.unmeasured]
+file   = scripts/ok.sh
+run_at = 03:00
+EOF
+out=$(vigil precheck 2>&1)
+check "cpu need: nothing before a run is measured" no "$(printf '%s\n' "$out" | grep -q 'CPU:' && echo yes || echo no)"
+cpu_log() {
+    mkdir -p "$root/logs/jobs/$1"
+    printf '%s 20260101T000000Z-1-1 run end succeeded in 1s, cpu %ss\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$2" > "$root/logs/jobs/$1/$(date '+%Y-%m-%d').log"
+}
+# 1440 runs a day at 5000 CPU s: above half of any machine.
+cpu_log heavy 5000.00
+out=$(vigil precheck 2>&1)
+check "cpu need: exit code" 0 "$?"
+check "cpu need: a warning above half the cores" yes "$(printf '%s\n' "$out" | grep -E -q "^  WARN  CPU: the jobs and the sender need about [0-9]+\.[0-9]{2} of this machine's [0-9]+ cores, at what their runs took in the last hour: above half of them" && echo yes || echo no)"
+check "cpu need: counted as a warning" yes "$(printf '%s\n' "$out" | grep -E -q '^precheck passed with [1-9][0-9]* warning\(s\)$' && echo yes || echo no)"
+# 1440 runs at 0.01 s, one unmeasured at their average, and 8640 senders at
+# 0.01 s: about 0.00 of a core.
+cpu_log heavy 0.01
+cpu_log vigil_sender 0.01
+out=$(vigil precheck 2>&1)
+check "cpu need: ok when light" yes "$(printf '%s\n' "$out" | grep -E -q "^  ok    CPU: the jobs and the sender need about 0\.0[0-9] of this machine's [0-9]+ cores" && echo yes || echo no)"
+out=$(vigil precheck heavy 2>&1)
+check "cpu need: not for one job" no "$(printf '%s\n' "$out" | grep -q 'CPU:' && echo yes || echo no)"
 
 rm -rf "$root"
 printf '%d passed, %d failed\n' "$pass" "$fail"

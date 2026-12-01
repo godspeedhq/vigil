@@ -106,8 +106,12 @@ function Test-Equal {
 
 function Invoke-Vigil {
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'app\vigil.ps1'), '-Root', $root) + $args
-    $out = & $shell @a 2>&1
-    return @{ Code = $LASTEXITCODE; Text = (@($out | ForEach-Object { "$_" }) -join "`n") }
+    # A tick starts a sender for anything in the spool, as these tests
+    # expect (22.4.8); only for supervise, since precheck refuses it.
+    if ($args[0] -ceq 'supervise') { $env:VIGIL_TEST_SENDER_BATCH = '0' }
+    try { $out = & $shell @a 2>&1; $code = $LASTEXITCODE }
+    finally { $env:VIGIL_TEST_SENDER_BATCH = $null }
+    return @{ Code = $code; Text = (@($out | ForEach-Object { "$_" }) -join "`n") }
 }
 
 # vigil secret set <Name> --stdin, the value on its standard input.

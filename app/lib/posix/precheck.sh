@@ -412,10 +412,28 @@ vigil_precheck() {
     _vigil_pc_dir 'log directory' "$_vw_dir"
     _vigil_wk_dir spool dir spool
     _vigil_pc_dir 'spool directory' "$_vw_dir"
-    # Information, never a failure (8): how many jobs start together at the
+    # Information, never a failure (8): how many jobs start in the
     # busiest minute, each with a worker of its own.
     if [ -z "$only" ] && vigil_schedule_busiest "$(date '+%Y-%m-%dT%H:%M:%S%z')" && [ "$VIGIL_SCHED_BUSY_COUNT" -ge 2 ]; then
-        printf '  note  busiest minute in the next 24 hours: %s, %d jobs start together\n' "$VIGIL_SCHED_BUSY_AT" "$VIGIL_SCHED_BUSY_COUNT"
+        printf '  note  busiest minute in the next 24 hours: %s, %d jobs start in it\n' "$VIGIL_SCHED_BUSY_AT" "$VIGIL_SCHED_BUSY_COUNT"
+    fi
+    # What those runs would keep busy, at what they took in the last hour: a
+    # warning when it is above half the machine (8, 16.4).
+    if [ -z "$only" ] && [ "${#VIGIL_SCHED_RUNS_JOB[@]}" -gt 0 ]; then
+        _vigil_wk_dir log dir logs
+        _vigil_eff_get scheduler tick
+        if [ "$_ve_found" -eq 1 ]; then _vigil_sched_dur "$_ve_value"; else _vs_dur=60; fi
+        if ! vigil_denied "$_vw_dir/jobs" > /dev/null && vigil_doctor_cpu_need "$_vw_dir/jobs" "$_vs_dur"; then
+            value="CPU: the jobs and the sender need about $_dr_need of this machine's $_dr_cores cores, at what their runs took in the last hour"
+            if LC_ALL=C awk -v a="$_dr_need" -v b="$_dr_cores" 'BEGIN { exit !(a > b / 2) }'; then
+                printf '  WARN  %s: above half of them, so runs slow each other down; run fewer jobs, less often, or on a bigger machine\n' "$value"
+                warnings=$((warnings + 1))
+            elif LC_ALL=C awk -v a="$_dr_need" -v b="$_dr_cores" 'BEGIN { exit !(a > b / 4) }'; then
+                printf '  note  %s: above a quarter of them\n' "$value"
+            else
+                _vigil_pc_ok "$value"
+            fi
+        fi
     fi
     # The release the configuration names (18.11), and whether this account
     # can move app/ to it. Last, because it reads the active configuration.
@@ -442,6 +460,7 @@ vigil_precheck() {
     [ -z "${VIGIL_TEST_IMDS-}" ] || _vigil_pc_fail 'VIGIL_TEST_IMDS is set: the metadata endpoint override is for tests only (22.4.2)'
     [ -z "${VIGIL_TEST_SSH_CONFIG-}" ] || _vigil_pc_fail 'VIGIL_TEST_SSH_CONFIG is set: the ssh configuration override is for tests only (22.4.3)'
     [ -z "${VIGIL_TEST_RELEASE_URL-}" ] || _vigil_pc_fail 'VIGIL_TEST_RELEASE_URL is set: the release server override is for tests only (22.4.4)'
+    [ -z "${VIGIL_TEST_SENDER_BATCH-}" ] || _vigil_pc_fail "VIGIL_TEST_SENDER_BATCH is set: the sender's shorter wait is for tests only (22.4.8)"
     [ -z "${VIGIL_TEST_SENDER_LIMIT-}" ] || _vigil_pc_fail "VIGIL_TEST_SENDER_LIMIT is set: the sender's shorter limit is for tests only (22.4.7)"
 
     printf '\n'

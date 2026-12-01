@@ -198,7 +198,7 @@ To build them, run this once from an elevated prompt. It takes a few minutes:
 & "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\ngen.exe" executeQueuedItems
 ```
 
-Then `vigil doctor` should show `powershell.exe` starting in well under a second. On a Server 2025 test machine without them, each start cost 6.3 s of CPU.
+Then `vigil doctor` should show `powershell.exe` starting in well under a second. On a Server 2025 test machine, building them took about 12 minutes and brought a PowerShell start from 10.9 s to 0.3 s (6.3 CPU s to 0.5), and the 100% CPU each minute down to about 10 seconds of it.
 
 ### Check that it works
 
@@ -738,7 +738,7 @@ What happens next is the job's `on_uncertain` policy:
 
 ### Scheduling: slots and cursors
 
-Every scheduled time is a **slot**. `run_every` slots are aligned to UTC (`5m` means :00, :05, :10, ...); `run_at` and `cron` slots are local wall-clock times. Each job has a **cursor**, the last slot it dealt with, saved in `state/schedule/<job>.cursor`.
+Every scheduled time is a **slot**. `run_every` slots are aligned to UTC (`5m` means :00, :05, :10, ...), each job shifted by a fixed number of seconds worked out from its id, under 5 minutes, so jobs that share an interval don't all start at the same second; `run_at` and `cron` slots are local wall-clock times, exactly as written. Each job has a **cursor**, the last slot it dealt with, saved in `state/schedule/<job>.cursor`.
 
 ```text
  run_every = 5m                       now
@@ -762,11 +762,11 @@ Each tick a job reaches exactly one decision:
 | `queue` | on time, a run is active, `overlap = queue_one`, none queued yet | the slot |
 | `skip` | on time and a run is active | the slot |
 
-When several slots are due, only the latest counts: a restart never triggers a backlog of old runs. The decision is a pure function of its inputs, so it is tested as a table without waiting for real time to pass.
+When several slots are due, only the latest counts: a restart never triggers a backlog of old runs. `vigil status` shows each job's next run from `jobs.log` (`NEXT`), shift included, and `vigil precheck` warns when the jobs need more than half the machine's CPU, at what their runs took in the last hour. The decision is a pure function of its inputs, so it is tested as a table without waiting for real time to pass.
 
 ### The spool and the sender
 
-Workers never talk to backends. They drop a file of events into `spool/incoming/` and exit. The sender (`vigil_sender`, started by the supervisor whenever the spool holds anything) moves each file through a **write-ahead fan-out**, so an interruption at any point can duplicate an event but never lose one:
+Workers never talk to backends. They drop a file of events into `spool/incoming/` and exit. The sender (`vigil_sender`, started by the supervisor once something in the spool has waited 30 seconds or three ticks, whichever is less, so each run takes a batch) moves each file through a **write-ahead fan-out**, so an interruption at any point can duplicate an event but never lose one:
 
 ```text
  spool/incoming/<epoch>-<job>-<run>.events            (written atomically by a worker)

@@ -22,6 +22,9 @@
 # Exit code: 0 all passed, 1 any failed.
 
 set -u
+# A sender at every tick with anything in the spool, as these tests expect
+# (22.4.8); precheck refuses it, so it is left out of precheck.
+export VIGIL_TEST_SENDER_BATCH=0
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$(dirname "$here")")
@@ -676,9 +679,40 @@ check 'and starts no second run beside the first' 1 "$(vlog | grep -c 'job long:
 # the supervisor's directory, whatever the file says now.
 i=0; while [ "$(vlog | grep -c 'job long: run .* started')" -lt 2 ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
 i=0; while [ "$(vtokens)" -lt 1 ] && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
-check 'a run started after the edit claims its launch there' '1 0' "$(vtokens) $(ls "$vroot/state/locks" | grep -c '\.launch$')"
+# Its own launch records: a sender may be launching at this moment.
+check 'a run started after the edit claims its launch there' '1 0' "$(vtokens) $(ls "$vroot/state/locks" | grep -c '^long\..*\.launch$')"
 kill "$vsup" 2> /dev/null
 wait "$vsup" 2> /dev/null
+
+printf 'The sender waits for a batch (4.5)\n'
+# Without VIGIL_TEST_SENDER_BATCH: a sender starts once a file in the spool
+# has waited 30 seconds or three ticks, whichever is less.
+vbtick() { (unset VIGIL_TEST_SENDER_BATCH; vv supervise --once) > /dev/null 2>&1; }
+vsender() { if ls "$vroot/state/locks" 2> /dev/null | grep -q '^vigil_sender\.' || [ -f "$vroot/state/jobs/vigil_sender.state" ]; then echo yes; else echo no; fi; }
+vsender_done() {
+    local i=0
+    while ls "$vroot/state/locks" 2> /dev/null | grep -q '^vigil_sender\.' && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+    rm -f "$vroot/state/jobs/vigil_sender.state"
+}
+vnew 10s
+vbtick
+check 'a 10s tick: the supervisor has its own events in the spool' yes "$(ls "$vroot/spool/incoming" | grep -q 'vigil_supervisor\.events$' && echo yes || echo no)"
+check 'but no sender for events that have just arrived' no "$(vsender)"
+printf '' > "$vroot/spool/incoming/$(($(date +%s) - 31))-vigil_supervisor.events"
+vbtick
+check 'one that has waited 30 seconds starts one' yes "$(vsender)"
+vsender_done
+printf '' > "$vroot/spool/incoming/$(($(date +%s) + 3600))-vigil_supervisor.events"
+vbtick
+check 'so does one from the future (a clock set back)' yes "$(vsender)"
+vsender_done
+vnew 1s
+vbtick
+check 'a 1s tick: no sender at once' no "$(vsender)"
+sleep 4
+vbtick
+check 'one once a file has waited three ticks' yes "$(vsender)"
+vsender_done
 
 # Let a sender started by the last tick finish before cleaning up.
 sleep 3

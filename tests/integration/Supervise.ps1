@@ -31,6 +31,9 @@ $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent (Split-Path -Parent $here)
 $vigil = Join-Path $repo 'app\vigil.ps1'
+# A sender at every tick with anything in the spool, as these tests expect
+# (22.4.8); precheck refuses it, so it is left out of precheck.
+$env:VIGIL_TEST_SENDER_BATCH = '0'
 $root = Join-Path ([System.IO.Path]::GetTempPath()) "vigil-sup.$PID"
 $shell = (Get-Process -Id $PID).Path
 $script:pass = 0
@@ -244,8 +247,12 @@ Test-Equal 'job with a young launch is running' 'True' "$((Get-Section 'RUNNING'
 
 # vigil status from an account that cannot read the install (backlog 40).
 function Invoke-Vigil {
-    $out = @(& $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root @args 2>&1 | ForEach-Object { [string]$_ })
-    return @{ Code = $LASTEXITCODE; Text = ($out -join "`n") }
+    # precheck refuses VIGIL_TEST_SENDER_BATCH (22.4.8).
+    $batch = $env:VIGIL_TEST_SENDER_BATCH
+    if ($args[0] -ceq 'precheck') { $env:VIGIL_TEST_SENDER_BATCH = $null }
+    try { $out = @(& $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root @args 2>&1 | ForEach-Object { [string]$_ }); $code = $LASTEXITCODE }
+    finally { $env:VIGIL_TEST_SENDER_BATCH = $batch }
+    return @{ Code = $code; Text = ($out -join "`n") }
 }
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $r = Invoke-Vigil status
@@ -824,6 +831,41 @@ Wait-Until { (& $vran) -ge 2 } 480
 Test-Equal 'a run started after the edit claims its launch there, and runs' 'True' ([string]((& $vran) -ge 2))
 Test-Equal 'and nothing was ever put in the other directory' 'False' ([string](Test-Path -LiteralPath (Join-Path $root 'state2\locks')))
 Stop-VRoot $vsup
+Start-Sleep -Seconds 2
+
+Write-Host 'The sender waits for a batch (4.5)'
+# Without VIGIL_TEST_SENDER_BATCH: a sender starts once a file in the spool
+# has waited 30 seconds or three ticks, whichever is less.
+function Invoke-VBatchTick {
+    $env:VIGIL_TEST_SENDER_BATCH = $null
+    try { [void](Invoke-Once) } finally { $env:VIGIL_TEST_SENDER_BATCH = '0' }
+}
+function Test-VSender { [string]((Get-VLocks 'vigil_sender.*') -gt 0 -or (Test-Path -LiteralPath (Join-Path $root 'state\jobs\vigil_sender.state'))) }
+function Wait-VSender {
+    Wait-Until { (Get-VLocks 'vigil_sender.*') -eq 0 } 120
+    Remove-Item -LiteralPath (Join-Path $root 'state\jobs\vigil_sender.state') -ErrorAction SilentlyContinue
+}
+$vin = { Join-Path $root 'spool\incoming' }
+$vepoch = { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+New-VRoot 'batch' '10s'
+Invoke-VBatchTick
+Test-Equal 'a 10s tick: the supervisor has its own events in the spool' 'True' ([string](@(Get-ChildItem -LiteralPath (& $vin) -Filter '*-vigil_supervisor.events').Count -gt 0))
+Test-Equal 'but no sender for events that have just arrived' 'False' (Test-VSender)
+[System.IO.File]::WriteAllText((Join-Path (& $vin) "$((& $vepoch) - 31)-vigil_supervisor.events"), '')
+Invoke-VBatchTick
+Test-Equal 'one that has waited 30 seconds starts one' 'True' (Test-VSender)
+Wait-VSender
+[System.IO.File]::WriteAllText((Join-Path (& $vin) "$((& $vepoch) + 3600)-vigil_supervisor.events"), '')
+Invoke-VBatchTick
+Test-Equal 'so does one from the future (a clock set back)' 'True' (Test-VSender)
+Wait-VSender
+New-VRoot 'batch1' '1s'
+Invoke-VBatchTick
+Test-Equal 'a 1s tick: no sender at once' 'False' (Test-VSender)
+Start-Sleep -Seconds 4
+Invoke-VBatchTick
+Test-Equal 'one once a file has waited three ticks' 'True' (Test-VSender)
+Wait-VSender
 Start-Sleep -Seconds 2
 $root = $mainRoot
 Get-ChildItem -Path "$mainRoot.v-*" -Directory -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -Recurse -Force -LiteralPath $_.FullName -ErrorAction SilentlyContinue }

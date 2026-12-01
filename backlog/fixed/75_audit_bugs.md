@@ -85,3 +85,10 @@ or shown not to be a bug, and the packs changed get a version.
     log checks (and "slow requests running") failed, on main as on the fix
     branch, while the log job read the same traffic correctly by hand after
     IIS had flushed its log. The test's timing, not the pack: to look at.
+
+## Closed
+
+2026-12-01. Items 1 to 29 were fixed in #312, each with a test that failed
+before it, both twins alike, and the packs changed got new versions
+(packs-2026.11.30.2, Vigil 1.5.5). Items 30 and 31, found while fixing
+them, are open as backlog 76.
