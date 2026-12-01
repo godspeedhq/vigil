@@ -7,7 +7,7 @@ idle, so they are never built, and every Windows PowerShell start compiles
 machine sat at 100% CPU for 40 seconds of every minute. `vigil doctor` finds it
 (16.7) and the README gives the two `ngen.exe executeQueuedItems` commands, but
 the operator has to type them. Built with a script, they brought a start to
-0.3 s (backlog notes for 1.5.6; the 1.5.6 release notes).
+0.3 s (the 1.5.6 release notes).
 
 ## Scope
 
