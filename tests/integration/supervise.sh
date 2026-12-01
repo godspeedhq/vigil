@@ -695,6 +695,7 @@ vsender_done() {
     rm -f "$vroot/state/jobs/vigil_sender.state"
 }
 vnew 10s
+printf '\n[backend.file]\npath = metrics/vigil.prom\n' >> "$vcfg"
 vbtick
 check 'a 10s tick: the supervisor has its own events in the spool' yes "$(ls "$vroot/spool/incoming" | grep -q 'vigil_supervisor\.events$' && echo yes || echo no)"
 check 'but no sender for events that have just arrived' no "$(vsender)"
@@ -707,11 +708,34 @@ vbtick
 check 'so does one from the future (a clock set back)' yes "$(vsender)"
 vsender_done
 vnew 1s
+printf '\n[backend.file]\npath = metrics/vigil.prom\n' >> "$vcfg"
 vbtick
 check 'a 1s tick: no sender at once' no "$(vsender)"
 sleep 4
 vbtick
 check 'one once a file has waited three ticks' yes "$(vsender)"
+vsender_done
+
+printf 'With no backend, no events and no sender (4.5)\n'
+# Nothing would receive them: the supervisor writes none of its own and
+# starts no sender, and what a sender would take is deleted instead.
+vnew 1s
+printf 'echo "metric ok 1"\n' > "$vroot/scripts/ok.sh"
+# Hourly, so no run starts during the test: one is run by hand, and leaves
+# its events in the spool.
+printf '\n[job.ok]\nfile = scripts/ok.sh\nrun_every = 1h\n' >> "$vcfg"
+mkdir -p "$vroot/spool/backends/gone" && printf '' > "$vroot/spool/backends/gone/1-x.events"
+vtick
+check 'no backend: a run succeeds all the same' 0 "$(vv run ok > /dev/null 2>&1; echo $?)"
+check 'no backend: its events are in the spool' 1 "$(ls "$vroot/spool/incoming" 2> /dev/null | grep -c -- '-ok-.*\.events$')"
+vtick
+check 'no backend: no sender is started' no "$(vsender)"
+check 'no backend: the supervisor writes no events' 0 "$(ls "$vroot/spool/incoming" 2> /dev/null | grep -c 'vigil_supervisor')"
+check "no backend: a run's events go once it has ended" 0 "$(ls "$vroot/spool/incoming" 2> /dev/null | grep -c -- '-ok-.*\.events$')"
+check 'no backend: a removed backend left nothing queued' no "$([ -e "$vroot/spool/backends/gone" ] && echo yes || echo no)"
+printf '\n[backend.file]\npath = metrics/vigil.prom\n' >> "$vcfg"
+i=0; while [ "$(vsender)" = no ] && [ "$i" -lt 10 ]; do vtick; sleep 1; i=$((i + 1)); done
+check 'a backend added: a sender delivers again' yes "$(vsender)"
 vsender_done
 
 # Let a sender started by the last tick finish before cleaning up.

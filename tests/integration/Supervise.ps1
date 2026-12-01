@@ -848,6 +848,7 @@ function Wait-VSender {
 $vin = { Join-Path $root 'spool\incoming' }
 $vepoch = { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 New-VRoot 'batch' '10s'
+Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
 Invoke-VBatchTick
 Test-Equal 'a 10s tick: the supervisor has its own events in the spool' 'True' ([string](@(Get-ChildItem -LiteralPath (& $vin) -Filter '*-vigil_supervisor.events').Count -gt 0))
 Test-Equal 'but no sender for events that have just arrived' 'False' (Test-VSender)
@@ -860,11 +861,36 @@ Invoke-VBatchTick
 Test-Equal 'so does one from the future (a clock set back)' 'True' (Test-VSender)
 Wait-VSender
 New-VRoot 'batch1' '1s'
+Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
 Invoke-VBatchTick
 Test-Equal 'a 1s tick: no sender at once' 'False' (Test-VSender)
 Start-Sleep -Seconds 4
 Invoke-VBatchTick
 Test-Equal 'one once a file has waited three ticks' 'True' (Test-VSender)
+Wait-VSender
+
+Write-Host 'With no backend, no events and no sender (4.5)'
+# Nothing would receive them: the supervisor writes none of its own and
+# starts no sender, and what a sender would take is deleted instead.
+New-VRoot 'nobackend' '1s'
+Set-VScript 'ok.cmd' @('echo metric ok 1')
+# Hourly, so no run starts during the test: one is run by hand, and leaves
+# its events in the spool.
+Add-VConfig "`n[job.ok]`nfile = scripts\ok.cmd`nrun_every = 1h`n"
+$gone = Join-Path $root 'spool\backends\gone'
+[void](New-Item -ItemType Directory -Force -Path $gone)
+[System.IO.File]::WriteAllText((Join-Path $gone '1-x.events'), '')
+[void](Invoke-Once)
+Test-Equal 'no backend: a run succeeds all the same' '0' "$((Invoke-Vigil run ok).Code)"
+Test-Equal 'no backend: its events are in the spool' '1' "$(@(Get-ChildItem -LiteralPath (& $vin) -Filter '*-ok-*.events' -ErrorAction SilentlyContinue).Count)"
+[void](Invoke-Once)
+Test-Equal 'no backend: no sender is started' 'False' (Test-VSender)
+Test-Equal 'no backend: the supervisor writes no events' '0' "$(@(Get-ChildItem -LiteralPath (& $vin) -Filter '*vigil_supervisor*' -ErrorAction SilentlyContinue).Count)"
+Test-Equal "no backend: a run's events go once it has ended" '0' "$(@(Get-ChildItem -LiteralPath (& $vin) -Filter '*-ok-*.events' -ErrorAction SilentlyContinue).Count)"
+Test-Equal 'no backend: a removed backend left nothing queued' 'False' "$(Test-Path -LiteralPath $gone)"
+Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
+Invoke-TickUntil { (Test-VSender) -ceq 'True' } 10
+Test-Equal 'a backend added: a sender delivers again' 'True' (Test-VSender)
 Wait-VSender
 Start-Sleep -Seconds 2
 $root = $mainRoot

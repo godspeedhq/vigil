@@ -772,7 +772,7 @@ When several slots are due, only the latest counts: a restart never triggers a b
 
 ### The spool and the sender
 
-Workers never talk to backends. They drop a file of events into `spool/incoming/` and exit. The sender (`vigil_sender`, started by the supervisor once something in the spool has waited 30 seconds or three ticks, whichever is less, so each run takes a batch) moves each file through a **write-ahead fan-out**, so an interruption at any point can duplicate an event but never lose one:
+Workers never talk to backends. They drop a file of events into `spool/incoming/` and exit. The sender (`vigil_sender`, started by the supervisor once something in the spool has waited 30 seconds or three ticks, whichever is less, so each run takes a batch; with no backend configured there's nothing to send, so no sender runs at all) moves each file through a **write-ahead fan-out**, so an interruption at any point can duplicate an event but never lose one:
 
 ```text
  spool/incoming/<epoch>-<job>-<run>.events            (written atomically by a worker)
