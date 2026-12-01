@@ -27,6 +27,11 @@
         How well Vigil runs here (16.7), changing nothing: what its runs cost,
         how fast a shell starts and, on Windows, .NET's native images,
         Defender and PowerShell's logging policies. Exits 1 on any WARN.
+    vigil [-Root <dir>] doctor --fix [--yes]
+        Fixes what doctor knows to be safe to fix (16.7): today, builds the
+        native images .NET has queued (ngen.exe executeQueuedItems), from an
+        elevated prompt, after asking. Minutes at full CPU. Exits 0 when there
+        was nothing to fix or it ran, 1 otherwise.
     vigil [-Root <dir>] config
         Edits the configuration as crontab -e does (16.6): a copy opens in
         %VISUAL%, %EDITOR% or Notepad, and is saved only when it has no
@@ -166,7 +171,7 @@ else {
 }
 
 function Exit-Usage {
-    [Console]::Error.WriteLine("usage: vigil [-Root <dir>] run <job> | resolve <job> | precheck [<job>] | doctor | config | supervise [--once]`n       vigil [-Root <dir>] secret set <NAME> [--stdin] | secret list | secret delete <NAME>`n       vigil [-Root <dir>] service install [--user | --system] [--host powershell | pwsh] [--no-start] | service remove`n       vigil [-Root <dir>] start | stop | restart | status [--watch]`n       vigil [-Root <dir>] init [empty] [--instance <name>] [--backend <list>] [--no-pack] | uninstall [--yes] [--keep-config]`n       vigil [-Root <dir>] pack list [--available] | search [<word>...] | info <name> | update [--check] [<name>...]`n       vigil [-Root <dir>] pack install <name>[@<version>]... [--from <folder>] | remove [--disable] <name>...`n       vigil [-Root <dir>] pack enable <what> | disable <what> | verify [<name>...] [--from <folder>]`n       vigil [-Root <dir>] pack download <name>[@<version>]... [--os linux|macos|windows] --to <folder>`n       vigil [-Root <dir>] pack config <name>[@<version>] [--os linux|macos|windows]`n       vigil [-Root <dir>] version | about | self update [--check] [--version <version>]")
+    [Console]::Error.WriteLine("usage: vigil [-Root <dir>] run <job> | resolve <job> | precheck [<job>] | doctor [--fix [--yes]] | config | supervise [--once]`n       vigil [-Root <dir>] secret set <NAME> [--stdin] | secret list | secret delete <NAME>`n       vigil [-Root <dir>] service install [--user | --system] [--host powershell | pwsh] [--no-start] | service remove`n       vigil [-Root <dir>] start | stop | restart | status [--watch]`n       vigil [-Root <dir>] init [empty] [--instance <name>] [--backend <list>] [--no-pack] | uninstall [--yes] [--keep-config]`n       vigil [-Root <dir>] pack list [--available] | search [<word>...] | info <name> | update [--check] [<name>...]`n       vigil [-Root <dir>] pack install <name>[@<version>]... [--from <folder>] | remove [--disable] <name>...`n       vigil [-Root <dir>] pack enable <what> | disable <what> | verify [<name>...] [--from <folder>]`n       vigil [-Root <dir>] pack download <name>[@<version>]... [--os linux|macos|windows] --to <folder>`n       vigil [-Root <dir>] pack config <name>[@<version>] [--os linux|macos|windows]`n       vigil [-Root <dir>] version | about | self update [--check] [--version <version>]")
     exit 64
 }
 
@@ -216,7 +221,12 @@ switch ($Command) {
         exit $r.Code
     }
     'doctor' {
-        if ($Job -or $Rest) { Exit-Usage }
+        # PowerShell binds "--fix" and "--yes" to the remaining arguments.
+        $flags = @(@($Job) + @($Rest) | Where-Object { $_ })
+        if ($flags.Count -gt 0) {
+            if ($flags[0] -cne '--fix' -or $flags.Count -gt 2 -or ($flags.Count -eq 2 -and $flags[1] -cne '--yes')) { Exit-Usage }
+            exit (Invoke-VigilDoctorFix -Yes:($flags.Count -eq 2))
+        }
         $r = Invoke-VigilDoctor -Root $Root
         foreach ($l in $r.Lines) { Write-Output $l }
         exit $r.Code

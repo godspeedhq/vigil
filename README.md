@@ -191,7 +191,13 @@ In user mode nothing restarts Vigil if it stops, so use system mode on a server.
 warning: Windows PowerShell starts without .NET's native images: every start compiles .NET itself; ...
 ```
 
-To build them, run this once from an elevated prompt. It takes a few minutes:
+To build them, run this once from an elevated prompt. It says what it will run and asks first, then takes a few minutes at full CPU, saying it's still going every 30 seconds:
+
+```powershell
+vigil doctor --fix
+```
+
+It measures a PowerShell start before and after. It runs Microsoft's own tool, the same two commands you can run yourself:
 
 ```powershell
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\ngen.exe" executeQueuedItems
@@ -1224,6 +1230,7 @@ The full reference is in [`SPECIFICATION.md`](SPECIFICATION.md) (§6), and [`tes
 | `vigil init [empty] [--instance <name>] [--backend file,datadog,otel] [--no-pack]` | Writes a starting configuration: runners for the shells found here, the backends with `env:` placeholders, and the base pack's jobs (`--no-pack`: no jobs; `empty`: runners only). Asks for what is not given at a terminal. Never overwrites a configuration, never asks for a secret value. |
 | `vigil uninstall [--yes] [--keep-config]` | Removes Vigil: the service, the running workers proven to be Vigil's (never anything else), the root (or all but `config/`, `scripts/` and `packs/`) and the command link or `PATH` entry. Lists what it will remove and asks first. |
 | `vigil doctor` | How well Vigil runs here, changing nothing: what its runs cost, how fast a shell starts, who besides their owners can change what it runs, and on Windows .NET's native images, Defender and PowerShell's logging policies. Exits 1 on any warning. |
+| `vigil doctor --fix [--yes]` | Fixes what doctor knows to be safe to fix. Today that's one thing, on Windows: building .NET's queued native images, from an elevated prompt, after asking (`--yes` doesn't ask). Elsewhere it says there's nothing to fix. |
 | `vigil version [--supervisor]` / `about` | The installed version (`--supervisor`: the version the running supervisor is on); `about` adds where Vigil is installed. |
 | `vigil self update [--check] [--version <v>]` | Updates this install to the latest release, or the one given, verified and rolled back if it does not run. `--check` only says whether there is one. See [Update](#update). |
 | `vigil pack list \| search \| info \| install \| enable \| disable \| update \| verify \| remove \| download \| config` | The packs: see [Packs](#packs). |

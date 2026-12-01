@@ -344,6 +344,7 @@ function Invoke-VigilPrecheck {
     if ($env:VIGIL_TEST_DPAPI_REFUSED) { & $fail 'VIGIL_TEST_DPAPI_REFUSED is set: the DPAPI refusal stand-in is for tests only (22.4.5)' }
     if ($env:VIGIL_TEST_SSH_CONFIG) { & $fail 'VIGIL_TEST_SSH_CONFIG is set: the ssh configuration override is for tests only (22.4.3)' }
     if ($env:VIGIL_TEST_RELEASE_URL) { & $fail 'VIGIL_TEST_RELEASE_URL is set: the release server override is for tests only (22.4.4)' }
+    if ($env:VIGIL_TEST_NGEN) { & $fail 'VIGIL_TEST_NGEN is set: the ngen.exe stand-in is for tests only (22.4.9)' }
     if ($env:VIGIL_TEST_NGEN_MISSING) { & $fail 'VIGIL_TEST_NGEN_MISSING is set: the missing native images stand-in is for tests only (22.4.6)' }
     if ($env:VIGIL_TEST_SENDER_BATCH) { & $fail 'VIGIL_TEST_SENDER_BATCH is set: the sender''s shorter wait is for tests only (22.4.8)' }
     if ($env:VIGIL_TEST_SENDER_LIMIT) { & $fail 'VIGIL_TEST_SENDER_LIMIT is set: the sender''s shorter limit is for tests only (22.4.7)' }

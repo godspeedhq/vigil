@@ -1750,7 +1750,7 @@ Backend sections are checked for `type`, `enabled`, `timeout` and the reference 
 - Every job file exists and is runnable through its resolved runner, its runner `command` exists, and its `working_dir` exists: the checks a worker makes before a run (§4.3).
 - Every `secret` of every job resolves, and every `require_env` variable is set (or provided by a `secret`). Backend and secret store credentials (`env:`, `secret:` references) resolve, and each cloud secret store says whether it uses its vendor's CLI or Vigil's own HTTPS (§6.5.3). Values are fetched and thrown away; only references are printed.
 - State, log and spool directories are writable: each, or the nearest folder above it that exists, since precheck creates nothing.
-- `VIGIL_FAULT`, `VIGIL_TEST_IMDS`, `VIGIL_TEST_SSH_CONFIG`, `VIGIL_TEST_RELEASE_URL`, `VIGIL_TEST_SENDER_LIMIT`, `VIGIL_TEST_SENDER_BATCH` and, on Windows, `VIGIL_TEST_DPAPI_REFUSED` and `VIGIL_TEST_NGEN_MISSING` are not set (§22.4.1 to §22.4.8).
+- `VIGIL_FAULT`, `VIGIL_TEST_IMDS`, `VIGIL_TEST_SSH_CONFIG`, `VIGIL_TEST_RELEASE_URL`, `VIGIL_TEST_SENDER_LIMIT`, `VIGIL_TEST_SENDER_BATCH` and, on Windows, `VIGIL_TEST_DPAPI_REFUSED`, `VIGIL_TEST_NGEN_MISSING` and `VIGIL_TEST_NGEN` are not set (§22.4.1 to §22.4.9).
 - The minute of the next 24 hours at which the most jobs start, and how many, when it is more than one: a `note`, never a failure (§8). Each job's starts are worked out from its schedule as the supervisor would, at the current UTC offset.
 - The CPU the runs need, in cores: each enabled job's starts in those 24 hours, times what its runs took on average in the last hour (`cpu_seconds`, read from the run end lines, §13.1), plus a sender each batch (every 30 seconds or three ticks, whichever is less, or every tick when a tick is longer, §4.5) at what its runs took, over the 86400 seconds of the day. A job with no run measured in the hour is counted at the average of those with one. Against the machine's cores: a `WARN` above half of them, counted as a warning and never a failure, since runs then slow each other down; a `note` above a quarter; `ok` otherwise. Nothing is said until some job's run has been measured, or for `vigil precheck <job>`. It is an estimate from what runs cost lately, not a limit: Vigil still runs every job at its time (§8).
 - On Windows, whether Windows PowerShell starts with .NET's native images: a `note` when it does not, never a failure (§16.7).
@@ -1860,7 +1860,7 @@ Only the checks that read nothing but the file run here. Pre-flight's others, on
 
 ### 16.7 How Well Vigil Runs (doctor)
 
-`vigil doctor` says what Vigil costs on this machine, and whether the machine slows it down. `precheck` (§16.4) checks that runs *can* work; `doctor` checks how well they *do*. It reads only: it changes nothing, fixes nothing and never recommends weakening a protection. Each line says what it found and, where it applies, what the operator can do.
+`vigil doctor` says what Vigil costs on this machine, and whether the machine slows it down. `precheck` (§16.4) checks that runs *can* work; `doctor` checks how well they *do*. It reads only: it changes nothing, fixes nothing and never recommends weakening a protection. `vigil doctor --fix`, below, is the one thing that fixes. Each line says what it found and, where it applies, what the operator can do.
 
 - **What Vigil's runs cost.** Every run that ended in the last hour, from its job log's `run end` line (§13.1), Vigil's own workers included: per job, the runs, the CPU they used in all and per run (`cpu_seconds`, §12.2), and the time per run (`in <n>s`: from the worker's start of the run to its end, so not the shell's own start). From these, how many cores Vigil's runs keep busy: the hour's CPU over 3600 s. Each run's own figure is added up, never the last run's multiplied, since runs of the same job can cost twice as much as each other. `ok` up to a quarter of one core, a `note` above that, a `WARN` above half of one. A run whose line has no CPU (it ended before Vigil recorded it) is counted with none, with a `note`. The supervisor's own CPU is not a run's and is not counted, and neither are runs still running or runs whose worker crashed, which have no `run end` line. A log file it cannot read is named, with a `WARN`, never left out silently; logs are read shared, so a run can always append its lines while doctor reads (backlog 54). When the supervisor started less than an hour ago (its log says when), a `note` says so: the figures are those minutes of runs, over a full hour.
 - **How fast a shell starts.** The median of three bare starts of the shell Vigil runs on (`bash`; `powershell.exe` or `pwsh`), and of each shell a job's runner names (`bash`, `sh`, `dash`, `zsh`, `ksh`; `powershell`, `pwsh`, `cmd`): CPU and wall time. Every run starts one. A `WARN` above 1 s. A bash older than 5.0 has no clock finer than a second, so there only CPU is shown and the `WARN` applies to it.
@@ -1894,6 +1894,14 @@ doctor: no warnings
 
 - Exit code 0, or 1 when any line is `WARN`.
 - **What this account cannot read is never missing** (§18.5): a configuration or a log folder it may not read is a `WARN` naming it, and the checks that need none of them still run. Run it as the service account, or from an elevated prompt for a system install, to see what the service costs.
+
+**`vigil doctor --fix [--yes]`** carries out the fixes doctor knows to be safe, those that use the platform's own tool, change nothing else and can be run again harmlessly. Today there is one, on Windows: building .NET's native images. When Windows PowerShell already loads them it says there is nothing to fix. Otherwise it names the commands it will run (`ngen.exe executeQueuedItems` in `Framework64` and `Framework`, each that exists) and that they can take minutes at full CPU, then:
+
+- without an elevated prompt it says so, and changes nothing;
+- it asks before running them, and with `--yes` does not; away from a console without `--yes` it says how to confirm, and changes nothing;
+- it measures a Windows PowerShell start (median of 3) before and after, runs each with a line every 30 seconds while it is still going, shows its last lines and exit code, and ends with what doctor finds then.
+
+It exits 0 when there was nothing to fix or every command ran and exited 0, 1 otherwise. It is never run by the supervisor or the installers, though both could: minutes at full CPU at a time nobody chose is a surprise. The installer says so when the images are missing, and names `vigil doctor --fix`. On Linux and macOS it says there is nothing to fix, and exits 0.
 
 ---
 
@@ -2545,6 +2553,10 @@ The sender's 5-minute `max_runtime` (§4.5) is too long to wait for in a test. `
 ### 22.4.8 Test Sender Batch
 
 A sender starts once a file in the spool has waited 30 seconds or three ticks (§4.5), and a test that ticks with `vigil supervise --once` does not wait that long between ticks. `VIGIL_TEST_SENDER_BATCH`, a number of seconds, takes the wait's place: `0` starts a sender at every tick with anything in the spool, as the tests of delivery expect. The tests of the batching itself leave it unset. Anything but digits is ignored. Pre-flight fails if it is set, like `VIGIL_FAULT`.
+
+### 22.4.9 Test ngen
+
+Building the real native images takes minutes of a machine's CPU and changes the machine, so a test never does it. `VIGIL_TEST_NGEN`, the path of a program, is run in place of each `ngen.exe` by `vigil doctor --fix` (§16.7), with the same argument, on Windows. With `VIGIL_TEST_NGEN_MISSING` (§22.4.6) it tests every path of the fix without touching .NET (`tests/integration/Doctor.ps1`). Pre-flight fails if it is set, like `VIGIL_FAULT`.
 
 ### 22.5 Platform Matrix
 

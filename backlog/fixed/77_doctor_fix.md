@@ -45,3 +45,14 @@ that is one: building .NET's queued native images.
 using `VIGIL_TEST_NGEN_MISSING` (22.4.6) for the asking, refusing and nothing-
 to-fix paths, the specification (16.7) and the README's Windows section say
 so, and the Server 2025 test machine has been fixed by it once.
+
+## Closed
+
+2026-12-01. `vigil doctor --fix [--yes]` on both twins (16.7), the stand-in
+`VIGIL_TEST_NGEN` (22.4.9), and the installer's note. Tested with the
+stand-ins in `tests/integration/Doctor.ps1` (not elevated: refused; elevated,
+in CI: not a console, --yes, an ngen that fails), `Install.ps1` and
+`doctor.sh`. The Server 2025 test machine's images had already been built by
+hand (Repair-NativeImages.ps1, the same two commands) before this existed, so
+there it says there is nothing to fix. Answered: a line every 30 seconds is
+enough; no other doctor finding is safe to fix this way.

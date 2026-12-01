@@ -24,6 +24,10 @@
 #   vigil [--root <dir>] doctor
 #       How well Vigil runs here (16.7), changing nothing: what its runs
 #       cost and how fast a shell starts. Exits 1 on any WARN.
+#   vigil [--root <dir>] doctor --fix [--yes]
+#       Fixes what doctor knows to be safe to fix (16.7). Today that is
+#       building .NET's native images, on Windows: here it says so, and
+#       that there is nothing to fix. Exits 0.
 #   vigil [--root <dir>] config
 #       Edits the configuration as crontab -e does (16.6): a copy opens in
 #       $VISUAL, $EDITOR or vi, and is saved only when it has no ERROR or
@@ -117,7 +121,7 @@ elif vigil_packaged "$app" && [ -n "$_vp_root" ]; then
 fi
 
 usage() {
-    printf 'usage: vigil [--root <dir>] run <job> | resolve <job> | precheck [<job>] | doctor | config | supervise [--once]\n       vigil [--root <dir>] secret set <NAME> [--stdin] | secret list | secret delete <NAME>\n       vigil [--root <dir>] service install [--user | --system] [--account <name>] [--no-start] | service remove\n       vigil [--root <dir>] start | stop | restart | status [--watch]\n       vigil [--root <dir>] init [empty] [--instance <name>] [--backend <list>] [--no-pack] | uninstall [--yes] [--keep-config]\n       vigil [--root <dir>] version | about | self update [--check] [--version <version>]\n       vigil [--root <dir>] pack list [--available] | search [<word>...] | info <name> | update [--check] [<name>...]\n       vigil [--root <dir>] pack install <name>[@<version>]... [--from <folder>] | remove [--disable] <name>...\n       vigil [--root <dir>] pack enable <what> | disable <what> | verify [<name>...] [--from <folder>]\n       vigil [--root <dir>] pack download <name>[@<version>]... [--os linux|macos|windows] --to <folder>\n       vigil [--root <dir>] pack config <name>[@<version>] [--os linux|macos|windows]\n' >&2
+    printf 'usage: vigil [--root <dir>] run <job> | resolve <job> | precheck [<job>] | doctor [--fix [--yes]] | config | supervise [--once]\n       vigil [--root <dir>] secret set <NAME> [--stdin] | secret list | secret delete <NAME>\n       vigil [--root <dir>] service install [--user | --system] [--account <name>] [--no-start] | service remove\n       vigil [--root <dir>] start | stop | restart | status [--watch]\n       vigil [--root <dir>] init [empty] [--instance <name>] [--backend <list>] [--no-pack] | uninstall [--yes] [--keep-config]\n       vigil [--root <dir>] version | about | self update [--check] [--version <version>]\n       vigil [--root <dir>] pack list [--available] | search [<word>...] | info <name> | update [--check] [<name>...]\n       vigil [--root <dir>] pack install <name>[@<version>]... [--from <folder>] | remove [--disable] <name>...\n       vigil [--root <dir>] pack enable <what> | disable <what> | verify [<name>...] [--from <folder>]\n       vigil [--root <dir>] pack download <name>[@<version>]... [--os linux|macos|windows] --to <folder>\n       vigil [--root <dir>] pack config <name>[@<version>] [--os linux|macos|windows]\n' >&2
     exit 64
 }
 
@@ -160,9 +164,11 @@ case ${1-} in
         exit "$rc"
         ;;
     doctor)
-        [ "$#" -eq 1 ] || usage
-        vigil_doctor "$root"
-        exit $?
+        case $#:${2-}:${3-} in
+            1::) vigil_doctor "$root"; exit $? ;;
+            2:--fix: | 3:--fix:--yes) vigil_doctor_fix; exit $? ;;
+            *) usage ;;
+        esac
         ;;
     config)
         [ "$#" -eq 1 ] || usage

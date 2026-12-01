@@ -575,6 +575,21 @@ try {
         Invoke-Vigil self update-by $UpdateBy
         if ($LASTEXITCODE -ne 0) { Stop-Install "$UpdateBy was not given the update" }
     }
+    # .NET's native images (16.7): without them every run's Windows PowerShell
+    # compiles .NET first. Said, never built here: building takes minutes at
+    # full CPU, at a time the operator chooses. vigil status says it on stderr.
+    $ni = @()
+    try {
+        $ErrorActionPreference = 'Continue'
+        $ni = @(Invoke-Vigil status 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match "starts without \.NET's native images" })
+    }
+    catch { }
+    finally { $ErrorActionPreference = 'Stop' }
+    if ($ni.Count) {
+        Write-Output ''
+        Write-Output "note: Windows PowerShell starts without .NET's native images, so every run compiles .NET first."
+        Write-Output '      From an elevated prompt, vigil doctor --fix builds them (minutes at full CPU, once).'
+    }
     Write-Output ''
     Write-Output "done: Vigil $Version. vigil status shows what it is doing."
 }

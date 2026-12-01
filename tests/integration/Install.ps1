@@ -138,6 +138,15 @@ $rc = Invoke-Script $installer @('-User', '-Prefix', $root, '-Archive', $a2, '-K
 Test-Equal 'upgrade succeeds' '0' "$rc"
 if ($rc -ne 0) { Write-Host $script:lastOut }
 Test-Equal 'upgrade: the signature was checked' 'True' ([string]($script:lastOut -match '(?m)^verified SHA256SUMS [(]signed by '))
+Test-Equal 'native images: nothing said where they are there' 'False' ([string]($script:lastOut -match 'native images'))
+# Without them (the stand-in, 22.4.6): said, with what builds them, and
+# never built by the installer (backlog 77).
+$env:VIGIL_TEST_NGEN_MISSING = '1'
+try { $rc = Invoke-Script $installer @('-User', '-Prefix', $root, '-Archive', $a2, '-Key', $pem, '-NoService') }
+finally { Remove-Item Env:\VIGIL_TEST_NGEN_MISSING }
+Test-Equal 'native images: the install succeeds all the same' '0' "$rc"
+Test-Equal 'native images: missing, said' 'True' ([string]($script:lastOut -match "(?m)^note: Windows PowerShell starts without \.NET's native images"))
+Test-Equal 'native images: and what builds them' 'True' ([string]($script:lastOut -match '(?m)^ +From an elevated prompt, vigil doctor --fix builds them'))
 Test-Equal 'says it upgraded' 'True' "$($script:lastOut -match '(?m)^upgraded ')"
 Test-Equal 'app is the new version' '0.0.2-it' (Get-Version $root)
 Test-Equal 'the old PATH entry (app) is gone' 'False' (Test-OnPath (Join-Path $root 'app') 'User')
