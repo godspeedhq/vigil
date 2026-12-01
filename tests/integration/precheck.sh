@@ -178,7 +178,7 @@ enabled = false
 EOF
 out=$(vigil precheck 2>&1)
 check "busiest minute: exit code" 0 "$?"
-check "busiest minute: said" yes "$(has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start together')"
+check "busiest minute: said" yes "$(has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')"
 out=$(vigil precheck a 2>&1)
 check "busiest minute: not for one job" no "$(printf '%s\n' "$out" | grep -q 'busiest minute' && echo yes || echo no)"
 

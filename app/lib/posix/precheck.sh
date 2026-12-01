@@ -412,10 +412,10 @@ vigil_precheck() {
     _vigil_pc_dir 'log directory' "$_vw_dir"
     _vigil_wk_dir spool dir spool
     _vigil_pc_dir 'spool directory' "$_vw_dir"
-    # Information, never a failure (8): how many jobs start together at the
+    # Information, never a failure (8): how many jobs start in the
     # busiest minute, each with a worker of its own.
     if [ -z "$only" ] && vigil_schedule_busiest "$(date '+%Y-%m-%dT%H:%M:%S%z')" && [ "$VIGIL_SCHED_BUSY_COUNT" -ge 2 ]; then
-        printf '  note  busiest minute in the next 24 hours: %s, %d jobs start together\n' "$VIGIL_SCHED_BUSY_AT" "$VIGIL_SCHED_BUSY_COUNT"
+        printf '  note  busiest minute in the next 24 hours: %s, %d jobs start in it\n' "$VIGIL_SCHED_BUSY_AT" "$VIGIL_SCHED_BUSY_COUNT"
     fi
     # What those runs would keep busy, at what they took in the last hour: a
     # warning when it is above half the machine (8, 16.4).

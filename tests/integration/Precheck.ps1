@@ -164,7 +164,7 @@ require_env = VIGIL_IT_SURELY_UNSET
         "[job.e]`nfile    = scripts\ok.ps1`nrun_at  = 03:00`nenabled = false`n"))
     $rc = Invoke-Vigil @('precheck')
     Test-Equal 'busiest minute: exit code' '0' "$rc"
-    Test-Equal 'busiest minute: said' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start together')
+    Test-Equal 'busiest minute: said' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')
     [void](Invoke-Vigil @('precheck', 'a'))
     Test-Equal 'busiest minute: not for one job' 'False' "$(@($script:lines | Where-Object { $_ -match 'busiest minute' }).Count -gt 0)"
 

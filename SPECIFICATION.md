@@ -1752,7 +1752,7 @@ Backend sections are checked for `type`, `enabled`, `timeout` and the reference 
 - State, log and spool directories are writable: each, or the nearest folder above it that exists, since precheck creates nothing.
 - `VIGIL_FAULT`, `VIGIL_TEST_IMDS`, `VIGIL_TEST_SSH_CONFIG`, `VIGIL_TEST_RELEASE_URL`, `VIGIL_TEST_SENDER_LIMIT`, `VIGIL_TEST_SENDER_BATCH` and, on Windows, `VIGIL_TEST_DPAPI_REFUSED` and `VIGIL_TEST_NGEN_MISSING` are not set (§22.4.1 to §22.4.8).
 - The minute of the next 24 hours at which the most jobs start, and how many, when it is more than one: a `note`, never a failure (§8). Each job's starts are worked out from its schedule as the supervisor would, at the current UTC offset.
-- The CPU the runs need, in cores: each enabled job's starts in those 24 hours, times what its runs took on average in the last hour (`cpu_seconds`, read from the run end lines, §13.1), plus a sender at every tick at what its runs took, over the 86400 seconds of the day. A job with no run measured in the hour is counted at the average of those with one. Against the machine's cores: a `WARN` above half of them, counted as a warning and never a failure, since runs then slow each other down; a `note` above a quarter; `ok` otherwise. Nothing is said until some job's run has been measured, or for `vigil precheck <job>`. It is an estimate from what runs cost lately, not a limit: Vigil still runs every job at its time (§8).
+- The CPU the runs need, in cores: each enabled job's starts in those 24 hours, times what its runs took on average in the last hour (`cpu_seconds`, read from the run end lines, §13.1), plus a sender each batch (every 30 seconds or three ticks, whichever is less, or every tick when a tick is longer, §4.5) at what its runs took, over the 86400 seconds of the day. A job with no run measured in the hour is counted at the average of those with one. Against the machine's cores: a `WARN` above half of them, counted as a warning and never a failure, since runs then slow each other down; a `note` above a quarter; `ok` otherwise. Nothing is said until some job's run has been measured, or for `vigil precheck <job>`. It is an estimate from what runs cost lately, not a limit: Vigil still runs every job at its time (§8).
 - On Windows, whether Windows PowerShell starts with .NET's native images: a `note` when it does not, never a failure (§16.7).
 
 `vigil precheck <job>` checks only that job, and also prints its effective settings and their sources (§6.6).
@@ -1769,7 +1769,7 @@ Checks
   ok    state directory: /opt/vigil/state
   ok    log directory: /opt/vigil/logs
   ok    spool directory: /opt/vigil/spool
-  note  busiest minute in the next 24 hours: 01:00, 12 jobs start together
+  note  busiest minute in the next 24 hours: 01:00, 12 jobs start in it
   ok    CPU: the jobs and the sender need about 0.21 of this machine's 4 cores, at what their runs took in the last hour
 
 precheck failed: 2 problem(s)

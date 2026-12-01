@@ -127,8 +127,9 @@ function Get-VigilRunsSince {
 # What the configuration's runs would keep busy, in cores (16.4): each
 # enabled job's runs in the next 24 hours ($Runs, from
 # Get-VigilScheduleBusiest) at what its runs took in the last hour, or the
-# average of the jobs measured for one with none, plus a sender at every tick
-# at what its runs took. $null when no job's run was measured in the hour.
+# average of the jobs measured for one with none, plus a sender each batch (4.5):
+# every 30 seconds or three ticks, whichever is less, or every tick if a
+# tick is longer, at what its runs took. $null when no job's run was measured in the hour.
 function Get-VigilCpuNeed {
     param([hashtable]$Runs, [string]$JobLogs, [long]$Tick)
     $since = [DateTime]::UtcNow.AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -144,7 +145,7 @@ function Get-VigilCpuNeed {
     if ($n -eq 0) { return $null }
     $cpu = 0.0
     foreach ($job in $Runs.Keys) { $cpu += $Runs[$job] * $(if ($per.ContainsKey($job)) { $per[$job] } else { $sum / $n }) }
-    if ($per.ContainsKey('vigil_sender') -and $Tick -gt 0) { $cpu += [Math]::Floor(86400 / $Tick) * $per['vigil_sender'] }
+    if ($per.ContainsKey('vigil_sender') -and $Tick -gt 0) { $cpu += [Math]::Floor(86400 / [Math]::Max($Tick, [Math]::Min(30, 3 * $Tick))) * $per['vigil_sender'] }
     return @{ Cores = $cpu / 86400; Machine = [Environment]::ProcessorCount }
 }
 

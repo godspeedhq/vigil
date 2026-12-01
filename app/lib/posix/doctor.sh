@@ -90,8 +90,9 @@ EOF
 # What the configuration's runs would keep busy, in cores (16.4): each
 # enabled job's runs in the next 24 hours (VIGIL_SCHED_RUNS_*, from
 # vigil_schedule_busiest) at what its runs took in the last hour, or the
-# average of the jobs measured for one with none, plus a sender at every tick
-# at what its runs took. Sets _dr_need (cores, two decimals) and _dr_cores
+# average of the jobs measured for one with none, plus a sender each batch (4.5):
+# every 30 seconds or three ticks, whichever is less, or every tick if a
+# tick is longer, at what its runs took. Sets _dr_need (cores, two decimals) and _dr_cores
 # (this machine's). Returns 1 when no job's run was measured in the hour.
 vigil_doctor_cpu_need() {
     local since i rows='' sender=''
@@ -105,7 +106,7 @@ vigil_doctor_cpu_need() {
         i=$((i + 1))
     done
     vigil_doctor_runs_since "$1/vigil_sender" "$since"
-    [ "$_dr_measured" -gt 0 ] && [ "$2" -gt 0 ] && sender="$((86400 / $2)) $_dr_measured $_dr_sum"
+    [ "$_dr_measured" -gt 0 ] && [ "$2" -gt 0 ] && sender="$((86400 / ($2 > 30 ? $2 : (3 * $2 < 30 ? 3 * $2 : 30)))) $_dr_measured $_dr_sum"
     _dr_cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
     # awk does the arithmetic: bash has no fractions.
     _dr_need=$(printf '%s' "$rows" | LC_ALL=C awk -v sender="$sender" '

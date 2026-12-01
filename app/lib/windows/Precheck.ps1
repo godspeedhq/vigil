@@ -299,12 +299,12 @@ function Invoke-VigilPrecheck {
         $w = Test-VigilWritableDir $d
         if ($w.Ok) { & $ok "${what}: $d" } else { & $fail "${what}: not writable: $($w.Dir)" }
     }
-    # Information, never a failure (8): how many jobs start together at the
+    # Information, never a failure (8): how many jobs start in the
     # busiest minute, each with a worker of its own.
     if (-not $Job -and $checkJobs) {
         $now = [DateTimeOffset]::Now
         $busy = Get-VigilScheduleBusiest -Index $jobsIndex -Now ($now.ToString('yyyy-MM-ddTHH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + $now.ToString('zzz').Replace(':', ''))
-        if ($busy.Count -ge 2) { $out.Add("  note  busiest minute in the next 24 hours: $($busy.At), $($busy.Count) jobs start together") }
+        if ($busy.Count -ge 2) { $out.Add("  note  busiest minute in the next 24 hours: $($busy.At), $($busy.Count) jobs start in it") }
         # What those runs would keep busy, at what they took in the last
         # hour: a warning when it is above half the machine (8, 16.4).
         $logDir = Get-VigilConfigValue $parsed 'log' 'dir' 'logs'
