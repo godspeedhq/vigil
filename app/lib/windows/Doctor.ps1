@@ -194,6 +194,77 @@ function Measure-VigilShellStart {
     catch { return $null }
 }
 
+# vigil doctor --fix (16.7): carries out the fixes doctor knows to be safe.
+# Today there is one: building the native images .NET has queued, without
+# which every Windows PowerShell start compiles .NET itself. It runs
+# Microsoft's own ngen.exe executeQueuedItems, which builds only what is
+# queued and changes nothing else; it is never run by the supervisor, since it
+# can take minutes at full CPU. Printed as it goes, not returned, so a long
+# build shows that it is still going. VIGIL_TEST_NGEN, a program, takes
+# ngen.exe's place for the tests (22.4.9). Returns the exit code: 0 when
+# there was nothing to fix or the build ran, 1 otherwise.
+function Invoke-VigilDoctorFix {
+    param([switch]$Yes)
+    $say = { param([string]$Line) [Console]::Out.WriteLine($Line) }
+    $ni = Test-VigilNativeImages
+    if ($ni.Ok) { & $say "nothing to fix: $($ni.Text)"; return 0 }
+    $ngens = @()
+    foreach ($fw in 'Framework64', 'Framework') {
+        $exe = if ($env:VIGIL_TEST_NGEN) { $env:VIGIL_TEST_NGEN } else { Join-Path $env:WINDIR "Microsoft.NET\$fw\v4.0.30319\ngen.exe" }
+        if ([System.IO.File]::Exists($exe)) { $ngens += @{ Name = $fw; Exe = $exe } }
+    }
+    & $say "Windows PowerShell starts without .NET's native images: every start compiles .NET itself."
+    if ($ngens.Count -eq 0) { & $say 'no ngen.exe under %WINDIR%\Microsoft.NET: nothing was changed'; return 1 }
+    & $say 'To build the images .NET has queued, vigil doctor --fix runs:'
+    foreach ($g in $ngens) { & $say "  $($g.Exe) executeQueuedItems" }
+    & $say 'It can take minutes at full CPU (12 on a 4-core server) and changes nothing else.'
+    $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        & $say 'It needs an elevated prompt (Run as administrator): nothing was changed'
+        return 1
+    }
+    if (-not $Yes) {
+        if ([Console]::IsInputRedirected) { & $say 'not a console: confirm with vigil doctor --fix --yes; nothing was changed'; return 1 }
+        $a = Read-Host -Prompt 'Build them now? [y/N]'
+        if ($a -notmatch '^(y|yes)$') { & $say 'nothing was changed'; return 1 }
+    }
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $start = {
+        $m = @(1..3 | ForEach-Object { Measure-VigilShellStart $ps } | Where-Object { $_ })
+        if ($m.Count -eq 0) { return 'could not be measured' }
+        $cpu = @($m | ForEach-Object { $_.Cpu } | Sort-Object)[[int][math]::Floor(($m.Count - 1) / 2)]
+        $wall = @($m | ForEach-Object { $_.Wall } | Sort-Object)[[int][math]::Floor(($m.Count - 1) / 2)]
+        return "$($cpu.ToString('0.00', $inv)) CPU s, $($wall.ToString('0.00', $inv)) s"
+    }
+    & $say "a Windows PowerShell start before (median of 3): $(& $start)"
+    $failed = $false
+    foreach ($g in $ngens) {
+        & $say "== $($g.Name): ngen executeQueuedItems"
+        $log = [System.IO.Path]::GetTempFileName()
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $p = Start-Process -FilePath $g.Exe -ArgumentList 'executeQueuedItems' -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+            [void]$p.Handle
+            while (-not $p.WaitForExit(30000)) { & $say "   still building, $([int]$clock.Elapsed.TotalSeconds) s" }
+            $code = $p.ExitCode
+        }
+        catch { & $say "   could not run it: $($_.Exception.Message)"; $failed = $true; continue }
+        finally {
+            $lines = @(foreach ($f in @($log, "$log.err")) { if ([System.IO.File]::Exists($f)) { [System.IO.File]::ReadAllLines($f) } })
+            foreach ($l in @($lines | Where-Object { $_.Trim() } | Select-Object -Last 3)) { & $say "   $($l.Trim())" }
+            foreach ($f in @($log, "$log.err")) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        }
+        & $say "   exit $code after $([int]$clock.Elapsed.TotalSeconds) s"
+        if ($code -ne 0) { $failed = $true }
+    }
+    & $say "a Windows PowerShell start after (median of 3): $(& $start)"
+    $ni = Test-VigilNativeImages
+    if ($ni.Ok) { & $say "ok: $($ni.Text)" } else { & $say "still: $($ni.Text)" }
+    if ($failed) { return 1 }
+    return 0
+}
+
 function Invoke-VigilDoctor {
     param([string]$Root)
     $out = New-Object 'System.Collections.Generic.List[string]'

@@ -183,6 +183,55 @@ Test-Equal 'ngen: no precheck note with native images' '0' "$(@($r.Output -split
 $r = Invoke-Vigil @('status')
 Test-Equal 'ngen: no status warning with native images' '0' "$(@($r.Output -split "`r?`n" | Where-Object { $_ -cmatch 'native images' }).Count)"
 
+Write-Host '== doctor --fix (backlog 77; the stand-ins, 22.4.6 and 22.4.9)'
+$r = Invoke-Vigil @('doctor', '--fix')
+Test-Equal 'fix: nothing to fix with native images, exit code' '0' "$($r.Code)"
+Test-Line 'fix: nothing to fix with native images' $r.Output "^nothing to fix: \.NET native images: "
+$r = Invoke-Vigil @('doctor', '--yes')
+Test-Line 'fix: --yes alone is a usage error' $r.Output 'usage: vigil'
+# A stand-in for ngen.exe: it notes each call and exits with
+# VIGIL_IT_NGEN_EXIT (0 unless set).
+$calls = Join-Path $root 'ngen-calls.txt'
+$fake = Join-Path $root 'fake-ngen.cmd'
+Set-Content -LiteralPath $fake -Encoding ASCII -Value @('@echo off', ">> `"$calls`" echo %*", 'echo fake ngen ran', 'if "%VIGIL_IT_NGEN_EXIT%"=="" exit /b 0', 'exit /b %VIGIL_IT_NGEN_EXIT%')
+$ncalls = { if ([System.IO.File]::Exists($calls)) { @([System.IO.File]::ReadAllLines($calls) | Where-Object { $_ -match 'executeQueuedItems' }).Count } else { 0 } }
+$env:VIGIL_TEST_NGEN_MISSING = '1'
+$env:VIGIL_TEST_NGEN = $fake
+try {
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $admin) {
+        $r = Invoke-Vigil @('doctor', '--fix', '--yes')
+        Test-Equal 'fix: not elevated, exit code' '1' "$($r.Code)"
+        Test-Line 'fix: not elevated, it says what it would run' $r.Output "(?m)^  .*fake-ngen\.cmd executeQueuedItems"
+        Test-Line 'fix: not elevated, refused' $r.Output '(?m)^It needs an elevated prompt \(Run as administrator\): nothing was changed'
+        Test-Equal 'fix: not elevated, nothing run' '0' "$(& $ncalls)"
+    }
+    else {
+        # Not a console, no --yes: nothing is run.
+        $o = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root doctor --fix 2>&1 | Out-String
+        Test-Equal 'fix: not a console, exit code' '1' "$LASTEXITCODE"
+        Test-Line 'fix: not a console, it asks for --yes' $o '(?m)^not a console: confirm with vigil doctor --fix --yes; nothing was changed'
+        Test-Equal 'fix: not a console, nothing run' '0' "$(& $ncalls)"
+        $r = Invoke-Vigil @('doctor', '--fix', '--yes')
+        Test-Equal 'fix: --yes, exit code' '0' "$($r.Code)"
+        Test-Equal 'fix: ngen run for 64-bit and 32-bit .NET' '2' "$(& $ncalls)"
+        Test-Line 'fix: says 64-bit .NET' $r.Output '^== Framework64: ngen executeQueuedItems$'
+        Test-Line 'fix: says 32-bit .NET' $r.Output '^== Framework: ngen executeQueuedItems$'
+        Test-Line "fix: shows ngen's last lines" $r.Output '^   fake ngen ran$'
+        Test-Line 'fix: and its exit' $r.Output '^   exit 0 after [0-9]+ s$'
+        Test-Line 'fix: a start measured before' $r.Output '(?m)^a Windows PowerShell start before \(median of 3\): [0-9.]+ CPU s, [0-9.]+ s'
+        Test-Line 'fix: and after' $r.Output '(?m)^a Windows PowerShell start after \(median of 3\): [0-9.]+ CPU s, [0-9.]+ s'
+        Test-Line 'fix: and what doctor finds then' $r.Output "(?m)^still: Windows PowerShell starts without \.NET's native images"
+        $env:VIGIL_IT_NGEN_EXIT = '3'
+        $r = Invoke-Vigil @('doctor', '--fix', '--yes')
+        Test-Equal 'fix: an ngen that fails, exit code' '1' "$($r.Code)"
+        Test-Line 'fix: an ngen that fails, said' $r.Output '(?m)^   exit 3 after '
+    }
+    $r = Invoke-Vigil @('precheck')
+    Test-Line 'fix: precheck fails while the ngen stand-in is set' $r.Output '(?m)^  FAIL  VIGIL_TEST_NGEN is set'
+}
+finally { Remove-Item Env:VIGIL_TEST_NGEN_MISSING, Env:VIGIL_TEST_NGEN, Env:VIGIL_IT_NGEN_EXIT -ErrorAction SilentlyContinue }
+
 Write-Host '== doctor reading while runs write (backlog 54)'
 # Doctor's reader in a loop, in this process, while runs append to the same
 # log: a reader that allowed only reading made some runs lose their lines.

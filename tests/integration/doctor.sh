@@ -175,6 +175,14 @@ if [ "$(id -u)" != 0 ]; then
     has 'log unreadable: the other jobs still' "$out" '^  idle +1 '
 fi
 
+echo '== doctor --fix (backlog 77)'
+# The one fix there is, .NET's native images, is Windows's.
+out=$(vigil doctor --fix 2>&1); code=$?
+check 'fix: exit code' 0 "$code"
+has 'fix: nothing to fix here' "$out" "^nothing to fix: vigil doctor --fix builds \.NET's native images, which only Windows has"
+check 'fix: --yes too' 0 "$(vigil doctor --fix --yes > /dev/null 2>&1; echo $?)"
+has 'fix: --yes alone is a usage error' "$(vigil doctor --yes 2>&1)" '^usage: vigil'
+
 rm -rf "$root"
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

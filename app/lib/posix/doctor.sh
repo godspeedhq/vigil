@@ -330,3 +330,10 @@ EOF
     printf 'doctor: no warnings\n'
     return 0
 }
+
+# vigil doctor --fix (16.7): carries out the fixes doctor knows to be safe.
+# The one there is, building .NET's native images, is Windows's: here there is
+# nothing to fix, and it says so.
+vigil_doctor_fix() {
+    printf 'nothing to fix: vigil doctor --fix builds .NET'\''s native images, which only Windows has; vigil doctor shows what else it finds\n'
+}
