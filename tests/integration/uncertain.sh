@@ -176,6 +176,10 @@ eval "kill \$holder_v"
 sleep 1
 tick
 tick
+# Two ticks can both come before v's next slot (2s apart) on a fast
+# machine: ticked until a later run has written its state, 10 at most.
+i=0
+while state_value "$root/state/jobs/v.state" run_id | grep -q '9-v' && [ "$i" -lt 10 ]; do sleep 1; tick; i=$((i + 1)); done
 check "v: concluded once, not again when its worker lets go" 1 "$(cat "$root/logs/supervisor/"*-*.log | grep -c 'job v: run 20260101T000000Z-9-v crashed')"
 check "v: its state is a later run's" no "$(state_value "$root/state/jobs/v.state" run_id | grep -q '9-v' && echo yes || echo no)"
 

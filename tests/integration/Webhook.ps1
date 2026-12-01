@@ -75,7 +75,9 @@ function Get-Posts {
             Line = (@($v.job, $v.outcome, $v.previous, $v.exit_code, $(if ($v.run_id) { 'run' } else { '-' }),
                     $(if ($b.content -ceq $b.text) { 'same' } else { 'differs' }), $h) -join '|')
             Text = $b.text
-            Time = $v.time
+            # From the body as sent: PowerShell 7's ConvertFrom-Json turns an
+            # ISO time into a date, which prints in the culture's format.
+            Time = $(if ($r.body -cmatch '"time":"([^"]*)"') { $Matches[1] } else { '' })
         }
     }
 }
