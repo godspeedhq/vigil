@@ -534,4 +534,4 @@ Both check for a new Vigil release every hour. Before writing anything, each ver
 
 ## 🗺️ Next
 
-MacPorts, once the port is in the ports tree, is the last package manager planned: [backlog 30](https://github.com/godspeedhq/vigil/blob/main/backlog/fixed/30_package_managers.md). An MSI and winget wait for code signing: [backlog 33](https://github.com/godspeedhq/vigil/blob/main/backlog/33_signed_packages.md).
+MacPorts, once the port is in the ports tree, is the last package manager planned: [backlog 30](https://github.com/godspeedhq/vigil/blob/main/backlog/fixed/30_package_managers.md). An MSI and winget wait for code signing: [backlog 12](https://github.com/godspeedhq/vigil/blob/main/backlog/12_windows_code_signing.md).
