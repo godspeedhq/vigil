@@ -187,16 +187,18 @@ try {
 
     $base = "[vigil]`ninstance = fe`n`n[scheduler]`ntick = 1s`n`n[backend.file]`npath = metrics\vigil.prom`n`n"
     $localConfig = {
-        param([string]$GitUrl, [string]$Ref, [string]$Every)
+        param([string]$GitUrl, [string]$Ref, [string]$Every, [string]$Limit)
         if (-not $GitUrl) { $GitUrl = "$url/ops.git" }
         if (-not $Ref) { $Ref = 'v1' }
         $everyLine = if ($Every) { "check_every = $Every" } else { '' }
+        $limitLine = if ($Limit) { "timeout = $Limit" } else { '' }
         return $base + @"
 [source.ops]
 type = git
 url  = $GitUrl
 ref  = $Ref
 $everyLine
+$limitLine
 
 [source.files]
 type         = https
@@ -351,6 +353,50 @@ run_every = 3650d
     Write-Text $cfg (& $localConfig "$url/ops.git" 'v2')
     Invoke-Fetch
     Test-Equal 'back to v2' $rev2 (Get-Revision)
+
+    # Unpacking is bounded by the source's timeout too (16.5): a git whose
+    # archive never ends is stopped, and the last valid configuration stays.
+    # The stand-in git is first on the PATH, and the fetcher, started by the
+    # supervisor, inherits it. It is a program, built here with the .NET
+    # Framework's compiler: a batch file cannot be one, as cmd drops the ^ of
+    # ^{commit} before the file sees its arguments. It hands its command
+    # line on to git untouched.
+    Write-Text "$work\checks\slow.txt" "slow`n"
+    Publish-Work 'slow' 'vslow'
+    $realGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+    [void](New-Item -ItemType Directory -Force -Path "$root\fakebin")
+    Write-Text "$root\fakebin\git.cs" @"
+using System;
+using System.Diagnostics;
+using System.Threading;
+static class Git {
+    static int Main(string[] args) {
+        foreach (string a in args) { if (a == "archive") { Thread.Sleep(30000); return 1; } }
+        string line = Environment.CommandLine;
+        int i = line.StartsWith("\"") ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+        if (i <= 0) { i = line.Length; }
+        ProcessStartInfo psi = new ProcessStartInfo(@"$realGit", line.Substring(i).TrimStart());
+        psi.UseShellExecute = false;
+        Process p = Process.Start(psi);
+        p.WaitForExit();
+        return p.ExitCode;
+    }
+}
+"@
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+    $out = & $csc -nologo "-out:$root\fakebin\git.exe" "$root\fakebin\git.cs" 2>&1
+    if ($LASTEXITCODE -ne 0) { Write-Host "the stand-in git was not built: $($out -join "`n")" }
+    Write-Text $cfg (& $localConfig "$url/ops.git" 'vslow' '' '3s')
+    $savedPath = $env:PATH
+    $env:PATH = "$root\fakebin;$savedPath"
+    try { Invoke-Fetch } finally { $env:PATH = $savedPath }
+    Test-Equal 'slow archive: fetch failed' 'failed' (Get-FetchStatus)
+    Test-Equal 'slow archive: timed out' 'True' ([string]((Get-FetchReason).Contains('timed out after 3s')))
+    Test-Equal 'slow archive: revision unchanged' $rev2 (Get-Revision)
+    Write-Text $cfg (& $localConfig "$url/ops.git" 'v2')
+    Invoke-Fetch
+    Test-Equal 'back to v2 after the slow archive' $rev2 (Get-Revision)
 
     # The cache deleted: FILE MISSING until it is fetched again.
     Remove-Item -Recurse -Force -LiteralPath "$root\cache"

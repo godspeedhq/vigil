@@ -710,6 +710,11 @@ printf '' > "$vroot/spool/incoming/$(($(date +%s) + 3600))-vigil_supervisor.even
 vbtick
 check 'so does one from the future (a clock set back)' yes "$(vsender)"
 vsender_done
+# An epoch with a leading zero is not one Vigil writes: unreadable.
+printf '' > "$vroot/spool/incoming/0$(date +%s)-vigil_supervisor.events"
+vbtick
+check 'and one whose epoch has a leading zero (unreadable)' yes "$(vsender)"
+vsender_done
 vnew 1s
 printf '\n[backend.file]\npath = metrics/vigil.prom\n' >> "$vcfg"
 vbtick

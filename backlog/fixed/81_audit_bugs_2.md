@@ -45,3 +45,23 @@ one is to be confirmed first: a test that fails, then the fix.
 
 Each is confirmed with a test that fails, then fixed in both twins, or shown
 not to be a bug. A pack that changes gets a new version.
+
+## Closed
+
+2026-12-02. All six, each shown first:
+
+- 1 and 2: a check in `run-job` and `supervise`, both twins, that failed on
+  PowerShell 7 and 5.1 before the fix and passes after; bash passed both.
+  `Worker.ps1` drops one trailing CR; `Supervisor.ps1` reads a spool
+  file's epoch as `supervisor.sh` does. A 19-digit epoch has no check that
+  tells the old code from the new: it is in the future, so it was due
+  already.
+- 3 and 4: jenkins `status` and `plugins` on Windows against a local mock
+  Jenkins (401, 403, no X-Jenkins header, a dropped connection): bash,
+  PowerShell 7 and 5.1 now print the same lines in all eight cases.
+- 5: `tools/web/gen.py` leaves the unused `tag` and `now` out, and stops if
+  a pack uses one. Regenerated, only haproxy and phpfpm change; their jobs
+  print the same 248 lines as before, against a mock. haproxy and phpfpm
+  1.0.2.
+- 6: `Fetch.ps1` has the four slow-archive checks; with the limit taken out
+  of `app/lib/windows/Fetch.ps1`, "timed out" fails.

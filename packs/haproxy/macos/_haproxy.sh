@@ -16,15 +16,6 @@
 export LC_ALL=C
 work=$(mktemp -d "${TMPDIR:-/tmp}/vigil-haproxy.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
-now=$(date +%s)
-
-# tag <text>: a tag's value: no spaces, quotes or control characters, never
-# empty, at most 120 characters.
-tag() {
-    local s
-    s=$(printf '%s' "$1" | tr -c 'A-Za-z0-9@._:/+-' '_' | cut -c 1-120)
-    printf '%s' "${s:-none}"
-}
 
 # ask <command>: HAProxy's answer, in $work/answer. 0; 2 when nothing
 # answers (a reading); stops, saying why, when the socket refuses.
@@ -68,7 +59,7 @@ stat() {
     ask 'show stat'
     case $? in 0) ;; *) echo "metric up 0"; exit 0 ;; esac
     echo "metric up 1"
-    awk -F, -v now="$now" '
+    awk -F, '
         function f(k) { return (k in col) ? $col[k] : "" }
         # A number as HAProxy gave it: awk would print a large one as 3e+09.
         function num(x) { return (x ~ /^-?[0-9]+([.][0-9]+)?$/) ? x : 0 }
