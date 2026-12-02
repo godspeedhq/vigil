@@ -111,6 +111,16 @@ function Get-Fetches {
             ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } | Where-Object { $_.EndsWith(' run start') }).Count
 }
 
+# Makes a link at Path to Target, an absolute path: for a directory a
+# junction, which any account may make; for a file a symbolic link, which
+# needs a privilege or developer mode. False when it could not be made.
+function New-TestLink {
+    param([string]$Path, [string]$Target, [switch]$Directory)
+    if ($Directory) { cmd /c mklink /J $Path $Target 2>&1 | Out-Null }
+    else { cmd /c mklink $Path $Target 2>&1 | Out-Null }
+    return $LASTEXITCODE -eq 0
+}
+
 # Stops a supervisor started here. Stop-Process can land between a launch
 # record and its worker's claim: no worker ever holds that record, and Vigil
 # abandons it once it is older than the 30-second grace (11.3). It is aged
@@ -650,6 +660,81 @@ static class Git {
     # damaged one. (bash always copied the bytes.)
     Write-Text "$root\state\configs\$bsha.config" $keptConfig
     Test-Equal 'byte order mark: a copy an earlier Vigil kept without it is not taken for damaged' 'kept: succeeded|metric kept 8' (Invoke-Run 'kept')
+
+    # A local source is copied with what its links point to (16.5): a link
+    # out of the source is a snapshot like any file, and a link moved to
+    # another directory is a change like any other. On Windows a link to a
+    # directory is a junction here, and a link to a file needs a privilege.
+    [void](New-Item -ItemType Directory -Force -Path "$root\links\v1", "$root\links\v2", "$root\outside")
+    Write-Text "$root\outside\payload.cmd" "@echo off`necho metric linked 1`n"
+    Write-Text "$root\links\v1\rel.cmd" "@echo off`necho metric release 1`n"
+    Write-Text "$root\links\v2\rel.cmd" "@echo off`necho metric release 2`n"
+    $fileLink = New-TestLink "$root\links\check.cmd" "$root\outside\payload.cmd"
+    if (-not (New-TestLink "$root\links\current" "$root\links\v1" -Directory)) { Write-Host '  SKIP  local links: no links here' }
+    else {
+        if (-not $fileLink) { Write-Host '  SKIP  local link, pinned link: no symbolic link to a file without the privilege to make one' }
+        $linkSha = Get-Sha "$root\outside\payload.cmd"
+        $linksConfig = {
+            param([string]$Path)
+            $t = $base + "[source.links]`ntype = local`npath = $Path`ncheck_every = 1s`n`n"
+            if ($fileLink) { $t += "[job.linked]`nsource    = links`nfile      = check.cmd`nsha256    = $linkSha`nrun_every = 3650d`n`n" }
+            return $t + "[job.rel]`nsource    = links`nfile      = current/rel.cmd`nrun_every = 3650d`n"
+        }
+        # The cache entry the record names for a file of the source.
+        $linksEntry = {
+            param([string]$File)
+            foreach ($l in [System.IO.File]::ReadAllLines($activeFile)) { if ($l -cmatch '^script += links (\S+) \S+ (.*)$' -and $Matches[2] -ceq $File) { return $Matches[1] } }
+            return ''
+        }
+        $isLink = { param([string]$Path) [bool]((Get-Item -LiteralPath $Path -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) }
+        Write-Text $cfg (& $linksConfig 'links')
+        Invoke-FetchOnly
+        if ($fileLink) {
+            $cached = "$root\cache\links\$(& $linksEntry 'check.cmd')\check.cmd"
+            Test-Equal 'local link: what it points to is cached, not the link' 'True' ([string]((Test-Path -LiteralPath $cached -PathType Leaf) -and -not (& $isLink $cached)))
+            Test-Equal 'local link: it runs from the cache' 'linked: succeeded|metric linked 1' (Invoke-Run 'linked')
+        }
+        Test-Equal 'local link: a file in a linked directory runs' 'rel: succeeded|metric release 1' (Invoke-Run 'rel')
+        # The file the link points to changes, and the other link is moved.
+        $lrev = Get-Revision
+        if ($fileLink) {
+            Write-Text "$root\outside\payload.cmd" "@echo off`necho metric linked 9`n"
+            Test-Equal 'pinned link: the verified copy runs, before any fetch' 'linked: succeeded|metric linked 1' (Invoke-Run 'linked')
+        }
+        [System.IO.Directory]::Delete("$root\links\current", $false)
+        [void](New-TestLink "$root\links\current" "$root\links\v2" -Directory)
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        if ($fileLink) {
+            Test-Equal 'pinned link: the change is logged' 'yes' (Test-InFiles "$root\logs\jobs\vigil_fetch" 'check.cmd no longer matches its sha256')
+            Test-Equal 'pinned link: the verified copy runs, after a fetch' 'linked: succeeded|metric linked 1' (Invoke-Run 'linked')
+        }
+        Test-Equal 'moved link: a new revision' 'True' ([string]((Get-Revision) -cne $lrev))
+        Test-Equal 'moved link: what it now points to runs' 'rel: succeeded|metric release 2' (Invoke-Run 'rel')
+        # A link that points nowhere: the copy fails and names the link, and
+        # the last verified copy stays in use. (A loop of links is not tried
+        # here: robocopy follows one until Windows refuses the path, or the
+        # source's timeout.)
+        $lrev = Get-Revision
+        [void](New-Item -ItemType Directory -Force -Path "$root\outside\nothing")
+        [void](New-TestLink "$root\links\dangling" "$root\outside\nothing" -Directory)
+        [System.IO.Directory]::Delete("$root\outside\nothing", $false)
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'dangling link: the fetch fails, and names it' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*links\\dangling'))
+        Test-Equal 'dangling link: revision unchanged' $lrev (Get-Revision)
+        [System.IO.Directory]::Delete("$root\links\dangling", $false)
+        # A source that is itself a link to a directory is copied the same way.
+        Write-Text "$root\links\more.txt" "more`n"
+        [void](New-TestLink "$root\linked-source" "$root\links" -Directory)
+        Write-Text $cfg (& $linksConfig 'linked-source')
+        Invoke-FetchOnly
+        $cached = "$root\cache\links\$(& $linksEntry 'current/rel.cmd')"
+        Test-Equal 'linked source: cached as a directory, not a link' 'True' ([string]((Test-Path -LiteralPath "$cached\more.txt" -PathType Leaf) -and -not (& $isLink $cached)))
+        # The links go before the root is removed: Windows PowerShell follows
+        # one when it removes a tree.
+        foreach ($l in @("$root\linked-source", "$root\links\current")) { try { [System.IO.Directory]::Delete($l, $false) } catch { } }
+    }
 
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"

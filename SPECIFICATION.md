@@ -730,7 +730,7 @@ run_at    = 06:00
 | --- | --- |
 | `git` | A commit or a tag in `ref`. A tag is held to the commit it first named: if the tag is later moved, the fetcher keeps that commit and logs `W_TAG_MOVED` at each check until `ref` is changed. Only a commit can never be moved. A branch follows the branch: changes are picked up every `check_every`, and the script is reported as unpinned (`W_SCRIPT_UNPINNED`) unless the job sets `sha256`. |
 | `https`, `sftp` | The job's `sha256`, required: these sources have no versions. |
-| `local` | The job's `sha256` if set; otherwise changes in the directory are picked up every `check_every`, and the script is reported as unpinned. |
+| `local` | The job's `sha256` if set; otherwise changes in the directory, and in what its symbolic links point to (§16.5), are picked up every `check_every`, and the script is reported as unpinned. |
 
 A job's `sha256` always wins: if the content in its source changes, the new content is rejected and the last verified copy keeps running until the digest is updated (§16.5).
 
@@ -1887,7 +1887,7 @@ A job pinned by `sha256` whose source now holds other content keeps its last ver
 | `git` | `git fetch` of the needed refs into a bare mirror (`cache/<source>/repo.git`), then `git archive` of the commit into `cache/<source>/<commit>/`. Nothing is checked out in the mirror, so no repository hook, filter or submodule ever runs. A tree containing a symbolic link that points outside it is rejected. Credentials come from the service account's Git credential helper or SSH key; Vigil never passes a token on a command line or in a URL. |
 | `https` | `curl` on Linux and macOS, with the authentication header passed on stdin (`curl -K -`); .NET's `HttpWebRequest` on Windows. Certificate verification is never disabled, and redirects are not followed, so none can lead to plain HTTP. A script is fetched once: its `sha256` names it, and a cached copy that verifies is never fetched again. |
 | `sftp` | The OpenSSH `sftp` client in batch mode with `BatchMode=yes` and `StrictHostKeyChecking=yes`: the server's host key must already be in the service account's `known_hosts`, so a first connection can never silently trust an impostor. Like `https`, a script is fetched once. |
-| `local` | A copy from the directory (`cp -R`; `robocopy` on Windows), so a job never runs a file directly from a share that may change or disappear under it. |
+| `local` | A copy of the directory (`cp -RL`; `robocopy` on Windows), so a job never runs a file directly from a share that may change or disappear under it. Symbolic links are followed, the directory's own included, and the copy holds what they point to: a link out of the directory is a snapshot like any file, covered by the entry's digest and by a job's `sha256`, and a link moved to another target is a change like any other. A link that points nowhere fails the fetch, which names it; so does a link back into its own tree on Linux and macOS. |
 
 On Windows, `git archive` writes a zip file, which .NET unpacks. Every fetch is bounded by the source's `timeout`, and the fetcher ends the process tree it started at that limit; a fetched configuration file larger than 1 MiB is rejected. A script may be any size, as a local one may. Git is never allowed to stop and ask for a credential.
 

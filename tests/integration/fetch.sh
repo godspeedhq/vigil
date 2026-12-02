@@ -641,6 +641,71 @@ bsha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
 check "byte order mark: the stored copy is the file, byte for byte" "$(sha256_of < "$root/config/vigil.config")" "$(sha256_of < "$root/state/configs/$bsha.config")"
 check "byte order mark: its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
 
+# A local source is copied with what its symbolic links point to (16.5): a
+# link out of the source is a snapshot like any file, and a link moved to
+# another directory is a change like any other.
+mkdir -p "$root/links/v1" "$root/links/v2" "$root/outside"
+printf 'echo "metric linked 1"\n' > "$root/outside/payload.sh"
+printf 'echo "metric release 1"\n' > "$root/links/v1/rel.sh"
+printf 'echo "metric release 2"\n' > "$root/links/v2/rel.sh"
+ln -s "$root/outside/payload.sh" "$root/links/check.sh" 2>/dev/null
+ln -s v1 "$root/links/current" 2>/dev/null
+if [ ! -L "$root/links/check.sh" ] || [ ! -L "$root/links/current" ]; then
+    # Git Bash copies where it cannot link.
+    printf '  SKIP  local links: no symbolic links here\n'
+else
+    link_sha=$(sha256_of < "$root/outside/payload.sh")
+    # $1: the source's directory.
+    links_config() {
+        base_config
+        printf '[source.links]\ntype = local\npath = %s\ncheck_every = 1s\n\n' "$1"
+        printf '[job.linked]\nsource    = links\nfile      = check.sh\nsha256    = %s\nrun_every = 3650d\n\n' "$link_sha"
+        printf '[job.rel]\nsource    = links\nfile      = current/rel.sh\nrun_every = 3650d\n'
+    }
+    # The cache entry the record names for file $1 of the source.
+    links_entry() { sed -n "s|^script *= *links \([^ ]*\) [^ ]* $1\$|\1|p" "$root/state/config.active"; }
+    links_config links > "$root/config/vigil.config"
+    fetch_only
+    cached=$root/cache/links/$(links_entry check.sh)/check.sh
+    check "local link: what it points to is cached, not the link" yes "$([ -f "$cached" ] && [ ! -L "$cached" ] && echo yes || echo no)"
+    check "local link: it runs from the cache" 'linked: succeeded|metric linked 1' "$(run linked)"
+    check "local link: a file in a linked directory runs" 'rel: succeeded|metric release 1' "$(run rel)"
+    # The file the link points to changes, and the other link is moved.
+    lrev=$(revision)
+    printf 'echo "metric linked 9"\n' > "$root/outside/payload.sh"
+    check "pinned link: the verified copy runs, before any fetch" 'linked: succeeded|metric linked 1' "$(run linked)"
+    rm "$root/links/current"
+    ln -s v2 "$root/links/current"
+    sleep 1
+    fetch_only
+    check "pinned link: the change is logged" yes "$(yes_no grep -rq 'check.sh no longer matches its sha256' "$root/logs/jobs/vigil_fetch")"
+    check "pinned link: the verified copy runs, after a fetch" 'linked: succeeded|metric linked 1' "$(run linked)"
+    check "moved link: a new revision" yes "$([ "$(revision)" != "$lrev" ] && echo yes || echo no)"
+    check "moved link: what it now points to runs" 'rel: succeeded|metric release 2' "$(run rel)"
+    # A link that points nowhere, then a loop of links: the copy fails and
+    # names the link, and the last verified copy stays in use.
+    lrev=$(revision)
+    ln -s "$root/outside/nothing" "$root/links/dangling"
+    sleep 1
+    fetch_only
+    check "dangling link: the fetch fails, and names it" yes "$([ "$(fetch_status)" = failed ] && fetch_reason | grep -q 'source.links: cannot copy .*links/dangling' && echo yes || echo no)"
+    check "dangling link: revision unchanged" "$lrev" "$(revision)"
+    rm "$root/links/dangling"
+    ln -s .. "$root/links/v1/up"
+    sleep 1
+    fetch_only
+    check "link loop: the fetch fails, and names it" yes "$([ "$(fetch_status)" = failed ] && fetch_reason | grep -q 'source.links: cannot copy .*links/v1/up' && echo yes || echo no)"
+    check "link loop: the last verified copy still runs" 'rel: succeeded|metric release 2' "$(run rel)"
+    rm "$root/links/v1/up"
+    # A source that is itself a link to a directory is copied the same way.
+    printf 'more\n' > "$root/links/more.txt"
+    ln -s "$root/links" "$root/linked-source"
+    links_config linked-source > "$root/config/vigil.config"
+    fetch_only
+    cached=$root/cache/links/$(links_entry current/rel.sh)
+    check "linked source: cached as a directory, not a link" yes "$([ -f "$cached/more.txt" ] && [ ! -L "$cached" ] && echo yes || echo no)"
+fi
+
 if [ "$fail" -gt 0 ]; then
     printf '\nfetch log:\n'
     cat "$root/logs/jobs/vigil_fetch/"*.log 2>/dev/null | tail -40

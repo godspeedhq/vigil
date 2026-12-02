@@ -392,6 +392,12 @@ _vigil_fetch_git() {
 
 # local: a copy of the directory, so a job never runs a file from a share
 # that may change under it. The entry is named by the copy's contents.
+# Symbolic links are followed (-L), the directory's own included: the copy
+# holds what they point to, as robocopy's does on Windows. A link out of the
+# source is then a snapshot like any file, covered by the entry's digest,
+# and a link moved to another target is a change like any other. A link
+# that points nowhere, or back into its own tree, fails the copy: cp names
+# it.
 _vigil_fetch_local() {
     local dir=$_vfs_path tree="$_vf_st/tree" rc digest
     case $dir in /*) ;; *) dir="$_vw_root/$dir" ;; esac
@@ -400,7 +406,7 @@ _vigil_fetch_local() {
         return 1
     fi
     rm -rf "$tree"
-    _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" cp -R "$dir" "$tree"
+    _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" cp -RL "$dir" "$tree"
     rc=$?
     if [ "$rc" -eq 124 ]; then
         _vf_why="timed out after $_vfs_timeout"
