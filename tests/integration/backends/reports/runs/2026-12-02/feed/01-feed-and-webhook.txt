@@ -1,0 +1,121 @@
+$ vigil precheck
+Configuration <root>/config/vigil.config
+  no problems
+
+Checks
+  ok    job.backup_check
+  ok    job.disk_space
+  ok    backend.alerts: endpoint env:ALERTS_WEBHOOK_URL
+  ok    data format: 1
+  ok    state directory: <root>/state
+  ok    log directory: <root>/logs
+  ok    spool directory: <root>/spool
+
+precheck passed
+
+$ sed -n "/backend.changes/,/^\[job.disk/p" config/vigil.config
+; Atom 1.0 (RFC 4287): RSS readers open it too
+[backend.changes]
+type = feed
+
+[backend.alerts]
+type     = webhook
+endpoint = env:ALERTS_WEBHOOK_URL
+
+[job.backup_check]
+file      = scripts/backup_check.sh
+run_every = 1h
+backends  = changes, alerts
+
+
+== seven runs
+run backup_check exits 0  ->  feed entries: 0   webhook posts: 0
+run backup_check exits 0  ->  feed entries: 0   webhook posts: 0
+run backup_check exits 2  ->  feed entries: 1   webhook posts: 1
+run backup_check exits 2  ->  feed entries: 1   webhook posts: 1
+run disk_space   exits 1  ->  feed entries: 2   webhook posts: 1
+run disk_space   exits 2  ->  feed entries: 2   webhook posts: 1
+run backup_check exits 0  ->  feed entries: 3   webhook posts: 2
+
+$ ls -l feed/
+-rw-r--r--. 1840 changes.atom
+
+$ cat feed/changes.atom
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:uuid:dfcb1a8f-aa0b-8cf0-8e85-6c49d6a632da</id>
+  <title>Vigil: demo on fedora</title>
+  <subtitle>When a job&apos;s run ends differently from its last one (changes)</subtitle>
+  <updated>2026-12-02T09:39:06Z</updated>
+  <author><name>Vigil</name></author>
+  <generator uri="https://github.com/godspeedhq/vigil">Vigil</generator>
+  <entry>
+    <id>urn:uuid:75b3e89c-03af-8ba9-8b2c-d4466547a673</id>
+    <title>backup_check on fedora is now succeeded, was failed</title>
+    <updated>2026-12-02T09:39:06Z</updated>
+    <category term="succeeded"/>
+    <content type="html">job: backup_check&lt;br&gt;
+host: fedora&lt;br&gt;
+instance: demo&lt;br&gt;
+outcome: succeeded&lt;br&gt;
+previous: failed&lt;br&gt;
+run id: 20261202T093905Z-495080&lt;br&gt;
+time: 2026-12-02T09:39:06Z</content>
+  </entry>
+  <entry>
+    <id>urn:uuid:c43bb8eb-7349-82c8-95c2-a365dd0e3ba2</id>
+    <title>disk_space on fedora is now failed (exit code 1)</title>
+    <updated>2026-12-02T09:39:02Z</updated>
+    <category term="failed"/>
+    <content type="html">job: disk_space&lt;br&gt;
+host: fedora&lt;br&gt;
+instance: demo&lt;br&gt;
+outcome: failed&lt;br&gt;
+exit code: 1&lt;br&gt;
+run id: 20261202T093902Z-494181&lt;br&gt;
+time: 2026-12-02T09:39:02Z</content>
+  </entry>
+  <entry>
+    <id>urn:uuid:7df1d57b-239e-8b7c-af4c-b24508ffdac6</id>
+    <title>backup_check on fedora is now failed (exit code 2), was succeeded</title>
+    <updated>2026-12-02T09:38:58Z</updated>
+    <category term="failed"/>
+    <content type="html">job: backup_check&lt;br&gt;
+host: fedora&lt;br&gt;
+instance: demo&lt;br&gt;
+outcome: failed&lt;br&gt;
+previous: succeeded&lt;br&gt;
+exit code: 2&lt;br&gt;
+run id: 20261202T093858Z-490860&lt;br&gt;
+time: 2026-12-02T09:38:58Z</content>
+  </entry>
+</feed>
+
+$ cat state/backends/changes.jobs
+disk_space failed
+backup_check succeeded
+
+$ python3 -c "...xml.etree: is it Atom?"
+root: {http://www.w3.org/2005/Atom}feed
+title: Vigil: demo on fedora
+  2026-12-02T09:39:06Z succeeded backup_check on fedora is now succeeded, was failed
+  2026-12-02T09:39:02Z failed    disk_space on fedora is now failed (exit code 1)
+  2026-12-02T09:38:58Z failed    backup_check on fedora is now failed (exit code 2), was succeeded
+
+== the sender stops right after writing the feed (VIGIL_FAULT=feed.after_write)
+run backup_check exits 2  ->  feed entries: 4   webhook posts: 2
+  still queued for changes: 3
+$ vigil supervise --once   (the next tick reads the same batch again)
+  feed entries: 4   webhook posts: 3   still queued for changes: 0   entry ids: 4 distinct
+
+== entries = 2
+run backup_check exits 0  ->  feed entries: 2   webhook posts: 4
+  <title>Vigil: demo on fedora</title>
+    <title>backup_check on fedora is now succeeded, was failed</title>
+    <title>backup_check on fedora is now failed (exit code 2), was succeeded</title>
+
+== what the webhook received
+  vigil: backup_check on fedora is now failed (exit code 2), was succeeded
+  vigil: backup_check on fedora is now succeeded, was failed
+  vigil: backup_check on fedora is now failed (exit code 2), was succeeded
+  vigil: backup_check on fedora is now succeeded, was failed
