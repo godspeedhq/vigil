@@ -276,6 +276,7 @@ function Get-VigilKeyType {
             if ($Key -ceq 'type') { $t = 'backend_type' }
             elseif ($Key -ceq 'enabled') { $t = 'bool' }
             elseif ($Key -ceq 'timeout') { $t = 'dur' }
+            elseif ($Key -ceq 'header_name') { $t = 'header_name' }
             # Any backend key that looks like a credential is treated as one, so a key
             # added for a new backend is protected without anyone remembering to list it.
             elseif ($credential -ccontains $Key -or $Key -cmatch '(_secret|_key|_token|_password)$') {
@@ -463,6 +464,18 @@ function Test-VigilValue {
                 $r.Code = $a.Code; $r.Message = $a.Message
             }
             else { $r.Code = 'E_URL'; $r.Message = "'$Key' must start with https://" }
+        }
+        'webhook_url' {
+            # A URL as log_url, or an env:, secret: or store: reference to one.
+            if ($Value -cmatch '^https?://') {
+                if ($Value.StartsWith('https://', [System.StringComparison]::Ordinal)) { $a = Test-VigilUrlAuthority $Value.Substring(8) 'https'; $r.Code = $a.Code; $r.Message = $a.Message }
+                elseif ($Value -cmatch '^http://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)') { $a = Test-VigilUrlAuthority $Value.Substring(7) 'https'; $r.Code = $a.Code; $r.Message = $a.Message }
+                else { $r.Code = 'E_URL'; $r.Message = "'$Key' must start with https://" }
+            }
+            else {
+                $c = Test-VigilSecretRef -Key $Key -Value $Value -AllowStore $true -Stores $Ctx.Stores
+                $r.Code = $c.Code; $r.Message = $c.Message
+            }
         }
         'runner_ref' {
             if (-not $Ctx.Runners.Contains($Value)) {
@@ -813,8 +826,11 @@ function Test-VigilConfig {
         $seen = New-VigilNameSet @()
         $tagKeys = New-VigilNameSet @()
         $envNames = New-VigilNameSet @()
-        $has = @{ file = $false; run_every = $false; run_at = $false; run_on_days = $false; cron = $false; command = $false; type = $false; sha256 = $false; config_file = $false; release_url = $false; release_path = $false; release_header_name = $false; release_header_value = $false }
+        $has = @{ file = $false; run_every = $false; run_at = $false; run_on_days = $false; cron = $false; command = $false; type = $false; sha256 = $false; endpoint = $false; config_file = $false; release_url = $false; release_path = $false; release_header_name = $false; release_header_value = $false }
         $cronLine = ''; $cronValue = ''
+        # A backend's type, by its first 'type' or its name (15.3).
+        $bType = ''
+        if ($kind -ceq 'backend') { $bType = Get-VigilFirstValue $Parsed $sec 'type'; if (-not $bType) { $bType = $sub } }
 
         while ($e -lt $count -and $entries[$e].Section -ceq $name) {
             $key = $entries[$e].Key
@@ -845,6 +861,9 @@ function Test-VigilConfig {
             }
             else {
                 $kt = Get-VigilKeyType -Kind $kind -Key $key -JobSource $ctx.JSource
+                # A webhook's endpoint is its URL, or a reference to one, since a
+                # chat tool's webhook URL carries its secret (15.3).
+                if ($bType -ceq 'webhook' -and $key -ceq 'endpoint') { $kt.Type = 'webhook_url' }
             }
 
             # The checks below run in order and stop at the first that fails, so a key
@@ -1056,6 +1075,10 @@ function Test-VigilConfig {
             'backend' {
                 if (-not $has.type -and $Script:VigilBackendTypes -cnotcontains $sub) {
                     & $report $sline 'E_BACKEND_TYPE' "[$name] needs 'type': '$sub' is not a backend type"
+                }
+                # A webhook needs somewhere to post (15.3).
+                elseif ($bType -ceq 'webhook' -and -not $has.endpoint) {
+                    & $report $sline 'E_KEY_REQUIRED' "[$name] needs 'endpoint'"
                 }
             }
         }

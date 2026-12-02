@@ -660,7 +660,14 @@ function Invoke-VigilLogs {
         $ck = & $ckPath $File
         $c = & $ckRead $ck
         $offset = $c.Offset
-        if ($c.State -ceq 'bad') { & $gap 'checkpoint_reset' 0 $File }
+        if ($c.State -ceq 'bad') {
+            & $gap 'checkpoint_reset' 0 $File
+            # Deleted, so the checkpoint written next is a new file: File.Replace
+            # would keep the old one's ACL, and a checkpoint this account cannot
+            # read would send the file from its start on every run (backlog 76).
+            # bash's rename gives a new file as it is.
+            try { [System.IO.File]::Delete($ck) } catch { }
+        }
         elseif ($c.State -ceq 'ok') {
             # Nothing changed: the file need not even be opened.
             if ($Size -eq $c.Size -and $offset -ge $Size) { return $true }

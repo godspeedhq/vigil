@@ -444,3 +444,217 @@ vigil_backend_send() {
     _vh_resp=''
     [ -z "$_vb_why" ]
 }
+
+# vigil_webhook_send <root> <name> <state file> <event file>...
+# The webhook backend (15.3): a JSON POST when a job's run ends differently
+# from its last one. The run's outcome is the line straight after
+# "<m>.runs", where the supervisor reads it too (11.3); in a run's own file
+# only the first, since the job's own lines follow it. The first run seen for
+# a job is posted only when it did not succeed. Each job's last outcome is
+# kept in the state file, saved after each post, so a batch sent again never
+# posts the same change twice. Sets _vb_sent, _vb_drops and, on failure,
+# _vb_why; returns 1 when the batch is to be tried again.
+vigil_webhook_send() {
+    local root=$1 name=$2 sfile=$3 url='' hname='' hvalue='' ca='' timeout=10 i end f stem run line next m kind outcome
+    local job host inst code epoch prev prevline t k v text body time state='' resolved=0 wurl='' whost='' wmeta=0
+    shift 3
+    _vb_sent=0
+    _vb_why=''
+    _vb_drops=''
+    vigil_config_section "backend.$name"
+    if [ "$VIGIL_CFG_SEC" -ge 0 ]; then
+        i=${VIGIL_CFG_SEC_FIRST[$VIGIL_CFG_SEC]}
+        end=$((i + VIGIL_CFG_SEC_COUNT[VIGIL_CFG_SEC]))
+        while [ "$i" -lt "$end" ]; do
+            case ${VIGIL_CFG_KEY[$i]} in
+                endpoint) url=${VIGIL_CFG_VALUE[$i]} ;;
+                header_name) hname=${VIGIL_CFG_VALUE[$i]} ;;
+                header_value) hvalue=${VIGIL_CFG_VALUE[$i]} ;;
+                ca_file) ca=${VIGIL_CFG_VALUE[$i]} ;;
+                timeout) _vigil_wk_secs "${VIGIL_CFG_VALUE[$i]}"; timeout=$_vw_secs ;;
+            esac
+            i=$((i + 1))
+        done
+    fi
+    case $ca in '' | /*) ;; *) ca=$root/$ca ;; esac
+    # Each job's last outcome: "<job> <outcome>" lines.
+    if [ -f "$sfile" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            [[ $line =~ ^[a-z0-9_]+\ [a-z_]+$ ]] && state=$state$line$_vigil_backend_nl
+        done < "$sfile"
+    fi
+    for f in "$@"; do
+        [ -f "$f" ] || continue
+        stem=${f##*/}
+        stem=${stem%.events}
+        run=''
+        if [[ $stem =~ ^[0-9]+-([a-z0-9_]+)-(.+)$ ]]; then
+            case ${BASH_REMATCH[1]} in vigil_*) ;; *) run=${BASH_REMATCH[2]} ;; esac
+        fi
+        prevline=''
+        while IFS= read -r line || [ -n "$line" ]; do
+            next=$prevline
+            prevline=$line
+            # The pair: "<m>.runs ... count" then the outcome of <m>.
+            set -f
+            set -- $next
+            set +f
+            [ "$#" -ge 4 ] && [ "$4" = count ] || continue
+            case $2 in *.runs) m=${2%.runs} ;; *) continue ;; esac
+            set -f
+            set -- $line
+            set +f
+            [ "$#" -ge 4 ] || continue
+            case $2 in "$m".*) kind=${2#"$m".} ;; *) continue ;; esac
+            case $kind in
+                succeeded) outcome=succeeded ;;
+                warnings) outcome=warning ;;
+                failures) outcome=failed ;;
+                timeouts) outcome=timed_out ;;
+                crashes) outcome=crashed ;;
+                *) continue ;;
+            esac
+            epoch=$1
+            shift 4
+            job='' host='' inst='' code=''
+            for t in "$@"; do
+                k=${t%%=*}
+                v=${t#*=}
+                case $k in job) job=$v ;; host) host=$v ;; instance) inst=$v ;; exit_code) code=$v ;; esac
+            done
+            if [ -n "$job" ]; then
+                if ! _vigil_webhook_change; then
+                    _vigil_webhook_save
+                    return 1
+                fi
+            fi
+            [ -n "$run" ] && break
+        done < "$f"
+    done
+    _vigil_webhook_save
+    return 0
+}
+
+# One run's outcome, from vigil_webhook_send's variables: posted when it
+# differs from the job's last one. Returns 1 when the post failed.
+_vigil_webhook_change() {
+    prev=''
+    while IFS=' ' read -r k v; do
+        [ "$k" = "$job" ] && prev=$v
+    done <<EOF
+$state
+EOF
+    [ "$prev" = "$outcome" ] && return 0
+    if [ -z "$prev" ] && [ "$outcome" = succeeded ]; then
+        _vigil_webhook_set
+        return 0
+    fi
+    if [ "$resolved" = 0 ]; then
+        # Resolved once, and only when there is something to post.
+        _vigil_webhook_target || return 1
+        resolved=1
+    fi
+    _vigil_sched_format "$epoch" utc
+    time=$_vs_text
+    text="vigil: $job on $host is now $outcome"
+    [ -n "$code" ] && text="$text (exit code $code)"
+    [ -n "$prev" ] && text="$text, was $prev"
+    _vigil_json_quote "$text"; body="{\"text\":$_vh_enc,\"content\":$_vh_enc,\"vigil\":{"
+    _vigil_json_quote "$inst"; body="$body\"instance\":$_vh_enc,"
+    _vigil_json_quote "$host"; body="$body\"host\":$_vh_enc,"
+    _vigil_json_quote "$job"; body="$body\"job\":$_vh_enc,"
+    _vigil_json_quote "$outcome"; body="$body\"outcome\":$_vh_enc,"
+    _vigil_json_quote "$prev"; body="$body\"previous\":$_vh_enc,"
+    _vigil_json_quote "$code"; body="$body\"exit_code\":$_vh_enc,"
+    _vigil_json_quote "$run"; body="$body\"run_id\":$_vh_enc,"
+    _vigil_json_quote "$time"; body="$body\"time\":$_vh_enc}}"
+    _vh_body=$body
+    _vigil_http_send "$timeout" POST "$wurl" "$ca" "$wmeta"
+    i=$?
+    _vh_body=''
+    if [ "$i" -ne 0 ]; then
+        case $_vh_fail in
+            nocurl) _vb_why='curl is not installed' ;;
+            cafile) _vb_why="cannot read ca_file $ca" ;;
+            resolve) _vb_why="cannot resolve $whost" ;;
+            connect) _vb_why="cannot connect to $whost" ;;
+            timeout) _vb_why="no answer from $whost within ${timeout}s" ;;
+            untrusted) _vb_why="the certificate of $whost is not trusted" ;;
+            tls) _vb_why="no secure connection to $whost" ;;
+            *) _vb_why="the request to $whost failed" ;;
+        esac
+        return 1
+    fi
+    case $_vh_status in
+        2??) _vb_sent=$((_vb_sent + 1)) ;;
+        # Malformed or too large: sending it again cannot succeed.
+        400 | 413) _vb_drops="$_vb_drops${_vb_drops:+$_vigil_backend_nl}rejected 1" ;;
+        401 | 403) _vb_why="permission denied (HTTP $_vh_status)"; return 1 ;;
+        *) _vb_why="HTTP $_vh_status from $whost"; return 1 ;;
+    esac
+    _vh_resp=''
+    _vigil_webhook_set
+    _vigil_webhook_save
+}
+
+# The job's last outcome is now $outcome, in $state.
+_vigil_webhook_set() {
+    local rest='' k v
+    while IFS=' ' read -r k v; do
+        [ -n "$k" ] && [ "$k" != "$job" ] && rest="$rest$k $v$_vigil_backend_nl"
+    done <<EOF
+$state
+EOF
+    state="$rest$job $outcome$_vigil_backend_nl"
+}
+
+# Writes $state to the state file, atomically.
+_vigil_webhook_save() {
+    mkdir -p "${sfile%/*}" && printf '%s' "$state" > "$sfile.tmp.$$" && mv -f "$sfile.tmp.$$" "$sfile"
+}
+
+# The webhook's URL and headers (15.3), into wurl, whost, wmeta and
+# _vh_headers: url is an https URL, plain http to this host, or a reference
+# to one (env:, secret:, store:), since a chat tool's webhook URL carries its
+# secret; it is never shown. Returns 1 with _vb_why set.
+_vigil_webhook_target() {
+    wurl=$url
+    if [ -z "$wurl" ]; then
+        _vb_why="the backend needs 'endpoint'"
+        return 1
+    fi
+    case $wurl in
+        http://* | https://*) ;;
+        *)
+            if ! vigil_secret_resolve "$root" "$wurl"; then
+                _vb_why="endpoint $url: $VIGIL_SECRET_WHY"
+                return 1
+            fi
+            wurl=$VIGIL_SECRET_VALUE
+            VIGIL_SECRET_VALUE=''
+            case $wurl in *[[:cntrl:]]*) _vb_why="endpoint $url: contains a control character"; wurl=''; return 1 ;; esac
+            ;;
+    esac
+    whost=${wurl#*://}
+    whost=${whost%%/*}
+    whost=${whost%%\?*}
+    wmeta=0
+    case $wurl in
+        https://*) ;;
+        http://localhost | http://localhost[:/]* | http://127.0.0.1 | http://127.0.0.1[:/]* | 'http://[::1]' | 'http://[::1]'[:/]*) wmeta=1 ;;
+        *) _vb_why='endpoint must be https (plain http only to this host)'; return 1 ;;
+    esac
+    case $whost in *@*) _vb_why='endpoint must not hold credentials'; return 1 ;; esac
+    _vh_headers=('Content-Type: application/json')
+    if [ -n "$hname" ]; then
+        if ! vigil_secret_resolve "$root" "$hvalue"; then
+            _vb_why="header_value $hvalue: $VIGIL_SECRET_WHY"
+            return 1
+        fi
+        case $VIGIL_SECRET_VALUE in
+            *[[:cntrl:]]*) VIGIL_SECRET_VALUE=''; _vb_why="header_value $hvalue: contains a control character"; return 1 ;;
+        esac
+        _vh_headers[1]="$hname: $VIGIL_SECRET_VALUE"
+        VIGIL_SECRET_VALUE=''
+    fi
+}

@@ -27,7 +27,7 @@
 #>
 
 $Script:VigilSendBatch = 500
-$Script:VigilSendTypes = @('file', 'datadog', 'otel', 'splunk')
+$Script:VigilSendTypes = @('file', 'datadog', 'otel', 'splunk', 'webhook')
 # An HTTP backend's request: at most this many bytes of events, so the body
 # stays within Datadog's 500 KB, and at most this many requests per run.
 $Script:VigilSendHttpBytes = 160000
@@ -261,6 +261,23 @@ function Invoke-VigilSend {
         if ($epoch -lt $next) { continue }
         $type = Get-VigilConfigValue $parsed "backend.$b" 'type' $b
 
+        if ($type -ceq 'webhook') {
+            # A post on each job's change of outcome (15.3), batches of the
+            # oldest files, until the queue is empty or a post fails.
+            for ($n = 0; $n -lt $Script:VigilSendHttpRequests; $n++) {
+                # Assigned first: piping the call would pass its array as one item.
+                $all = & $sorted $q '*.events'
+                $batch = @($all | Select-Object -First $Script:VigilSendBatch)
+                if ($batch.Count -eq 0) { break }
+                $r = Send-VigilWebhook -Root $Root -Parsed $parsed -Name $b -Events $batch -StateFile (Join-Path $Ctx.State "backends\$b.jobs")
+                foreach ($d in $r.Drops) { $sp = $d.IndexOf(' '); & $dropn $b $d.Substring(0, $sp) ([long]$d.Substring($sp + 1)) }
+                if (-not $r.Ok) { & $backoff $b $r.Why; break }
+                Invoke-VigilFault 'sender.after_send'
+                foreach ($f in $batch) { [System.IO.File]::Delete($f) }
+                if ([System.IO.File]::Exists($sfile)) { [System.IO.File]::Delete($sfile) }
+            }
+            continue
+        }
         if ($type -cne 'file') {
             # HTTP: batches of at most VigilSendHttpBytes, oldest first, until
             # the queue is empty, a request fails or VigilSendHttpRequests

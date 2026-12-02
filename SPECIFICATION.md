@@ -1586,7 +1586,7 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 | `gcp` | Cloud Monitoring `timeSeries.create` | metadata server or service-account key | Planned |
 | `newrelic` | Metric API | license key | Planned |
 | `dynatrace` | Metrics ingest line protocol | API token | Planned |
-| `webhook` | Generic JSON POST | optional header | Planned |
+| `webhook` | JSON POST when a job's outcome changes | optional header | Built |
 
 **File backend.** Writes one Prometheus text file, `path` (default `metrics/vigil.prom` under the install root), for node_exporter's or windows_exporter's textfile collector. The file holds the current value of every series, so it stays small however long Vigil runs:
 
@@ -1635,6 +1635,30 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 
 - Names keep their dots. Each event carries `metric_name`, `_value` and `metric_type` (`gauge` or `count`, as Splunk has no type of its own) in `fields`, with the tags as dimensions. The `host` tag becomes the event's host. A tag whose name Splunk keeps for itself gets the prefix `tag_` (§13.4.2).
 
+**Webhook backend** (`type = webhook`). Not a metrics backend: it tells someone when a job's runs change. When a run ends differently from the job's last run, it sends one JSON POST to `endpoint`. For example, when a job that succeeded fails, and when it succeeds again. A job failing every minute posts once, not every minute. It is how someone who runs Vigil only to run their scripts, with no monitoring stack, is told that one has started failing.
+
+| Key | Description |
+| --- | --- |
+| `endpoint` | Required. The URL to post to, or a secret reference to it (§6.5): a chat tool's webhook URL carries its secret, so `env:`, `secret:` and `store:` are accepted and the URL is never shown. |
+| `header_name`, `header_value` | An optional header sent with each post, its value a secret reference (§6.5), for a receiver that wants a token. |
+| `timeout` | Each request's limit. Default `10s`. |
+| `ca_file` | A CA to trust instead of the system's. |
+
+- **What counts:** a run's outcome: `succeeded`, `warning` (Nagios), `failed`, `timed_out` or `crashed`. It is read from the line straight after `<m>.runs` in its spool file, where the supervisor reads it too (§11.3), never from a line the job printed. Vigil's own counters (`missed`, `abandoned_launches`) are not runs and are not posted. Which jobs a webhook hears about is each job's `backends` key, as for any backend (§6.6).
+- **When:** a post when the outcome differs from the job's last one: `failed` after `succeeded`, `succeeded` after `failed`, `timed_out` after `failed`. Nothing when it is the same. The first run seen for a job (a webhook just added, a new job) is posted only if it did not succeed, so adding a webhook never announces every healthy job. Each job's last outcome is kept in `state/backends/<name>.jobs`, saved after each post, so a batch sent again never posts the same change twice.
+- **The body:** `text` and `content` hold the same sentence for a person (Slack, Mattermost and Google Chat show `text`; Discord shows `content`), and `vigil` holds the details as strings, `""` where there is none:
+
+  ```json
+  {"text":"vigil: backup_check on fedora is now failed (exit code 2), was succeeded",
+   "content":"vigil: backup_check on fedora is now failed (exit code 2), was succeeded",
+   "vigil":{"instance":"fedora","host":"fedora","job":"backup_check","outcome":"failed",
+            "previous":"succeeded","exit_code":"2","run_id":"20261201T120000Z-1234-5",
+            "time":"2026-12-01T12:00:03Z"}}
+  ```
+
+- **Delivery:** as every HTTP backend's, below: queued in the spool, sent by the sender, retried with backoff, never delaying a run. A post that fails leaves its run's events queued and the job's last outcome unchanged, so the change is posted once the receiver is back. 400 and 413 drop that post, counted with `reason=rejected`.
+- **A receiver down for longer than `[spool] max_age`** (default `6h`): its queued runs are dropped, counted with `reason=too_old` (§4.5), and the changes they held are never posted. The job's last outcome stays what was last posted, so the next run that differs from it is posted: the current state arrives late, the changes in between are lost. Set `max_age` longer, or `0s`, to keep them through a longer outage.
+
 **All HTTP backends:**
 
 - `https` only, with certificate verification never disabled. The one exception is a collector on the same host: `http://localhost`, `http://127.0.0.1` and `http://[::1]` may use plain http, since the request never leaves the machine; it never goes through a proxy. An endpoint with credentials in it (`https://user:pass@…`) is refused.
@@ -1643,7 +1667,7 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 - Responses: any 2xx is accepted. 400 and 413 mean the batch can never be accepted; it is dropped and counted with `reason=rejected`, never retried. 401 and 403 are reported as permission denied; they and every other failure (no answer, 429, 5xx) leave the batch queued and back the backend off (§4.5).
 - Events that are not valid (a damaged spool file) are dropped and counted with `reason=invalid`.
 
-**Implemented so far:** `file`, `datadog`, `otel` and `splunk`. Events for an enabled backend of any other type are not queued; they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
+**Implemented so far:** `file`, `datadog`, `otel`, `splunk` and `webhook`. Events for an enabled backend of any other type are not queued; they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
 
 ### 15.4 Platform Notes
 

@@ -172,6 +172,9 @@ jobs:
       - name: metrics backends (/bin/bash)
         if: matrix.part == 'engine'
         run: /bin/bash tests/integration/backends.sh
+      - name: webhook backend (/bin/bash)
+        if: matrix.part == 'engine'
+        run: /bin/bash tests/integration/webhook.sh
       - name: packs (/bin/bash)
         if: matrix.part == 'engine'
         run: /bin/bash tests/integration/pack.sh
@@ -591,6 +594,9 @@ jobs:
       - name: metrics backends
         if: matrix.part == 'packs'
         run: ./tests/integration/Backends.ps1
+      - name: webhook backend
+        if: matrix.part == 'packs'
+        run: ./tests/integration/Webhook.ps1
       - name: packs
         if: matrix.part == 'packs'
         run: ./tests/integration/Pack.ps1

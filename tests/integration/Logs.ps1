@@ -355,8 +355,11 @@ forward_output = false
     [void](& icacls.exe $ck /deny "$([Environment]::UserName):(RD)" 2>&1)
     Invoke-Forward
     Test-Equal 'checkpoint unreadable: sent again' 'True' ([string]((Get-Received 'hello from chatty') -cne '0'))
-    # File.Replace keeps the old file's ACL, so the new checkpoint is denied
-    # too: given back here.
+    # Written anew, not over the old one: File.Replace would have kept its
+    # ACL, and the file would be sent from its start on every run (backlog 76).
+    $readable = try { [void][System.IO.File]::ReadAllText($ck); $true } catch { $false }
+    Test-Equal 'checkpoint unreadable: written anew' 'True' ([string]$readable)
+    # Given back all the same, so a failure here does not spill into the rest.
     [void](& icacls.exe $ck /reset 2>&1)
 
     # A forwarder state with failures and next_try that are not numbers: read

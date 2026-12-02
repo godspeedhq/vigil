@@ -241,6 +241,9 @@ Stop-Process -Id $holders['v'].Id -Force
 Start-Sleep -Seconds 1
 Invoke-Tick
 Invoke-Tick
+# Two ticks can both come before v's next slot (2s apart) on a fast
+# machine: ticked until a later run has written its state, 10 at most.
+for ($i = 0; $i -lt 10 -and (Get-StateValue (Join-Path $root 'state\jobs\v.state') 'run_id') -like '*9-v'; $i++) { Start-Sleep -Seconds 1; Invoke-Tick }
 Test-Equal 'v: concluded once, not again when its worker lets go' '1' "$(([regex]::Matches((Get-SupervisorLog), 'job v: run 20260101T000000Z-9-v crashed')).Count)"
 Test-Equal 'v: its state is a later run''s' 'False' "$((Get-StateValue (Join-Path $root 'state\jobs\v.state') 'run_id') -like '*9-v')"
 Test-Equal 'v: the token and its mark gone once let go' '' ((@(Get-ChildItem -LiteralPath $locks -Filter 'v.20260101T000000Z-9-v.*' | ForEach-Object Name)) -join ' ')
