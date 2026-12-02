@@ -1,0 +1,51 @@
+$ sed -n "/backend.changes/,/^grace/p" config/vigil.config
+[backend.changes]
+type = feed
+; written where the web server already serves from
+path = /srv/www/vigil/changes.atom
+
+[job.nightly]
+file        = scripts/nightly.sh
+run_every   = 1h
+exit_codes  = nagios
+max_runtime = 3s
+grace       = 1s
+
+== one job, every outcome
+exits 0         nightly: succeeded in 0s                       entries: 0
+exits 1         nightly: warning (exit code 1) in 0s           entries: 1
+exits 1 again   nightly: warning (exit code 1) in 0s           entries: 1
+exits 2         nightly: failed (exit code 2) in 0s            entries: 2
+hangs           nightly: timed_out (stopped after max_runtime 3s) in 5s entries: 3
+exits 3         nightly: unknown (exit code 3) in 0s           entries: 4
+exits 2         nightly: failed (exit code 2) in 0s            entries: 4
+exits 0         nightly: succeeded in 0s                       entries: 5
+
+== the feed, read as a list
+  succeeded nightly on fedora is now succeeded, was failed
+  failed    nightly on fedora is now failed (exit code 3), was timed_out
+  timed_out nightly on fedora is now timed_out, was failed
+  failed    nightly on fedora is now failed (exit code 2), was warning
+  warning   nightly on fedora is now warning, was succeeded
+
+== a quiet day
+exits 0         nightly: succeeded in 0s                       entries: 5
+exits 0         nightly: succeeded in 0s                       entries: 5
+exits 0         nightly: succeeded in 0s                       entries: 5
+  modified before: 2026-12-02 10:11:58.791232580 +0000
+  modified after:  2026-12-02 10:11:58.791232580 +0000
+
+== published from a web folder
+$ curl -sI http://127.0.0.1:8799/vigil/changes.atom
+HTTP/1.0 200 OK
+Content-type: application/atom+xml
+Content-Length: 2763
+$ curl -s http://127.0.0.1:8799/vigil/changes.atom | grep -c "<entry>"
+5
+
+== how big does it get? 60 changes, the default 50 kept
+  60 changes in 56s
+  entries in the feed: 50
+  kept in state/backends/changes.feed: 50 lines
+  feed size: 23679 bytes
+  entry ids, distinct: 50
