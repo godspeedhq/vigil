@@ -87,19 +87,19 @@ $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 
 # Get-Json <path>: the page as objects; 'down' when Jenkins does not answer
 # (a reading), 'forbidden' when this user may not read it; exits 1 when it
-# answers wrong, saying why.
+# answers wrong, saying why, with up 0 unless up was said already.
 function Get-Json([string]$path) {
     try { $r = Invoke-WebRequest -Uri ($url + $path) -Headers $headers -UseBasicParsing -TimeoutSec 60 }
     catch {
         $resp = $_.Exception.Response
         if (-not $resp) { return 'down' }
         $code = [int]$resp.StatusCode
-        if ($code -eq 401) { Write-Output 'metric up 0'; [Console]::Error.WriteLine('plugins: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong'); exit 1 }
+        if ($code -eq 401) { if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine('plugins: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong'); exit 1 }
         if ($code -eq 403) { return 'forbidden' }
         if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine("plugins: $url$path answered HTTP $code"); exit 1
     }
     if (-not $r.Headers['X-Jenkins']) {
-        Write-Output 'metric up 0'; [Console]::Error.WriteLine("plugins: $url answers, but not as Jenkins (no X-Jenkins header)"); exit 1
+        if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine("plugins: $url answers, but not as Jenkins (no X-Jenkins header)"); exit 1
     }
     $script:jenkinsVersion = [string]$r.Headers['X-Jenkins']
     return ($r.Content | ConvertFrom-Json)
