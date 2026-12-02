@@ -583,6 +583,8 @@ stored=$root/state/configs/$csha.config
 cp "$stored" "$root/stored.whole"
 fetches() { cat "$root"/logs/jobs/vigil_fetch/*.log 2>/dev/null | grep -c ' run start$'; }
 activated() { sed -n 's/^activated_epoch *= *//p' "$root/state/config.active"; }
+# How many times the supervisor has said a copy is damaged.
+said() { cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -c 'is damaged (its content does not match its name)'; }
 check "stored copy: activated, and its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
 n=$(fetches)
 was=$(activated)
@@ -590,7 +592,7 @@ was=$(activated)
 check "emptied copy: vigil run refuses, as with no configuration" yes "$(vigil run kept 2>&1 | grep -q 'no configuration is active yet' && echo yes || echo no)"
 tick
 check "emptied copy: not taken for the configuration" yes "$(yes_no grep -q '^  waiting for the first fetch$' "$root/logs/supervisor/jobs.log")"
-check "emptied copy: the supervisor says so" yes "$(cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -q 'is damaged (its content does not match its name)' && echo yes || echo no)"
+check "emptied copy: the supervisor says so" 1 "$(said)"
 check "emptied copy: a fetch is made at once" "$((n + 1))" "$(fetches)"
 check "emptied copy: the fetch writes it again" "$csha" "$(sha256_of < "$stored")"
 check "emptied copy: the fetcher says so" yes "$(yes_no grep -rq 'was damaged (its content did not match its name)' "$root/logs/jobs/vigil_fetch")"
@@ -610,9 +612,9 @@ mv "$root/lib.away" "$root/lib"
 
 # Cut short where its sources and jobs begin, under a supervisor that keeps
 # running, and with no fetcher to write it again (one is made to look under
-# way). It is not taken for the configuration, and it is loaded at the next
-# tick once it is whole again: here put back by hand, as a copy that had
-# only been misread would be.
+# way). It is not taken for the configuration, it is said once however many
+# ticks pass, and it is loaded at the next tick once it is whole again: here
+# put back by hand, as a copy that had only been misread would be.
 # Waits (up to 60s) for jobs.log to hold a line matching $1.
 jobs_log() {
     local i=0
@@ -625,6 +627,7 @@ rm -f "$root/logs/supervisor/jobs.log"
 "$BASH" "$vigil_cmd" --root "$root" supervise > /dev/null 2>&1 &
 sup_pid=$!
 check "cut copy: a running supervisor does not take it for the configuration" yes "$(jobs_log '^  waiting for the first fetch$')"
+sleep 2
 cp "$root/stored.whole" "$stored"
 check "cut copy: it is loaded at the next tick once it is whole again" yes "$(jobs_log '^  kept: next ')"
 kill -TERM "$sup_pid" 2>/dev/null
@@ -632,6 +635,7 @@ wait "$sup_pid" 2>/dev/null
 sup_pid=''
 rm -f "$root/state/locks/vigil_fetch.held.launch"
 settle
+check "cut copy: said once, however many ticks it waited" 2 "$(said)"
 
 # A configuration that begins with a byte order mark is kept as it is, byte
 # for byte: its name is the digest of its content.

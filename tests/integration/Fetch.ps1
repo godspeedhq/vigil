@@ -105,6 +105,8 @@ function Wait-JobsLog {
     return [string]((Get-JobsLog) -cmatch $Pattern)
 }
 function Get-SupervisorLog { (Get-ChildItem -LiteralPath (Join-Path $root 'logs\supervisor') -Filter '*-*.log' -ErrorAction SilentlyContinue | ForEach-Object { Read-Log $_.FullName }) -join '' }
+# How many times the supervisor has said a copy is damaged.
+function Get-Said { [string]([regex]::Matches((Get-SupervisorLog), 'is damaged \(its content does not match its name\)')).Count }
 # How many times the fetcher has run.
 function Get-Fetches {
     @(Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\vigil_fetch') -Filter '*.log' -ErrorAction SilentlyContinue |
@@ -613,7 +615,7 @@ static class Git {
     Test-Equal 'emptied copy: vigil run refuses, as with no configuration' 'True' ([string](((Invoke-Vigil @('run', 'kept')).Output -join ' ').Contains('no configuration is active yet')))
     Invoke-Tick
     Test-Equal 'emptied copy: not taken for the configuration' 'True' ([string]((Get-JobsLog) -cmatch '(?m)^  waiting for the first fetch\r?$'))
-    Test-Equal 'emptied copy: the supervisor says so' 'True' ([string](Get-SupervisorLog).Contains('is damaged (its content does not match its name)'))
+    Test-Equal 'emptied copy: the supervisor says so' '1' (Get-Said)
     Test-Equal 'emptied copy: a fetch is made at once' ([string]($n + 1)) ([string](Get-Fetches))
     Test-Equal 'emptied copy: the fetch writes it again' $csha (Get-Sha $stored)
     Test-Equal 'emptied copy: the fetcher says so' 'yes' (Test-InFiles "$root\logs\jobs\vigil_fetch" 'was damaged (its content did not match its name)')
@@ -633,21 +635,24 @@ static class Git {
 
     # Cut short where its sources and jobs begin, under a supervisor that
     # keeps running, and with no fetcher to write it again (one is made to
-    # look under way). It is not taken for the configuration, and it is
-    # loaded at the next tick once it is whole again: here put back by hand,
-    # as a copy that had only been misread would be.
+    # look under way). It is not taken for the configuration, it is said once
+    # however many ticks pass, and it is loaded at the next tick once it is
+    # whole again: here put back by hand, as a copy that had only been
+    # misread would be.
     Write-Text $stored ($keptConfig.Substring(0, $keptConfig.IndexOf('[source.lib]')))
     Write-Text "$root\state\locks\vigil_fetch.held.launch" "[launch]`njob           = vigil_fetch`nrun_id        = held`nlaunch_epoch  = $([DateTimeOffset]::Now.ToUnixTimeSeconds() + 3600)`n"
     Remove-Item -LiteralPath "$root\logs\supervisor\jobs.log" -ErrorAction SilentlyContinue
     $sup = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise')
     Test-Equal 'cut copy: a running supervisor does not take it for the configuration' 'True' (Wait-JobsLog '(?m)^  waiting for the first fetch\r?$')
+    Start-Sleep -Seconds 2
     # The supervisor may be reading it at this moment.
     for ($i = 0; $i -lt 20; $i++) { try { [System.IO.File]::WriteAllBytes($stored, $whole); break } catch { Start-Sleep -Milliseconds 200 } }
     Test-Equal 'cut copy: it is loaded at the next tick once it is whole again' 'True' (Wait-JobsLog '(?m)^  kept: next ')
     Remove-Item -LiteralPath "$root\state\locks\vigil_fetch.held.launch" -ErrorAction SilentlyContinue
     Stop-Supervisor $sup
     $sup = $null
+    Test-Equal 'cut copy: said once, however many ticks it waited' '2' (Get-Said)
 
     # A configuration that begins with a byte order mark is kept as it is,
     # byte for byte: its name is the digest of its content.
