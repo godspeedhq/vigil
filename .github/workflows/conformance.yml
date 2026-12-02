@@ -175,6 +175,9 @@ jobs:
       - name: webhook backend (/bin/bash)
         if: matrix.part == 'engine'
         run: /bin/bash tests/integration/webhook.sh
+      - name: feed backend (/bin/bash)
+        if: matrix.part == 'engine'
+        run: /bin/bash tests/integration/feed.sh
       - name: packs (/bin/bash)
         if: matrix.part == 'engine'
         run: /bin/bash tests/integration/pack.sh
@@ -597,6 +600,9 @@ jobs:
       - name: webhook backend
         if: matrix.part == 'packs'
         run: ./tests/integration/Webhook.ps1
+      - name: feed backend
+        if: matrix.part == 'packs'
+        run: ./tests/integration/Feed.ps1
       - name: packs
         if: matrix.part == 'packs'
         run: ./tests/integration/Pack.ps1

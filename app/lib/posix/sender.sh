@@ -21,7 +21,8 @@
 #     and _vw_root, _vw_statedir, _vw_spooldir, _vw_host and _vw_os set.
 #     Returns 0, or 1 with _vw_reason set when a backend failed.
 #
-# Backend types implemented so far: file, datadog, otel and splunk. Events for a
+# Backend types implemented so far: file, datadog, otel, splunk, webhook and
+# feed. Events for a
 # backend of any other type are not queued; they are counted as dropped
 # with reason=not_implemented, so the spool never fills with events that
 # cannot be sent.
@@ -30,7 +31,7 @@
 # backends.sh.
 
 VIGIL_SEND_BATCH=500
-VIGIL_SEND_TYPES=' file datadog otel splunk webhook '
+VIGIL_SEND_TYPES=' file datadog otel splunk webhook feed '
 # An HTTP backend's request: at most this many bytes of events, so the body
 # stays within Datadog's 500 KB, and at most this many requests per run.
 VIGIL_SEND_HTTP_BYTES=160000
@@ -230,10 +231,11 @@ EOF
     done
 }
 
-# Delivers webhook backend $1 (15.3): batches of the oldest files, until the
-# queue is empty, a post fails or VIGIL_SEND_HTTP_REQUESTS batches were read.
+# Delivers webhook or feed backend $1, of type $2 (15.3): batches of the
+# oldest files, until the queue is empty, a post or the feed's file fails, or
+# VIGIL_SEND_HTTP_REQUESTS batches were read.
 _vigil_send_webhook() {
-    local b=$1 q="$_sd_be/$1" requests=0 f reason count
+    local b=$1 type=$2 q="$_sd_be/$1" requests=0 f reason count ok
     local -a batch
     while [ "$requests" -lt "$VIGIL_SEND_HTTP_REQUESTS" ]; do
         batch=()
@@ -244,7 +246,13 @@ _vigil_send_webhook() {
         done
         [ "${#batch[@]}" -gt 0 ] || return 0
         requests=$((requests + 1))
-        if ! vigil_webhook_send "$_vw_root" "$b" "$_vw_statedir/backends/$b.jobs" "${batch[@]}"; then
+        ok=0
+        if [ "$type" = feed ]; then
+            vigil_feed_send "$_vw_root" "$b" "$_vw_statedir" "${batch[@]}" || ok=1
+        else
+            vigil_webhook_send "$_vw_root" "$b" "$_vw_statedir/backends/$b.jobs" "${batch[@]}" || ok=1
+        fi
+        if [ "$ok" -ne 0 ]; then
             while read -r reason count; do
                 [ -n "$reason" ] && _vigil_send_dropn "$b" "$reason" "$count"
             done <<EOF
@@ -277,8 +285,8 @@ _vigil_send_deliver() {
     # has its own queue and its own state file.
     [ "$_sd_epoch" -lt "$next" ] && return 0
     _vigil_wk_get "backend.$b" type "$b"
-    if [ "$_vw_value" = webhook ]; then
-        _vigil_send_webhook "$b"
+    if [ "$_vw_value" = webhook ] || [ "$_vw_value" = feed ]; then
+        _vigil_send_webhook "$b" "$_vw_value"
         return 0
     fi
     if [ "$_vw_value" != file ]; then

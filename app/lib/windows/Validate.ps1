@@ -39,7 +39,7 @@
 $Script:VigilBackendTypes = @(
     'file', 'datadog', 'otel', 'prometheus', 'victoriametrics', 'influxdb', 'splunk',
     'graphite', 'statsd', 'elasticsearch', 'opensearch', 'azuremonitor', 'cloudwatch',
-    'gcp', 'newrelic', 'dynatrace', 'webhook')
+    'gcp', 'newrelic', 'dynatrace', 'webhook', 'feed')
 # Tags Vigil sets itself (14.6), so a configured tag can never collide with
 # one of them.
 $Script:VigilReservedTags = @('host', 'os', 'instance', 'job', 'label', 'uom', 'exit_code')
@@ -343,6 +343,11 @@ function Test-VigilValue {
             }
             elseif ($Type -ceq 'dur' -and $Value -cmatch $re.ZeroDur) {
                 $r.Code = 'E_DURATION'; $r.Message = "'$Key' must be greater than zero"
+            }
+        }
+        'feed_entries' {
+            if ($Value -cnotmatch $re.Int -or $Value -cmatch $re.Zero -or [int]$Value -gt 1000) {
+                $r.Code = 'E_INTEGER'; $r.Message = "'$Key' must be a whole number from 1 to 1000: $Value"
             }
         }
         { $_ -ceq 'int' -or $_ -ceq 'int1' } {
@@ -864,6 +869,8 @@ function Test-VigilConfig {
                 # A webhook's endpoint is its URL, or a reference to one, since a
                 # chat tool's webhook URL carries its secret (15.3).
                 if ($bType -ceq 'webhook' -and $key -ceq 'endpoint') { $kt.Type = 'webhook_url' }
+                # A feed keeps its newest entries, at most 1000 (15.3).
+                if ($bType -ceq 'feed' -and $key -ceq 'entries') { $kt.Type = 'feed_entries' }
             }
 
             # The checks below run in order and stop at the first that fails, so a key

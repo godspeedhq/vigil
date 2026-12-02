@@ -20,7 +20,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
-> **Status: 1.5 (1.5.7, released 2026-12-01).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook that says when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
+> **Status: 1.5 (1.5.8, released 2026-12-02).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook and an RSS/Atom feed that say when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
 
 ---
 
@@ -863,6 +863,16 @@ The outcomes are a run's own: `succeeded`, `warning`, `failed`, `timed_out` and 
 | Microsoft Teams | ❌ **Not supported yet.** Teams' old Office 365 connectors are being retired, and its Workflows expect an Adaptive Card, which this body isn't. A Teams workflow with its own HTTP trigger can read `text` from the body, but we haven't tested that. And at work, check with your IT admin first: many organisations block workflows that accept requests from anyone. On the work account we tried, Teams' own "Send webhook alerts to a chat" was created but never ran: *"Suspended: Workflow cannot run because it's blocked by your organisation's data policy."* |
 
 If you try one we haven't, we'd like to hear how it went.
+
+**Or a feed you subscribe to.** Where nothing may post out, or webhooks are blocked, a **`feed`** backend writes the same changes to a file instead: an RSS/Atom feed that a feed reader subscribes to. Vigil sends nothing anywhere and runs no web server; you choose how the file is published (a web server, a file share, or a reader on the same machine).
+
+```ini
+[backend.changes]
+; an Atom feed: RSS readers open it too
+type = feed
+```
+
+It's written to `feed/changes.atom` (`feed/<backend name>.atom`; set `path` to change it), keeps the newest 50 entries (`entries`, from 1 to 1000), and follows the webhook's rules: an entry when a job's run ends differently from its last one, a healthy job's first run says nothing, and the same job's `backends` key chooses which jobs it hears about. Each entry's title is the same sentence, `backup_check on fedora is now failed (exit code 2), was succeeded`, with the outcome as its category and the details below it, a line each. Atom is the one format written: RSS readers open it too. Tested on Linux, macOS and Windows that the file is well-formed Atom with everything the standard requires, and that an entry is never written twice; and in a real reader, Thunderbird, which listed the entries newest first with the sentence as each one's subject. Other readers aren't tested yet.
 
 ---
 

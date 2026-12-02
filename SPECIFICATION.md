@@ -1566,7 +1566,7 @@ Every request has a timeout. Retries are bounded with backoff. Delivery is from 
 
 ### 15.3 Types: Built and Planned
 
-Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are planned: their rows say what they would speak. A configuration may name one, but nothing is sent to it: its events are counted as dropped with `reason=not_implemented` (below).
+Built, and described below: `file`, `datadog`, `otel`, `splunk`, `webhook` and `feed`. The rest are planned: their rows say what they would speak. A configuration may name one, but nothing is sent to it: its events are counted as dropped with `reason=not_implemented` (below).
 
 | Type | Protocol | Auth | Status |
 | --- | --- | --- | --- |
@@ -1587,6 +1587,7 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 | `newrelic` | Metric API | license key | Planned |
 | `dynatrace` | Metrics ingest line protocol | API token | Planned |
 | `webhook` | JSON POST when a job's outcome changes | optional header | Built |
+| `feed` | Atom feed on local disk, when a job's outcome changes | none | Built |
 
 **File backend.** Writes one Prometheus text file, `path` (default `metrics/vigil.prom` under the install root), for node_exporter's or windows_exporter's textfile collector. The file holds the current value of every series, so it stays small however long Vigil runs:
 
@@ -1660,6 +1661,27 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 - **A receiver down for longer than `[spool] max_age`** (default `6h`): its queued runs are dropped, counted with `reason=too_old` (§4.5), and the changes they held are never posted. The job's last outcome stays what was last posted, so the next run that differs from it is posted: the current state arrives late, the changes in between are lost. Set `max_age` longer, or `0s`, to keep them through a longer outage.
 - **Receivers:** tested against a generic JSON receiver only (`tests/integration/webhook.sh`, `Webhook.ps1`). Slack, Mattermost and Discord are expected to work and are not yet tested against the real services. Google Chat and Microsoft Teams are not supported yet: Google's APIs usually refuse unknown fields (`content`, `vigil`), a refusal that drops the post (`reason=rejected`), and Teams' Workflows expect an Adaptive Card.
 
+**Feed backend** (`type = feed`). The webhook's changes, written down instead of posted: an Atom feed (RFC 4287) that anyone can subscribe to with a feed reader. Vigil sends nothing anywhere and serves nothing: it writes a file, and publishing it (a web server, a file share, a reader on the same machine) is up to whoever wants it. It suits a machine that may not post out, or an organisation that blocks webhooks.
+
+```ini
+[backend.changes]
+; an Atom feed: RSS readers open it too
+type    = feed
+path    = feed/changes.atom
+entries = 50
+```
+
+| Key | Description |
+| --- | --- |
+| `path` | The file, under the install root unless absolute. Default `feed/<backend name>.atom`. |
+| `entries` | The newest entries kept, from 1 to 1000. Default `50`. |
+
+- **Formats:** Atom 1.0 only, the one format written. RSS 2.0 is not; feed readers ("RSS readers") read Atom as well.
+- **What counts, and when:** exactly as for the webhook, above: an entry when a job's run ends differently from its last one, a job's first run only if it did not succeed, the outcome read where the supervisor reads it (§11.3). Each feed keeps its own last outcomes, in `state/backends/<name>.jobs`, and a job's `backends` key chooses which jobs it hears about.
+- **The file:** the feed's `id` (a `urn:uuid`, fixed for the instance, host and backend), its `title` (`Vigil: <instance> on <host>`), `updated` (the newest entry's time), `author` and `generator`; then the entries, newest first (times are whole seconds, so two runs that end in the same second may come in either order). Each entry: `id`, `title` (the webhook's sentence without its `vigil:` prefix, for example `backup_check on fedora is now failed (exit code 2), was succeeded`), `updated` (when the run ended, UTC), `category` (the outcome), and `content` (`type="html"`) with the details, one per line (`<br>`), since readers run the lines of plain text together: job, host, instance, outcome, previous, exit code, run id and time, a line left out when it is empty.
+- **Never twice:** an entry's id is a UUID (RFC 9562 version 8) made from the instance, host, job, run id, time and outcome, by four FNV-1a hashes of their UTF-8 bytes, the same on both twins. The kept entries are in `state/backends/<name>.feed`; a batch read again (the sender stopped after writing the feed) replaces its entries rather than adding them twice. The feed is written before the outcomes are kept, and both atomically, like the `file` backend's file. Nothing is written when nothing changed and the file is there already.
+- **Delivery:** through the spool like any backend: fanned out to its own queue, never delaying a run, with `max_age` as for the webhook. A file that cannot be written leaves the batch queued and backs the backend off.
+
 **All HTTP backends:**
 
 - `https` only, with certificate verification never disabled. The one exception is a collector on the same host: `http://localhost`, `http://127.0.0.1` and `http://[::1]` may use plain http, since the request never leaves the machine; it never goes through a proxy. An endpoint with credentials in it (`https://user:pass@…`) is refused.
@@ -1668,7 +1690,7 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 - Responses: any 2xx is accepted. 400 and 413 mean the batch can never be accepted; it is dropped and counted with `reason=rejected`, never retried. 401 and 403 are reported as permission denied; they and every other failure (no answer, 429, 5xx) leave the batch queued and back the backend off (§4.5).
 - Events that are not valid (a damaged spool file) are dropped and counted with `reason=invalid`.
 
-**Implemented so far:** `file`, `datadog`, `otel`, `splunk` and `webhook`. Events for an enabled backend of any other type are not queued; they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
+**Implemented so far:** `file`, `datadog`, `otel`, `splunk`, `webhook` and `feed`. Events for an enabled backend of any other type are not queued; they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
 
 ### 15.4 Platform Notes
 

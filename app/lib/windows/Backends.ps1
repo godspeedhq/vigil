@@ -277,8 +277,12 @@ function Send-VigilBackend {
 # is kept in $StateFile, saved after each post, so a batch sent again never
 # posts the same change twice. Returns @{ Ok; Sent; Drops; Why }.
 $Script:VigilWebhookOutcomes = @{ succeeded = 'succeeded'; warnings = 'warning'; failures = 'failed'; timeouts = 'timed_out'; crashes = 'crashed' }
+#
+# With -FeedDir, it is the feed backend instead: each change is written down
+# rather than posted, and the feed written once, from all of them (see
+# Write-VigilFeed), before the outcomes are kept.
 function Send-VigilWebhook {
-    param([string]$Root, $Parsed, [string]$Name, [string[]]$Events, [string]$StateFile)
+    param([string]$Root, $Parsed, [string]$Name, [string[]]$Events, [string]$StateFile, [string]$FeedDir = '', [string]$HostName = '')
     $drops = New-Object System.Collections.Generic.List[string]
     $fail = { param([string]$Why) @{ Ok = $false; Sent = 0; Drops = $drops; Why = $Why } }
     $url = ''; $hname = ''; $hvalue = ''; $ca = ''; $timeout = 10
@@ -333,10 +337,17 @@ function Send-VigilWebhook {
     $q = { param([string]$s) ConvertTo-VigilJsonQuoted $s }
     $target = $null
     $sent = 0
+    $feedNew = New-Object System.Collections.Generic.List[string]
     foreach ($c in $changes) {
         $prev = if ($last.Contains($c.Job)) { $last[$c.Job] } else { '' }
         if ($prev -ceq $c.Outcome) { continue }
         if (-not $prev -and $c.Outcome -ceq 'succeeded') { $last[$c.Job] = $c.Outcome; continue }
+        if ($FeedDir) {
+            # Newest first: a later change in the same second then stays ahead.
+            $feedNew.Insert(0, (ConvertTo-VigilFeedLine $c $prev))
+            $last[$c.Job] = $c.Outcome
+            continue
+        }
         if (-not $target) {
             # Resolved once, and only when there is something to post.
             $target = Resolve-VigilWebhookTarget -Root $Root -Parsed $Parsed -Url $url -HeaderName $hname -HeaderValue $hvalue
@@ -369,8 +380,115 @@ function Send-VigilWebhook {
         $last[$c.Job] = $c.Outcome
         & $save
     }
+    # A feed's file is written before the outcomes are kept: if it cannot be,
+    # the batch is read again later, and its entries' ids keep them single.
+    if ($FeedDir) {
+        $why = Write-VigilFeed -Root $Root -Parsed $Parsed -Name $Name -StateDir $FeedDir -HostName $HostName -New $feedNew
+        if ($why) { return & $fail $why }
+        Invoke-VigilFault 'feed.after_write'
+    }
     & $save
     return @{ Ok = $true; Sent = $sent; Drops = $drops; Why = '' }
+}
+
+# A UUID (RFC 9562 version 8, the variant for an application's own scheme)
+# from $Text: four FNV-1a hashes of its UTF-8 bytes. The same text always
+# gives the same id, on either twin.
+function Get-VigilFeedUuid {
+    param([string]$Text)
+    $hex = ''
+    foreach ($n in 1..4) {
+        $h = [uint64]2166136261
+        foreach ($b in [System.Text.Encoding]::UTF8.GetBytes("${n}:$Text")) {
+            $h = (($h -bxor [uint64]$b) * [uint64]16777619) % [uint64]4294967296
+        }
+        $hex += $h.ToString('x8')
+    }
+    $v = (([Convert]::ToInt32($hex.Substring(16, 1), 16) -band 3) -bor 8).ToString('x')
+    return "$($hex.Substring(0, 8))-$($hex.Substring(8, 4))-8$($hex.Substring(13, 3))-$v$($hex.Substring(17, 3))-$($hex.Substring(20, 12))"
+}
+
+# One change as the feed keeps it: tab-separated id, epoch, time, job, host,
+# instance, outcome, previous, exit code, run id, title.
+function ConvertTo-VigilFeedLine {
+    param($C, [string]$Prev)
+    $time = [DateTimeOffset]::FromUnixTimeSeconds([long]$C.Epoch).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+    $t = "$($C.Job) on $($C.Host) is now $($C.Outcome)"
+    if ($C.ExitCode) { $t += " (exit code $($C.ExitCode))" }
+    if ($Prev) { $t += ", was $Prev" }
+    $id = Get-VigilFeedUuid "$($C.Instance) $($C.Host) $($C.Job) $($C.RunId) $($C.Epoch) $($C.Outcome)"
+    return (@($id, $C.Epoch, $time, $C.Job, $C.Host, $C.Instance, $C.Outcome, $Prev, $C.ExitCode, $C.RunId, $t) -join "`t")
+}
+
+# The feed backend's file (15.3): an Atom feed (RFC 4287) at 'path' (default
+# feed/<name>.atom). Atom is the one feed format written: RSS readers open it
+# too. RSS 2.0 is not written. $New joins the newest 'entries' (default 50)
+# kept in <StateDir>\backends\<name>.feed, newest first, a line read again
+# replacing the one kept; both are written atomically. Nothing is written when
+# nothing changed and the feed is there already. Returns '' or why it failed.
+function Write-VigilFeed {
+    param([string]$Root, $Parsed, [string]$Name, [string]$StateDir, [string]$HostName, $New)
+    $path = Get-VigilConfigValue $Parsed "backend.$Name" 'path' "feed/$Name.atom"
+    $keep = 50
+    $k = Get-VigilConfigValue $Parsed "backend.$Name" 'entries' '50'
+    if ($k -cmatch '^[0-9]{1,6}$') { $keep = [int]$k }
+    if ($keep -lt 1) { $keep = 1 }
+    if ($keep -gt 1000) { $keep = 1000 }
+    if (-not ($path.StartsWith('/') -or [System.IO.Path]::IsPathRooted($path))) { $path = Join-Path $Root $path }
+    $path = [System.IO.Path]::GetFullPath($path)
+    if ($New.Count -eq 0 -and [System.IO.File]::Exists($path)) { return '' }
+    $kfile = Join-Path $StateDir "backends\$Name.feed"
+    $instance = Get-VigilConfigValue $Parsed 'vigil' 'instance' 'vigil'
+    if (-not $HostName) { $HostName = [System.Net.Dns]::GetHostName() }
+    try {
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $kfile))
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path))
+        # The new entries first, so a line read again replaces the one kept; then
+        # newest first (a stable sort), at most $keep. Only well-formed lines.
+        $lines = New-Object System.Collections.Generic.List[object]
+        $old = if ([System.IO.File]::Exists($kfile)) { [System.IO.File]::ReadAllText($kfile).Split("`n") } else { @() }
+        $i = 0
+        foreach ($l in @($New) + @($old)) {
+            $f = $l.Split("`t")
+            if ($f.Length -ne 11 -or $f[1] -cnotmatch '^[0-9]+$') { continue }
+            $lines.Add([pscustomobject]@{ F = $f; Epoch = [long]$f[1]; Order = $i; Line = $l })
+            $i++
+        }
+        $seen = @{}
+        $kept = New-Object System.Collections.Generic.List[object]
+        foreach ($e in ($lines | Sort-Object -Property @{ Expression = 'Epoch'; Descending = $true }, @{ Expression = 'Order'; Descending = $false })) {
+            if ($seen.ContainsKey($e.F[0])) { continue }
+            $seen[$e.F[0]] = 1
+            if ($kept.Count -lt $keep) { $kept.Add($e) }
+        }
+        $esc = { param([string]$s) [System.Security.SecurityElement]::Escape($s) }
+        $updated = if ($kept.Count -gt 0) { $kept[0].F[2] } else { [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture) }
+        $sb = New-Object System.Text.StringBuilder
+        [void]$sb.Append("<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<feed xmlns=`"http://www.w3.org/2005/Atom`">`n")
+        [void]$sb.Append("  <id>urn:uuid:$(Get-VigilFeedUuid "feed $instance $HostName $Name")</id>`n")
+        [void]$sb.Append("  <title>Vigil: $(& $esc $instance) on $(& $esc $HostName)</title>`n")
+        [void]$sb.Append("  <subtitle>When a job&apos;s run ends differently from its last one ($(& $esc $Name))</subtitle>`n")
+        [void]$sb.Append("  <updated>$updated</updated>`n  <author><name>Vigil</name></author>`n")
+        [void]$sb.Append("  <generator uri=`"https://github.com/godspeedhq/vigil`">Vigil</generator>`n")
+        foreach ($e in $kept) {
+            $f = $e.F
+            # The details as HTML, each on a line, since readers run plain
+            # text's lines together; one that is empty is left out. The HTML
+            # is escaped once more as the element's text.
+            $c = "job: $(& $esc $f[3])<br>`nhost: $(& $esc $f[4])<br>`ninstance: $(& $esc $f[5])<br>`noutcome: $(& $esc $f[6])"
+            if ($f[7]) { $c += "<br>`nprevious: $(& $esc $f[7])" }
+            if ($f[8]) { $c += "<br>`nexit code: $(& $esc $f[8])" }
+            if ($f[9]) { $c += "<br>`nrun id: $(& $esc $f[9])" }
+            [void]$sb.Append("  <entry>`n    <id>urn:uuid:$($f[0])</id>`n    <title>$(& $esc $f[10])</title>`n    <updated>$($f[2])</updated>`n")
+            [void]$sb.Append("    <category term=`"$(& $esc $f[6])`"/>`n    <content type=`"html`">$(& $esc "$c<br>`ntime: $($f[2])")</content>`n  </entry>`n")
+        }
+        [void]$sb.Append("</feed>`n")
+        Write-VigilFileAtomic -Path $kfile -Text (@(foreach ($e in $kept) { "$($e.Line)`n" }) -join '')
+        Write-VigilFileAtomic -Path $path -Text $sb.ToString()
+    } catch {
+        return "cannot write $path"
+    }
+    return ''
 }
 
 # The webhook's URL and headers (15.3): url is an https URL, plain http to
