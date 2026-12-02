@@ -841,7 +841,7 @@ type     = webhook
 endpoint = env:ALERTS_WEBHOOK_URL
 ```
 
-The body is JSON. `text` and `content` hold one sentence for a person, which Slack, Mattermost and Google Chat (`text`) and Discord (`content`) show as they are, and `vigil` holds the details for anything else:
+The body is JSON. `text` and `content` hold one sentence for a person, the fields Slack and Mattermost (`text`) and Discord (`content`) read, and `vigil` holds the details for anything else:
 
 ```json
 {"text":"vigil: backup_check on fedora is now failed (exit code 2), was succeeded",
@@ -852,6 +852,17 @@ The body is JSON. `text` and `content` hold one sentence for a person, which Sla
 ```
 
 The outcomes are a run's own: `succeeded`, `warning`, `failed`, `timed_out` and `crashed`. A job's first run is posted only if it didn't succeed, so adding a webhook doesn't announce every healthy job. A chat tool's webhook URL holds its secret, so `endpoint` can be an `env:`, `secret:` or `store:` reference, and it is never shown. `header_name` and `header_value` add a header for a receiver that wants a token. A job's `backends` key chooses which jobs a webhook hears about. A webhook that's down is retried like any backend, and the change is posted once it's back. If it stays down for longer than `[spool] max_age` (`6h` by default), the changes it missed are dropped, counted with `reason=too_old`, and never posted. The next run that differs from what was last posted is still posted, so you learn the current state, late, without the changes in between. Set `max_age` longer, or `0s`, to keep them through a longer outage.
+
+**Which receivers work.** What we have tested, and what we haven't yet:
+
+| Receiver | Status |
+| --- | --- |
+| Any HTTP endpoint that accepts a JSON POST (your own service, an automation tool) | ✅ **Tested and supported.** On Linux, macOS and Windows (PowerShell 5.1 and 7), against a local listener: the body, the header, posting on a change only, retrying while it's down and posting once when it's back, and refusing a bad `endpoint`. Also tested beside a Datadog backend and a second webhook, each taken down in turn. |
+| Slack, Mattermost, Discord | 🟡 **Expected to work, not yet tested against the real services.** The body carries the field each one reads (`text`, or `content` for Discord). |
+| Google Chat | ❌ **Not supported yet.** Not tested, and Google's APIs usually refuse a body with fields they don't know (`content`, `vigil`). A refused post (HTTP 400) is dropped and counted with `reason=rejected`, so nothing would arrive. |
+| Microsoft Teams | ❌ **Not supported yet.** Teams' old Office 365 connectors are being retired, and its Workflows expect an Adaptive Card, which this body isn't. A Teams workflow with its own HTTP trigger can read `text` from the body, but we haven't tested that. |
+
+If you try one we haven't, we'd like to hear how it went.
 
 ---
 

@@ -1646,7 +1646,7 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 
 - **What counts:** a run's outcome: `succeeded`, `warning` (Nagios), `failed`, `timed_out` or `crashed`. It is read from the line straight after `<m>.runs` in its spool file, where the supervisor reads it too (§11.3), never from a line the job printed. Vigil's own counters (`missed`, `abandoned_launches`) are not runs and are not posted. Which jobs a webhook hears about is each job's `backends` key, as for any backend (§6.6).
 - **When:** a post when the outcome differs from the job's last one: `failed` after `succeeded`, `succeeded` after `failed`, `timed_out` after `failed`. Nothing when it is the same. The first run seen for a job (a webhook just added, a new job) is posted only if it did not succeed, so adding a webhook never announces every healthy job. Each job's last outcome is kept in `state/backends/<name>.jobs`, saved after each post, so a batch sent again never posts the same change twice.
-- **The body:** `text` and `content` hold the same sentence for a person (Slack, Mattermost and Google Chat show `text`; Discord shows `content`), and `vigil` holds the details as strings, `""` where there is none:
+- **The body:** `text` and `content` hold the same sentence for a person (`text` is the field Slack and Mattermost read, `content` the one Discord reads), and `vigil` holds the details as strings, `""` where there is none:
 
   ```json
   {"text":"vigil: backup_check on fedora is now failed (exit code 2), was succeeded",
@@ -1658,6 +1658,7 @@ Built, and described below: `file`, `datadog`, `otel` and `splunk`. The rest are
 
 - **Delivery:** as every HTTP backend's, below: queued in the spool, sent by the sender, retried with backoff, never delaying a run. A post that fails leaves its run's events queued and the job's last outcome unchanged, so the change is posted once the receiver is back. 400 and 413 drop that post, counted with `reason=rejected`.
 - **A receiver down for longer than `[spool] max_age`** (default `6h`): its queued runs are dropped, counted with `reason=too_old` (§4.5), and the changes they held are never posted. The job's last outcome stays what was last posted, so the next run that differs from it is posted: the current state arrives late, the changes in between are lost. Set `max_age` longer, or `0s`, to keep them through a longer outage.
+- **Receivers:** tested against a generic JSON receiver only (`tests/integration/webhook.sh`, `Webhook.ps1`). Slack, Mattermost and Discord are expected to work and are not yet tested against the real services. Google Chat and Microsoft Teams are not supported yet: Google's APIs usually refuse unknown fields (`content`, `vigil`), a refusal that drops the post (`reason=rejected`), and Teams' Workflows expect an Adaptive Card.
 
 **All HTTP backends:**
 
