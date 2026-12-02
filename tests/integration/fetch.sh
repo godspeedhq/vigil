@@ -34,6 +34,7 @@ pass=0
 fail=0
 mock_pid=''
 sshd_pid=''
+sup_pid=''
 
 check() {
     if [ "$2" = "$3" ]; then
@@ -52,11 +53,9 @@ vigil() {
     "$BASH" "$vigil_cmd" --root "$root" "$@"
 }
 
-# One supervisor tick, then wait (up to 60s) for the fetcher and sender it
-# may have started.
-tick() {
+# Waits (up to 60s) for a fetcher and a sender to finish.
+settle() {
     local i=0
-    vigil supervise --once > /dev/null 2>&1
     while ls "$root/state/locks" 2>/dev/null | grep '^vigil_\(fetch\|sender\)\.' > /dev/null; do
         i=$((i + 1))
         [ "$i" -ge 120 ] && break
@@ -64,10 +63,24 @@ tick() {
     done
 }
 
+# One supervisor tick, then wait for the fetcher and sender it may have
+# started.
+tick() {
+    vigil supervise --once > /dev/null 2>&1
+    settle
+}
+
 # A fetch now, whatever is due, then a tick that loads what it activated.
 fetch() {
     rm -f "$root/state/fetch.next"
     tick
+    tick
+}
+
+# A fetch now, whatever is due, and no more: for checks that read what the
+# fetcher left, or run a job (vigil run reads the activation record itself).
+fetch_only() {
+    rm -f "$root/state/fetch.next"
     tick
 }
 
@@ -97,6 +110,7 @@ publish() {
 cleanup() {
     [ -n "$mock_pid" ] && kill "$mock_pid" 2>/dev/null
     [ -n "$sshd_pid" ] && kill "$sshd_pid" 2>/dev/null
+    [ -n "$sup_pid" ] && kill "$sup_pid" 2>/dev/null
     rm -rf "$root"
 }
 trap cleanup EXIT
@@ -550,6 +564,185 @@ EOF
     [ "$fail" -gt 0 ] && cat "$s/sshd.log"
     unset VIGIL_TEST_SSH_CONFIG
 fi
+
+# A stored configuration is checked against its name (16.5). The copy the
+# activation record names is emptied, as a power cut can leave a file just
+# written (24): it is not taken for the configuration, and a fetch is made
+# at once, whatever its sources' next check, which writes it again.
+mkdir -p "$root/lib"
+printf 'echo "metric kept 8"\n' > "$root/lib/kept.sh"
+kept_config() {
+    base_config
+    printf '[source.lib]\ntype = local\npath = lib\n\n[job.kept]\nsource    = lib\nfile      = kept.sh\nrun_every = 3650d\n'
+}
+kept_config > "$root/config/vigil.config"
+fetch
+rev5=$(revision)
+csha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
+stored=$root/state/configs/$csha.config
+cp "$stored" "$root/stored.whole"
+fetches() { cat "$root"/logs/jobs/vigil_fetch/*.log 2>/dev/null | grep -c ' run start$'; }
+activated() { sed -n 's/^activated_epoch *= *//p' "$root/state/config.active"; }
+# How many times the supervisor has said a copy is damaged.
+said() { cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -c 'is damaged (its content does not match its name)'; }
+check "stored copy: activated, and its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
+n=$(fetches)
+was=$(activated)
+: > "$stored"
+check "emptied copy: vigil run refuses, as with no configuration" yes "$(vigil run kept 2>&1 | grep -q 'no configuration is active yet' && echo yes || echo no)"
+tick
+check "emptied copy: not taken for the configuration" yes "$(yes_no grep -q '^  waiting for the first fetch$' "$root/logs/supervisor/jobs.log")"
+check "emptied copy: the supervisor says so" 1 "$(said)"
+check "emptied copy: a fetch is made at once" "$((n + 1))" "$(fetches)"
+check "emptied copy: the fetch writes it again" "$csha" "$(sha256_of < "$stored")"
+check "emptied copy: the fetcher says so" yes "$(yes_no grep -rq 'was damaged (its content did not match its name)' "$root/logs/jobs/vigil_fetch")"
+check "emptied copy: the activation record is written again" yes "$([ "$(activated)" != "$was" ] && echo yes || echo no)"
+check "emptied copy: the revision is the same" "$rev5" "$(revision)"
+check "emptied copy: its job runs again" 'kept: succeeded|metric kept 8' "$(run kept)"
+# Removed altogether, and the fetch that writes it again fails further on
+# (its source is gone): the copy and its record are written again all the
+# same, so the configuration the record names can be loaded.
+was=$(activated)
+rm -f "$stored" "$root/state/sources/lib.state"
+mv "$root/lib" "$root/lib.away"
+tick
+check "removed copy: the supervisor says so" yes "$(cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -q 'the stored configuration .* is missing' && echo yes || echo no)"
+check "removed copy: written again with its record, though the fetch then failed" "$csha yes failed" "$({ sha256_of < "$stored"; } 2>/dev/null) $([ "$(activated)" != "$was" ] && echo yes || echo no) $(fetch_status)"
+mv "$root/lib.away" "$root/lib"
+
+# Cut short where its sources and jobs begin, under a supervisor that keeps
+# running, and with no fetcher to write it again (one is made to look under
+# way). It is not taken for the configuration, it is said once however many
+# ticks pass, and it is loaded at the next tick once it is whole again: here
+# put back by hand, as a copy that had only been misread would be.
+# Waits (up to 60s) for jobs.log to hold a line matching $1.
+jobs_log() {
+    local i=0
+    while ! grep -q "$1" "$root/logs/supervisor/jobs.log" 2>/dev/null && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+    yes_no grep -q "$1" "$root/logs/supervisor/jobs.log"
+}
+sed '/^\[source\.lib\]/,$d' "$root/config/vigil.config" > "$stored"
+printf '[launch]\njob           = vigil_fetch\nrun_id        = held\nlaunch_epoch  = %s\n' "$(($(date '+%s') + 3600))" > "$root/state/locks/vigil_fetch.held.launch"
+rm -f "$root/logs/supervisor/jobs.log"
+"$BASH" "$vigil_cmd" --root "$root" supervise > /dev/null 2>&1 &
+sup_pid=$!
+check "cut copy: a running supervisor does not take it for the configuration" yes "$(jobs_log '^  waiting for the first fetch$')"
+sleep 2
+cp "$root/stored.whole" "$stored"
+check "cut copy: it is loaded at the next tick once it is whole again" yes "$(jobs_log '^  kept: next ')"
+kill -TERM "$sup_pid" 2>/dev/null
+wait "$sup_pid" 2>/dev/null
+sup_pid=''
+rm -f "$root/state/locks/vigil_fetch.held.launch"
+settle
+check "cut copy: said once, however many ticks it waited" 2 "$(said)"
+
+# A configuration that begins with a byte order mark is kept as it is, byte
+# for byte: its name is the digest of its content.
+{ printf '\357\273\277'; kept_config; } > "$root/config/vigil.config"
+fetch_only
+bsha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
+check "byte order mark: the stored copy is the file, byte for byte" "$(sha256_of < "$root/config/vigil.config")" "$(sha256_of < "$root/state/configs/$bsha.config")"
+check "byte order mark: its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
+
+# A local source is copied with what its symbolic links point to (16.5): a
+# link out of the source is a snapshot like any file, and a link moved to
+# another directory is a change like any other.
+mkdir -p "$root/links/v1" "$root/links/v2" "$root/outside"
+printf 'echo "metric linked 1"\n' > "$root/outside/payload.sh"
+printf 'echo "metric release 1"\n' > "$root/links/v1/rel.sh"
+printf 'echo "metric release 2"\n' > "$root/links/v2/rel.sh"
+ln -s "$root/outside/payload.sh" "$root/links/check.sh" 2>/dev/null
+ln -s v1 "$root/links/current" 2>/dev/null
+if [ ! -L "$root/links/check.sh" ] || [ ! -L "$root/links/current" ]; then
+    # Git Bash copies where it cannot link.
+    printf '  SKIP  local links: no symbolic links here\n'
+else
+    link_sha=$(sha256_of < "$root/outside/payload.sh")
+    # $1: the source's directory.
+    links_config() {
+        base_config
+        printf '[source.links]\ntype = local\npath = %s\ncheck_every = 1s\n\n' "$1"
+        printf '[job.linked]\nsource    = links\nfile      = check.sh\nsha256    = %s\nrun_every = 3650d\n\n' "$link_sha"
+        printf '[job.rel]\nsource    = links\nfile      = current/rel.sh\nrun_every = 3650d\n'
+    }
+    # The cache entry the record names for file $1 of the source.
+    links_entry() { sed -n "s|^script *= *links \([^ ]*\) [^ ]* $1\$|\1|p" "$root/state/config.active"; }
+    links_config links > "$root/config/vigil.config"
+    fetch_only
+    cached=$root/cache/links/$(links_entry check.sh)/check.sh
+    check "local link: what it points to is cached, not the link" yes "$([ -f "$cached" ] && [ ! -L "$cached" ] && echo yes || echo no)"
+    check "local link: it runs from the cache" 'linked: succeeded|metric linked 1' "$(run linked)"
+    check "local link: a file in a linked directory runs" 'rel: succeeded|metric release 1' "$(run rel)"
+    # The file the link points to changes, and the other link is moved.
+    lrev=$(revision)
+    printf 'echo "metric linked 9"\n' > "$root/outside/payload.sh"
+    check "pinned link: the verified copy runs, before any fetch" 'linked: succeeded|metric linked 1' "$(run linked)"
+    rm "$root/links/current"
+    ln -s v2 "$root/links/current"
+    sleep 1
+    fetch_only
+    check "pinned link: the change is logged" yes "$(yes_no grep -rq 'check.sh no longer matches its sha256' "$root/logs/jobs/vigil_fetch")"
+    check "pinned link: the verified copy runs, after a fetch" 'linked: succeeded|metric linked 1' "$(run linked)"
+    check "moved link: a new revision" yes "$([ "$(revision)" != "$lrev" ] && echo yes || echo no)"
+    check "moved link: what it now points to runs" 'rel: succeeded|metric release 2' "$(run rel)"
+    # A link that points nowhere, then a loop of links: the copy fails and
+    # names the link, and the last verified copy stays in use.
+    lrev=$(revision)
+    ln -s "$root/outside/nothing" "$root/links/dangling"
+    sleep 1
+    fetch_only
+    check "dangling link: the fetch fails, and names it" yes "$([ "$(fetch_status)" = failed ] && fetch_reason | grep -q 'source.links: cannot copy .*links/dangling' && echo yes || echo no)"
+    check "dangling link: revision unchanged" "$lrev" "$(revision)"
+    rm "$root/links/dangling"
+    ln -s .. "$root/links/v1/up"
+    sleep 1
+    fetch_only
+    check "link loop: the fetch fails, and names it" yes "$([ "$(fetch_status)" = failed ] && fetch_reason | grep -q 'source.links: cannot copy .*links/v1/up' && echo yes || echo no)"
+    check "link loop: the last verified copy still runs" 'rel: succeeded|metric release 2' "$(run rel)"
+    rm "$root/links/v1/up"
+    # A source that is itself a link to a directory is copied the same way.
+    printf 'more\n' > "$root/links/more.txt"
+    ln -s "$root/links" "$root/linked-source"
+    links_config linked-source > "$root/config/vigil.config"
+    fetch_only
+    cached=$root/cache/links/$(links_entry current/rel.sh)
+    check "linked source: cached as a directory, not a link" yes "$([ -f "$cached/more.txt" ] && [ ! -L "$cached" ] && echo yes || echo no)"
+fi
+
+# Forgetting a source leaves a run in progress its files (16.5): the cache
+# of a source taken out of the configuration stays while any run is in
+# progress, and goes at a later fetch.
+mkdir -p "$root/slow"
+cat > "$root/slow/slow.sh" <<EOF
+i=0
+while [ ! -e "$root/go" ] && [ "\$i" -lt 600 ]; do
+    sleep 0.2
+    i=\$((i + 1))
+done
+cat "\$(dirname "\$0")/data.txt"
+EOF
+printf 'metric beside 9\n' > "$root/slow/data.txt"
+{
+    kept_config
+    printf '\n[source.slow]\ntype = local\npath = slow\n\n[job.slow]\nsource    = slow\nfile      = slow.sh\nrun_every = 3650d\n'
+} > "$root/config/vigil.config"
+fetch_only
+slow_entry=$root/cache/slow/$(sed -n 's/^script *= *slow \([^ ]*\) .*/\1/p' "$root/state/config.active")
+vigil run slow > "$root/slow.out" 2>&1 &
+run_pid=$!
+i=0
+while ! grep -q '^status *= *running' "$root/state/jobs/slow.state" 2>/dev/null && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+kept_config > "$root/config/vigil.config"
+fetch_only
+check "forgotten source: the configuration without it is active" 0 "$(grep -c '^script *= *slow ' "$root/state/config.active")"
+check "forgotten source: its cache stays while a run is in progress" yes "$(yes_no test -f "$slow_entry/data.txt")"
+: > "$root/go"
+wait "$run_pid"
+out=$(cat "$root/slow.out")
+check "forgotten source: the run in progress keeps its files" 'slow: succeeded|metric beside 9' "${out%% in *}|$(grep -h ' out metric ' "$root/logs/jobs/slow/"*.log 2>/dev/null | tail -1 | sed 's/.* out //')"
+fetch_only
+check "forgotten source: forgotten by a later fetch, with its cache" 'no no' "$(yes_no test -e "$root/cache/slow") $(yes_no test -e "$root/state/sources/slow.state")"
 
 if [ "$fail" -gt 0 ]; then
     printf '\nfetch log:\n'

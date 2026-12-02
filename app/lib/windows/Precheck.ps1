@@ -348,6 +348,7 @@ function Invoke-VigilPrecheck {
     if ($env:VIGIL_TEST_NGEN_MISSING) { & $fail 'VIGIL_TEST_NGEN_MISSING is set: the missing native images stand-in is for tests only (22.4.6)' }
     if ($env:VIGIL_TEST_SENDER_BATCH) { & $fail 'VIGIL_TEST_SENDER_BATCH is set: the sender''s shorter wait is for tests only (22.4.8)' }
     if ($env:VIGIL_TEST_SENDER_LIMIT) { & $fail 'VIGIL_TEST_SENDER_LIMIT is set: the sender''s shorter limit is for tests only (22.4.7)' }
+    if ($env:VIGIL_TEST_WRITE_FAIL) { & $fail 'VIGIL_TEST_WRITE_FAIL is set: writes made to fail are for tests only (22.4.10)' }
 
     $out.Add('')
     if ($n.Failed -gt 0) { $out.Add("precheck failed: $($n.Failed) problem(s)") }

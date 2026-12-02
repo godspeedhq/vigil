@@ -104,10 +104,15 @@ _vigil_sup_holds() {
 # never reads half of one. Returns 1 when it could not be written; what was
 # there, if anything, is kept.
 _vigil_sup_marker() {
-    if printf 'term_epoch = %s\n' "$_su_epoch" > "$1.tmp.$$" 2> /dev/null && mv -f "$1.tmp.$$" "$1" 2> /dev/null; then
-        return 0
-    fi
-    rm -f "$1.tmp.$$" 2> /dev/null
+    _vigil_wk_put "$1" "term_epoch = $_su_epoch"$'\n'
+}
+
+# Writes file $2 whole, with $3 in it, and says so in the supervisor's log
+# when it could not be ($1 names what it is). What a write that fails means
+# is the caller's to decide, from the status (21): the tick always goes on.
+_vigil_sup_put() {
+    _vigil_wk_put "$2" "$3" && return 0
+    _vigil_sup_log WARN "$1 could not be written (a full disk?): $2"
     return 1
 }
 
@@ -309,45 +314,67 @@ _vigil_sup_spool() {
 # Records a concluded run whose worker can no longer write (12.3, VIGIL-005):
 # finished (from its spool file), timed_out (its .timeout marker is there) or
 # crashed. Quarantines an unreadable state file first.
+# Returns 1 when the state could not be written (a full disk): the run is
+# then not concluded (21). Nothing is counted or said of its outcome, an
+# unreadable state file is put back, and the caller keeps the run's token,
+# marker and events, so the next tick finds the same evidence and concludes
+# it again (backlog 82).
 _vigil_sup_record() {
-    local job=$1 rid=$2 conclusion=$3 why=${4-} path="$_su_statedir/jobs/$1.state"
+    local job=$1 rid=$2 conclusion=$3 why=${4-} path="$_su_statedir/jobs/$1.state" kind quarantined=''
     if [ "$_ss" = unreadable ]; then
         mkdir -p "$_su_statedir/quarantine"
-        mv -f "$path" "$_su_statedir/quarantine/$job.$_su_epoch.state" 2>/dev/null
-        _vigil_sup_event "$job" state_corrupt 1 count
-        _vigil_sup_log WARN "job $job: unreadable state file quarantined"
+        mv -f "$path" "$_su_statedir/quarantine/$job.$_su_epoch.state" 2>/dev/null &&
+            quarantined="$_su_statedir/quarantine/$job.$_su_epoch.state"
     fi
     _vw_state=()
     _vigil_wk_set schema_version 1
     _vigil_wk_set job "$job"
     _vigil_wk_set run_id "$rid"
     _vigil_wk_set instance "$_su_instance"
-    # A run whose outcome the supervisor records was a run all the same: its
-    # worker, which would have counted it, never got that far (14.2).
-    [ "$conclusion" = finished ] || _vigil_sup_event "$job" runs 1 count
     if [ "$conclusion" = finished ]; then
+        kind=finished
         _vigil_wk_set status "$_su_spool_outcome"
         _vigil_wk_set reason 'reconciled from the spool file'
         _vigil_wk_set spool_file "$_su_spool_file"
-        _vigil_sup_log INFO "job $job: run $rid finished ($_su_spool_outcome), reconciled from its spool file"
     elif [ -f "$_su_statedir/locks/$job.$rid.timeout" ]; then
         # Stopped for max_runtime, and its worker went too.
+        kind=timed_out
         _vigil_wk_set status timed_out
         _vigil_wk_set reason 'stopped after max_runtime; its worker exited without a final state'
-        _vigil_sup_event "$job" timeouts 1 count
-        _vigil_sup_log WARN "job $job: run $rid timed out"
     else
+        kind=crashed
         _vigil_wk_set status crashed
         _vigil_wk_set reason "${why:-worker vanished}"
-        _vigil_sup_event "$job" crashes 1 count
-        _vigil_sup_log WARN "job $job: run $rid crashed: worker vanished without an outcome"
-        _su_crashed="$_su_crashed $job"
     fi
     _vigil_wk_set boot_id "$_ss_boot"
     _vigil_wk_set started_epoch "$_ss_started"
     _vigil_wk_set ended_epoch "$_su_epoch"
     mkdir -p "$_su_statedir/jobs"
-    _vigil_wk_write_state "$path"
+    if ! _vigil_wk_write_state "$path" 2> /dev/null; then
+        [ -z "$quarantined" ] || mv -f "$quarantined" "$path" 2> /dev/null
+        _vigil_sup_log WARN "job $job: run $rid: its outcome ($kind) could not be written (a full disk?); it is concluded again at the next tick"
+        return 1
+    fi
+    if [ -n "$quarantined" ]; then
+        _vigil_sup_event "$job" state_corrupt 1 count
+        _vigil_sup_log WARN "job $job: unreadable state file quarantined"
+    fi
+    # A run whose outcome the supervisor records was a run all the same: its
+    # worker, which would have counted it, never got that far (14.2).
+    [ "$kind" = finished ] || _vigil_sup_event "$job" runs 1 count
+    case $kind in
+        finished) _vigil_sup_log INFO "job $job: run $rid finished ($_su_spool_outcome), reconciled from its spool file" ;;
+        timed_out)
+            _vigil_sup_event "$job" timeouts 1 count
+            _vigil_sup_log WARN "job $job: run $rid timed out"
+            ;;
+        crashed)
+            _vigil_sup_event "$job" crashes 1 count
+            _vigil_sup_log WARN "job $job: run $rid crashed: worker vanished without an outcome"
+            _su_crashed="$_su_crashed $job"
+            ;;
+    esac
+    return 0
 }
 
 # Accounts for job $1's latest run (11.3). Sets _su_active to running when a
@@ -448,7 +475,7 @@ _vigil_sup_account() {
     _vigil_sup_rec_read "$job"
     if [ "$VIGIL_RECOVERY" = uncertain ]; then
         if [ -n "$_rr_resolved_at" ] && [ "$_rr_run_id" = "$rid" ]; then
-            _vigil_sup_resolve "$job" "$rid" "$token"
+            _vigil_sup_resolve "$job" "$rid" "$token" || _vigil_sup_unwritten "$job" "$rid"
             return 0
         fi
         _vigil_sup_policy "$job"
@@ -512,7 +539,13 @@ _vigil_sup_account() {
         finished | crashed)
             if [ "$_ss" != final ]; then
                 [ "$VIGIL_RECOVERY" = finished ] || _su_spool_outcome=''
-                _vigil_sup_record "$job" "$rid" "$VIGIL_RECOVERY"
+                if ! _vigil_sup_record "$job" "$rid" "$VIGIL_RECOVERY"; then
+                    # Not written, not concluded (21): its token and marker
+                    # stay, and with them its events (4.5), so the next tick
+                    # finds what this one found.
+                    _vigil_sup_unwritten "$job" "$rid"
+                    return 0
+                fi
             fi
             [ -n "$token" ] && rm -f "$token"
             rm -f "$_su_statedir/locks/$job.$rid.timeout"
@@ -562,20 +595,13 @@ _vigil_sup_rec_read() {
 # Writes job $1's recovery record: run $2, conclusion $3, reason $4, policy
 # $5, keeping first_seen and any resolution.
 _vigil_sup_rec_write() {
-    local f="$_su_statedir/recovery/$1.recovery"
+    local f="$_su_statedir/recovery/$1.recovery" text
     mkdir -p "$_su_statedir/recovery"
-    {
-        printf '[recovery]\n'
-        printf 'job          = %s\n' "$1"
-        printf 'run_id       = %s\n' "$2"
-        printf 'conclusion   = %s\n' "$3"
-        printf 'reason       = %s\n' "$4"
-        printf 'first_seen   = %s\n' "${_rr_first:-$_su_epoch}"
-        printf 'last_checked = %s\n' "$_su_epoch"
-        printf 'policy       = %s\n' "$5"
-        printf 'resolved_by  = %s\n' "$_rr_resolved_by"
-        printf 'resolved_at  = %s\n' "$_rr_resolved_at"
-    } > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
+    printf -v text '[recovery]\njob          = %s\nrun_id       = %s\nconclusion   = %s\nreason       = %s\nfirst_seen   = %s\nlast_checked = %s\npolicy       = %s\nresolved_by  = %s\nresolved_at  = %s\n' \
+        "$1" "$2" "$3" "$4" "${_rr_first:-$_su_epoch}" "$_su_epoch" "$5" "$_rr_resolved_by" "$_rr_resolved_at"
+    # Not written, the hold is still made, from the evidence, at every tick:
+    # only what the record keeps between ticks is lost (first_seen).
+    _vigil_sup_put "job $1: its recovery record" "$f" "$text"
 }
 
 # Job $1's on_uncertain policy (6.6). Result in _su_policy.
@@ -589,21 +615,36 @@ _vigil_sup_policy() {
     done
 }
 
+# Run $2 of job $1 is over, and its outcome could not be written (21): the
+# job is held, as for an uncertain run, until a tick can write it. A new run
+# started meanwhile would write the job's one state file over the outcome
+# that is still to be recorded.
+_vigil_sup_unwritten() {
+    _su_active=running
+    _su_heldrun=unwritten
+    _su_uncertain="$_su_uncertain$1: run $2 is over, but its outcome could not be written; held until it can be"$'\n'
+    _vigil_sup_event "$1" uncertain 1 gauge
+}
+
 # An operator confirmed with vigil resolve that uncertain run $2 of job $1
 # is over: record it as such and release the hold. Nothing is killed.
+# Returns 1, with everything left as it was, when its outcome could not be
+# written.
 _vigil_sup_resolve() {
     local job=$1 rid=$2 token=$3
     if [ "$_ss" != final ]; then
         if [ "$_su_spool" = yes ]; then
-            _vigil_sup_record "$job" "$rid" finished
+            _vigil_sup_record "$job" "$rid" finished || return 1
         else
             _su_spool_outcome=''
-            _vigil_sup_record "$job" "$rid" crashed "concluded by vigil resolve ($_rr_resolved_by)"
+            _vigil_sup_record "$job" "$rid" crashed "concluded by vigil resolve ($_rr_resolved_by)" || return 1
         fi
     fi
     [ -n "$token" ] && rm -f "$token"
     rm -f "$_su_statedir/locks/$job.$rid.timeout" "$_su_statedir/recovery/$job.recovery" "$_su_statedir/recovery/$job.resolved"
     _vigil_sup_log INFO "job $job: uncertain run $rid concluded, resolved by $_rr_resolved_by"
+    # Concluded, whether or not the log could be written.
+    return 0
 }
 
 # Queues one event of job $1 (or the supervisor's own when $1 is empty):
@@ -659,7 +700,8 @@ _vigil_sup_lower() {
         _vigil_sup_contains "$_su_raised" "$w" || _vigil_sup_event "${w#*:}" "${w%%:*}" 0 gauge
     done
     if [ "$_su_raised" != "$_su_raised_last" ] || [ ! -f "$f" ]; then
-        printf '%s\n' "$_su_raised" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
+        # Not written, a supervisor that restarts lowers every job's again.
+        _vigil_wk_put "$f" "$_su_raised"$'\n'
     fi
     _su_raised_last=$_su_raised
 }
@@ -671,6 +713,9 @@ _vigil_sup_lower() {
 _vigil_sup_show_running() {
     local sl i
     [ -n "$_su_heldrun" ] && [ "$_ss" != running ] && return 0
+    # A run that is over, whose outcome is still to be written: not a
+    # worker either, whatever its state file still says.
+    [ "$_su_heldrun" = unwritten ] && return 0
     _su_running=$((_su_running + 1))
     sl="$1: starting"
     if [ -n "$_ss_started" ] && [ "$_ss" = running ]; then
@@ -716,7 +761,7 @@ _vigil_sup_leftover() {
 # or with sources, the one state/config.active names (16.5). Returns 1 when
 # there is no valid configuration at all.
 _vigil_sup_config() {
-    local sum
+    local sum damaged=''
     # Compared by content, not modification time, so a change saved within the
     # same second is still seen.
     sum=$(cksum < "$_su_root/config/vigil.config" 2>/dev/null)
@@ -792,6 +837,7 @@ EOF_REPORT
     if vigil_active_read "$_su_statedir" && vigil_config_parse "$VIGIL_ACT_CONFIG" && vigil_config_validate; then
         _su_waiting=0
         _su_first=0
+        _su_damaged=''
         # A fetched configuration has been in force: the last valid local one
         # is from before it, and is never gone back to (below).
         [ -e "$_su_statedir/config.fetched" ] || : > "$_su_statedir/config.fetched"
@@ -803,6 +849,25 @@ EOF_REPORT
         fi
     else
         VIGIL_ACT_SRC=() VIGIL_ACT_FILE=() VIGIL_ACT_ENTRY=() VIGIL_ACT_SHA=()
+        # A stored configuration that is gone, or is not the one its record
+        # names (a power cut can leave it empty or cut short, 24), is never
+        # loaded: the record is as unusable as a lost one (16.5). It is
+        # looked at again at every tick, so a copy written again, or one
+        # that was only misread, is loaded at the next. The first time, and
+        # again when the local file changes (what follows depends on it), it
+        # is said, below, where the log's directory is known, and a fetch is
+        # made due now, not at a source's next check: the fetcher writes the
+        # copy again. Its revision is logged again when it is loaded.
+        if [ -n "$VIGIL_ACT_WHY" ]; then
+            _su_actsum=-
+            [ "${_su_damaged-}" != "$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY" ] || return 0
+            _su_damaged="$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY"
+            damaged="the stored configuration $VIGIL_ACT_CONFIG is $VIGIL_ACT_WHY: nothing of it runs until a fetch has written it again"
+            rm -f "$_su_statedir/fetch.next"
+            _su_revision=''
+        else
+            _su_damaged=''
+        fi
         # Nothing fetched yet. Where a local configuration was valid and in
         # force before a source was added, it stays in force until the first
         # fetch has brought everything the new one needs: a source that
@@ -818,6 +883,7 @@ EOF_REPORT
             _su_revision=$(printf 'config %s\n' "$(_vigil_fetch_digest < "$_su_valid")" | _vigil_fetch_digest)
             _su_revision=${_su_revision:0:12}
             _vigil_sup_settings
+            [ -z "$damaged" ] || _vigil_sup_log ERROR "$damaged"
             _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources: the last valid configuration stays active until then"
             return 0
         fi
@@ -828,6 +894,7 @@ EOF_REPORT
         vigil_config_parse "$_su_root/config/vigil.config"
         vigil_config_validate
         _vigil_sup_settings
+        [ -z "$damaged" ] || _vigil_sup_log ERROR "$damaged"
         _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources"
     fi
 }
@@ -888,7 +955,9 @@ _vigil_sup_queue_load() {
 _vigil_sup_queue_save() {
     local f="$_su_statedir/pending"
     case $_su_queued in
-        *[![:space:]]*) printf 'pending=\nqueued=%s\n' "$_su_queued" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f" ;;
+        # Not written, the held runs are still started by this supervisor;
+        # one that restarts meanwhile does not know of them.
+        *[![:space:]]*) _vigil_sup_put 'the runs held for a slot' "$f" "pending="$'\n'"queued=$_su_queued"$'\n' ;;
         *) rm -f "$f" ;;
     esac
 }
@@ -969,32 +1038,48 @@ _vigil_sup_invalid() {
 
 # Starts a launched run as a detached worker: it outlives this process
 # (4.3), and nothing ties it to the supervisor's terminal or signals.
+# Returns 1 when its launch record could not be written, and 2 when another
+# run of the job was being started at the same moment and this one gave way
+# (8): nothing is started in either case.
 _vigil_sup_start() {
-    local job=$1 rid
+    local job=$1 rid text only=''
     _su_seq=$((_su_seq + 1))
     # The time, this process and a counter: unique even for two launches in the
     # same second.
     rid="$(date -u '+%Y%m%dT%H%M%SZ')-$$-$_su_seq"
     mkdir -p "$_su_statedir/locks"
-    {
-        printf '[launch]\n'
-        printf 'job           = %s\n' "$job"
-        printf 'run_id        = %s\n' "$rid"
-        printf 'boot_id       = %s\n' "$_su_boot"
-        printf 'launch_epoch  = %s\n' "$_su_epoch"
-        # The configuration and script the run uses (16.3, 16.5), whatever
-        # is saved or activated while it runs.
-        if [ "$_su_mode" = fetch ] && [ "${_su_first-0}" = 1 ] && [ "$job" != vigil_fetch ]; then
-            # The last valid local configuration, until the first fetch.
-            printf 'config        = %s\n' "$_su_valid"
-        elif [ "$_su_mode" = fetch ] && [ "$job" != vigil_fetch ]; then
-            printf 'config        = %s\n' "$VIGIL_ACT_CONFIG"
-            if [ -n "${2-}" ]; then printf 'script        = %s\n' "$2"; fi
-        elif [ "$_su_mode" = local ] && [ -f "$_su_valid" ]; then
-            printf 'config        = %s\n' "$_su_valid"
-        fi
-    } > "$_su_statedir/locks/$job.$rid.launch.tmp.$$" &&
-        mv -f "$_su_statedir/locks/$job.$rid.launch.tmp.$$" "$_su_statedir/locks/$job.$rid.launch" || return 1
+    printf -v text '[launch]\njob           = %s\nrun_id        = %s\nboot_id       = %s\nlaunch_epoch  = %s\n' \
+        "$job" "$rid" "$_su_boot" "$_su_epoch"
+    # The configuration and script the run uses (16.3, 16.5), whatever
+    # is saved or activated while it runs.
+    if [ "$_su_mode" = fetch ] && [ "${_su_first-0}" = 1 ] && [ "$job" != vigil_fetch ]; then
+        # The last valid local configuration, until the first fetch.
+        text="${text}config        = $_su_valid"$'\n'
+    elif [ "$_su_mode" = fetch ] && [ "$job" != vigil_fetch ]; then
+        text="${text}config        = $VIGIL_ACT_CONFIG"$'\n'
+        if [ -n "${2-}" ]; then text="${text}script        = $2"$'\n'; fi
+    elif [ "$_su_mode" = local ] && [ -f "$_su_valid" ]; then
+        text="${text}config        = $_su_valid"$'\n'
+    fi
+    # Whole or not at all. Written as a group of printfs, the group's status
+    # was its last command's: on a full disk, with sources, that was an if
+    # that ran nothing, so a record with nothing in it was published and its
+    # worker started (backlog 82).
+    _vigil_wk_put "$_su_statedir/locks/$job.$rid.launch" "$text" || return 1
+    # Written, then looked for (8): vigil run takes no part in the tick, and
+    # may have started a run of the job since this tick accounted for it.
+    # Whoever writes second sees the first, and gives way. Vigil's own
+    # workers are started by the supervisor alone.
+    case $job in
+        vigil_*) ;;
+        *)
+            _vigil_sup_contains "$_su_replacing" "$job" && only=launch
+            if ! vigil_launch_alone "$_su_statedir" "$job" "$rid" "$only"; then
+                rm -f "$_su_statedir/locks/$job.$rid.launch"
+                return 2
+            fi
+            ;;
+    esac
     vigil_fault launch.after_record
     # The worker must not inherit the supervisor lock (fd 8), or it would
     # keep the lock held after the supervisor exits. It is told the state
@@ -1025,6 +1110,8 @@ _vigil_sup_start() {
         _vigil_sup_event "$job" possible_duplicates 1 count
         _vigil_sup_log WARN "job $job: run $rid started beside an uncertain run (on_uncertain = replace)"
     fi
+    # Started, whether or not the log could be written.
+    return 0
 }
 
 _vigil_sup_contains() {
@@ -1135,20 +1222,37 @@ _vigil_sup_tick() {
                 continue
                 ;;
             error) continue ;;
-            missed)
-                _vigil_sup_event "$job" missed 1 count
-                _vigil_sup_log INFO "job $job: slot $VIGIL_SCHED_SLOT missed"
-                ;;
-            skip)
-                _vigil_sup_event "$job" skipped 1 count
-                _vigil_sup_log INFO "job $job: slot $VIGIL_SCHED_SLOT skipped: a run is still active"
-                ;;
-            run) _su_pending="$_su_pending $job" ;;
-            queue) _su_queued="$_su_queued $job" ;;
         esac
+        # The cursor first (7.9): it is what makes a slot dealt with once. A
+        # slot whose cursor could not be moved is not dealt with (21):
+        # nothing is started, counted or said of it, and the next tick
+        # decides it again. Started all the same, it was still due at the
+        # next tick, and the job ran again at every one (backlog 82).
+        ok=1
         if [ "$VIGIL_SCHED_CURSOR" != "$cursor" ]; then
             mkdir -p "$_su_statedir/schedule"
-            printf '%s\n' "$VIGIL_SCHED_CURSOR" > "$cfile.tmp.$$" && mv -f "$cfile.tmp.$$" "$cfile"
+            if ! _vigil_wk_put "$cfile" "$VIGIL_SCHED_CURSOR"$'\n'; then
+                ok=0
+                if [ "$VIGIL_SCHED_SLOT" = - ]; then
+                    _vigil_sup_log WARN "job $job: its schedule cursor could not be written (a full disk?): the next tick looks at the job again"
+                else
+                    _vigil_sup_log WARN "job $job: its schedule cursor could not be written (a full disk?), so slot $VIGIL_SCHED_SLOT is not dealt with: nothing is started, and the next tick looks at it again"
+                fi
+            fi
+        fi
+        if [ "$ok" = 1 ]; then
+            case $VIGIL_SCHED_DECISION in
+                missed)
+                    _vigil_sup_event "$job" missed 1 count
+                    _vigil_sup_log INFO "job $job: slot $VIGIL_SCHED_SLOT missed"
+                    ;;
+                skip)
+                    _vigil_sup_event "$job" skipped 1 count
+                    _vigil_sup_log INFO "job $job: slot $VIGIL_SCHED_SLOT skipped: a run is still active"
+                    ;;
+                run) _su_pending="$_su_pending $job" ;;
+                queue) _su_queued="$_su_queued $job" ;;
+            esac
         fi
         [ "$VIGIL_SCHED_NEXT" != - ] && _su_status_waiting="$_su_status_waiting$job: next $VIGIL_SCHED_NEXT"$'\n'
     done
@@ -1192,11 +1296,17 @@ _vigil_sup_tick() {
     _su_pending=''
     for job in $due; do
         _vigil_sup_script "$job" || continue
-        if ! _vigil_sup_start "$job" "$_su_script"; then
-            _vigil_sup_log ERROR "job $job: could not be launched: its launch record could not be written"
-            continue
-        fi
-        _su_status_running="$_su_status_running$job: starting"$'\n'
+        _vigil_sup_start "$job" "$_su_script"
+        case $? in
+            0) _su_status_running="$_su_status_running$job: starting"$'\n' ;;
+            2)
+                # A run of the job started by vigil run since this tick
+                # accounted for it: this slot's run gives way to it (8).
+                _vigil_sup_event "$job" skipped 1 count
+                _vigil_sup_log INFO "job $job: not started: another run of it is being started (vigil run); this slot's run gives way"
+                ;;
+            *) _vigil_sup_log ERROR "job $job: could not be launched: its launch record could not be written" ;;
+        esac
     done
 
     _vigil_sup_event '' up 1 gauge
@@ -1228,12 +1338,15 @@ _vigil_sup_tick() {
     [ "$_su_waiting" = 1 ] || vigil_backend_enabled || send=0
     mkdir -p "$_su_spooldir/incoming"
     if [ "$send" = 1 ]; then
-        i="$_su_spooldir/incoming/$_su_epoch-vigil_supervisor.events"
+        i=''
         s=0
         while [ "$s" -lt "${#_su_events[@]}" ]; do
-            printf '%s\n' "${_su_events[$s]}"
+            i="$i${_su_events[$s]}"$'\n'
             s=$((s + 1))
-        done > "$i.tmp.$$" && mv -f "$i.tmp.$$" "$i"
+        done
+        # A spool that cannot be written costs this tick's own metrics, and
+        # nothing else (VIGIL-009).
+        _vigil_sup_put "the supervisor's own events" "$_su_spooldir/incoming/$_su_epoch-vigil_supervisor.events" "$i"
     fi
 
     # The sender (4.5): one at a time, started once a file in the spool has
@@ -1245,20 +1358,50 @@ _vigil_sup_tick() {
     _vigil_sup_account vigil_sender
     if [ "$_su_active" = - ] && [ "$send" = 0 ]; then
         # Nothing would receive them: what a sender would take is deleted
-        # instead, a run's events once its token is gone (a run still holding
-        # one may yet need its file, 11.3), and what a backend since removed
-        # left queued.
+        # instead, a run's events once the run is concluded (until then its
+        # file may be the only record of how it ended, 4.3, 11.3), and what a
+        # backend since removed left queued.
         for i in "$_su_spooldir"/incoming/*.events; do
             [ -f "$i" ] || continue
             s=${i##*/}
             s=${s%.events}
             s=${s#*-}
-            case $s in *-*) [ -e "$_su_statedir/locks/${s%%-*}.${s#*-}.token" ] && continue ;; esac
+            case $s in *-*) vigil_run_unconcluded "$_su_statedir" "${s%%-*}" "${s#*-}" && continue ;; esac
             rm -f "$i"
         done
         for i in "$_su_spooldir"/fanout/* "$_su_spooldir"/backends/*; do
             [ -e "$i" ] && rm -rf "${i:?}"
         done
+    elif [ "$_su_active" = - ] && [ "$_su_waiting" = 1 ]; then
+        # Waiting for the first fetch, no sender is started (16.5), and only
+        # a sender keeps the spool within its limits. What has waited longer
+        # than max_age (4.5) is dropped here instead, so the spool is bounded
+        # however long the sources stay away (VIGIL-014). A run's events
+        # stay while the run is not concluded, as above.
+        _vigil_wk_get spool max_age 6h
+        why=$_vw_value
+        if ! [[ $why =~ ^0+[smhd]$ ]]; then
+            _vigil_sched_dur "$why"
+            s=$((_su_epoch - _vs_dur))
+            ok=0
+            for i in "$_su_spooldir"/incoming/*.events; do
+                [ -f "$i" ] || continue
+                name=${i##*/}
+                # A file's name starts with its epoch; one that cannot be
+                # read is left for the sender, which counts what it drops.
+                sl=${name%%-*}
+                case $sl in '' | *[!0-9]* | 0?*) continue ;; esac
+                [ "${#sl}" -le 18 ] && [ "$sl" -lt "$s" ] || continue
+                name=${name%.events}
+                name=${name#*-}
+                case $name in *-*) vigil_run_unconcluded "$_su_statedir" "${name%%-*}" "${name#*-}" && continue ;; esac
+                rm -f "$i" && ok=$((ok + 1))
+            done
+            if [ "$ok" -gt 0 ] && [ -z "${_su_aged_said-}" ]; then
+                _su_aged_said=1
+                _vigil_sup_log INFO "waiting for the first fetch: events older than max_age ($why) are dropped from the spool until a sender can run"
+            fi
+        fi
     elif [ "$_su_active" = - ] && [ "$_su_waiting" = 0 ]; then
         s=$((3 * _su_tick))
         [ "$s" -le 30 ] || s=30
@@ -1369,10 +1512,20 @@ _vigil_sup_update_report() {
     esac
 }
 
-# jobs.log (13.2): rewritten every tick.
+# jobs.log (13.2): rewritten every tick. Put together first, then written
+# whole: one that cannot be written leaves the last one there, and it is
+# said (21).
 _vigil_sup_status() {
-    local f="$_su_logdir/supervisor/jobs.log" j
+    local text
     mkdir -p "$_su_logdir/supervisor"
+    text=$(_vigil_sup_status_text)
+    _vigil_sup_put jobs.log "$_su_logdir/supervisor/jobs.log" "$text"$'\n'
+}
+
+# What jobs.log says, on standard output. A function of its own: bash 3.2
+# cannot read a case statement inside $( ).
+_vigil_sup_status_text() {
+    local j
     {
         printf 'Vigil %s at %s\n' "$_su_instance" "$_su_iso"
         [ "$_su_reload_failed" -eq 1 ] && printf '\nCONFIGURATION REJECTED - the last valid configuration is active\n'
@@ -1444,7 +1597,7 @@ _vigil_sup_status() {
             printf '\nLAST RUN\n'
             printf '%s' "$_su_status_last" | sed 's/^/  /'
         fi
-    } > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
+    }
 }
 
 vigil_supervise() {

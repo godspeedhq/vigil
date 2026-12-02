@@ -25,21 +25,28 @@
 #     Whether the parsed configuration needs the fetcher: it is a pointer
 #     file (6.8) or defines a source (6.9).
 #   vigil_active_read <state dir>
-#     Reads the activation record. Returns 1 when there is none, or its
-#     configuration file is missing. Sets VIGIL_ACT_CONFIG (the
-#     configuration file), VIGIL_ACT_REVISION, VIGIL_ACT_ORIGIN and, for
-#     each script, VIGIL_ACT_SRC[i], VIGIL_ACT_FILE[i], VIGIL_ACT_ENTRY[i]
-#     and VIGIL_ACT_SHA[i].
+#     Reads the activation record. Returns 1 when there is none, or when the
+#     stored configuration it names is missing or is not the one its name
+#     says: VIGIL_ACT_WHY then says which ("missing", "damaged ..."), and is
+#     empty otherwise. Sets VIGIL_ACT_CONFIG (the configuration file),
+#     VIGIL_ACT_REVISION, VIGIL_ACT_ORIGIN and, for each script,
+#     VIGIL_ACT_SRC[i], VIGIL_ACT_FILE[i], VIGIL_ACT_ENTRY[i] and
+#     VIGIL_ACT_SHA[i].
 #   vigil_active_script <source> <file>
 #     The cached copy of a script named by the record read last, in
 #     _va_path. Returns 1 when the record does not name it. Needs _vw_root.
 #
 # Each configuration activated is kept as state/configs/<sha256>.config, so
-# deleting the cache never loses the last valid one. The cache is
-# <root>/cache, with cache/<source>/<entry>/ for each source, where the
-# entry is a git commit, the digest of a local directory's contents, or the
-# digest of a file fetched over https or sftp. Entries are assembled under
-# cache/staging/ and renamed into place, so each is complete or absent.
+# deleting the cache never loses the last valid one. Its name is the digest
+# of its content, and it is checked against it whenever the record is read:
+# a copy that does not match is never loaded, and the fetcher writes it
+# again.
+#
+# The cache is <root>/cache, with cache/<source>/<entry>/ for each source,
+# where the entry is a git commit, the digest of a local directory's
+# contents, or the digest of a file fetched over https or sftp. Entries are
+# assembled under cache/staging/ and renamed into place, so each is complete
+# or absent.
 #
 # Requires config.sh, validate.sh, worker.sh, secrets.sh, stores.sh and
 # precheck.sh.
@@ -58,8 +65,8 @@ vigil_fetch_mode() {
 }
 
 vigil_active_read() {
-    local line key value rest
-    VIGIL_ACT_CONFIG='' VIGIL_ACT_REVISION='' VIGIL_ACT_ORIGIN=''
+    local line key value rest sha=''
+    VIGIL_ACT_CONFIG='' VIGIL_ACT_REVISION='' VIGIL_ACT_ORIGIN='' VIGIL_ACT_WHY=''
     VIGIL_ACT_SRC=() VIGIL_ACT_FILE=() VIGIL_ACT_ENTRY=() VIGIL_ACT_SHA=()
     [ -f "$1/config.active" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
@@ -70,7 +77,10 @@ vigil_active_read() {
         case $key in
             revision) VIGIL_ACT_REVISION=$value ;;
             origin) VIGIL_ACT_ORIGIN=$value ;;
-            config) VIGIL_ACT_CONFIG="$1/configs/$value.config" ;;
+            config)
+                sha=$value
+                VIGIL_ACT_CONFIG="$1/configs/$value.config"
+                ;;
             script)
                 # <source> <entry> <sha256> <file>: the file last, since it
                 # may hold spaces. A line with a field missing names no
@@ -85,7 +95,24 @@ vigil_active_read() {
                 ;;
         esac
     done < "$1/config.active"
-    [ -n "$VIGIL_ACT_CONFIG" ] && [ -f "$VIGIL_ACT_CONFIG" ]
+    [ -n "$VIGIL_ACT_CONFIG" ] || return 1
+    if [ ! -f "$VIGIL_ACT_CONFIG" ]; then
+        VIGIL_ACT_WHY=missing
+        return 1
+    fi
+    # The stored configuration is checked against its name, never trusted by
+    # it: a power cut can leave a file just written empty or cut short (24),
+    # and an empty file reads as a configuration with no job in it.
+    if ! _vigil_fetch_stored "$VIGIL_ACT_CONFIG" "$sha"; then
+        VIGIL_ACT_WHY='damaged (its content does not match its name)'
+        return 1
+    fi
+}
+
+# Whether stored configuration $1 is the one its name says: its SHA-256 is
+# $2. One that cannot be read is not.
+_vigil_fetch_stored() {
+    [ "$({ _vigil_fetch_digest < "$1"; } 2>/dev/null)" = "$2" ]
 }
 
 vigil_active_script() {
@@ -365,6 +392,12 @@ _vigil_fetch_git() {
 
 # local: a copy of the directory, so a job never runs a file from a share
 # that may change under it. The entry is named by the copy's contents.
+# Symbolic links are followed (-L), the directory's own included: the copy
+# holds what they point to, as robocopy's does on Windows. A link out of the
+# source is then a snapshot like any file, covered by the entry's digest,
+# and a link moved to another target is a change like any other. A link
+# that points nowhere, or back into its own tree, fails the copy: cp names
+# it.
 _vigil_fetch_local() {
     local dir=$_vfs_path tree="$_vf_st/tree" rc digest
     case $dir in /*) ;; *) dir="$_vw_root/$dir" ;; esac
@@ -373,7 +406,7 @@ _vigil_fetch_local() {
         return 1
     fi
     rm -rf "$tree"
-    _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" cp -R "$dir" "$tree"
+    _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" cp -RL "$dir" "$tree"
     rc=$?
     if [ "$rc" -eq 124 ]; then
         _vf_why="timed out after $_vfs_timeout"
@@ -668,14 +701,23 @@ vigil_config_history() {
     { [ -f "$f" ] && tail -n 49 "$f"; printf '%s\n' "$line"; } > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f" || rm -f "$f.tmp.$$"
 }
 
-# Removes cache entries named by neither the active nor the previous record
-# nor a source's current state, unless a run is in progress (16.5).
-_vigil_fetch_gc() {
-    local keep=' ' d e f line value
+# Whether a run is in progress: a token or a launch record other than the
+# fetcher's own and the sender's. Nothing a run may be using is removed
+# meanwhile (16.5).
+_vigil_fetch_running() {
+    local f
     for f in "$_vw_statedir"/locks/*.token "$_vw_statedir"/locks/*.launch; do
         [ -e "$f" ] || continue
         case ${f##*/} in vigil_fetch.* | vigil_sender.*) ;; *) return 0 ;; esac
     done
+    return 1
+}
+
+# Removes cache entries named by neither the active nor the previous record
+# nor a source's current state, unless a run is in progress (16.5).
+_vigil_fetch_gc() {
+    local keep=' ' d e f line value
+    _vigil_fetch_running && return 0
     for f in "$_vw_statedir/config.active" "$_vw_statedir/config.previous"; do
         [ -f "$f" ] || continue
         while IFS= read -r line; do
@@ -713,6 +755,7 @@ _vigil_fetch_gc() {
 
 vigil_fetch() {
     local cfile csrc origin cand sha i s name src file want body revision lines old line f
+    local kept='' restored='' epoch
     local -a rsrc rfile rwant
     _vf_now=$(date '+%s')
     _vf_st="$_vw_root/cache/staging"
@@ -759,11 +802,48 @@ vigil_fetch() {
     fi
 
     if [ -z "$_vf_failed" ]; then
-        sha=$(_vigil_fetch_digest < "$cand")
-        if [ ! -f "$_vw_statedir/configs/$sha.config" ]; then
-            cp "$cand" "$_vf_st/candidate" && mv -f "$_vf_st/candidate" "$_vw_statedir/configs/$sha.config"
+        # The candidate is read once, into staging: its digest and the copy
+        # kept under that name are then of the same bytes, whatever is saved
+        # over the file meanwhile.
+        if ! cp "$cand" "$_vf_st/candidate"; then
+            _vf_failed="cannot read $cand"
+        else
+            sha=$(_vigil_fetch_digest < "$_vf_st/candidate")
+            kept="$_vw_statedir/configs/$sha.config"
+            # A copy already there is checked against its name, never
+            # trusted by it: a power cut can leave it empty or cut short
+            # (24). One that does not match is written again, and so is one
+            # the activation record names that is gone.
+            if [ ! -f "$kept" ]; then
+                [ "$VIGIL_ACT_CONFIG" != "$kept" ] || restored=missing
+            elif ! _vigil_fetch_stored "$kept" "$sha"; then
+                restored='damaged (its content did not match its name)'
+            fi
+            if [ ! -f "$kept" ] || [ -n "$restored" ]; then
+                mv -f "$_vf_st/candidate" "$kept" || _vf_failed="cannot write $kept"
+            fi
         fi
-        cand="$_vw_statedir/configs/$sha.config"
+    fi
+    if [ -z "$_vf_failed" ] && [ -n "$restored" ]; then
+        _vigil_wk_log "$_vw_run run WARN the stored configuration $kept was $restored; it is written again"
+        # When the activation record names it, the record is written again
+        # too, with a new time and nothing else changed: a supervisor reads
+        # the record again when it changes, and so loads the copy now
+        # restored, whatever becomes of this fetch. Never the time it holds:
+        # the record must change.
+        if [ "$VIGIL_ACT_CONFIG" = "$kept" ]; then
+            f="$_vw_statedir/config.active"
+            epoch=$_vf_now
+            [ "$(sed -n 's/^activated_epoch *= *//p' "$f")" != "$epoch" ] || epoch=$((epoch + 1))
+            old=$(grep -v '^activated_epoch' "$f")
+            if [ -n "$old" ] && printf '%s\nactivated_epoch = %s\n' "$old" "$epoch" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; then
+                _vigil_wk_log "$_vw_run run the activation record of revision $VIGIL_ACT_REVISION is written again, for the supervisor to load the restored configuration"
+            fi
+        fi
+    fi
+
+    if [ -z "$_vf_failed" ]; then
+        cand=$kept
         vigil_config_parse "$cand"
         vigil_config_validate
         # Where configuration comes from, and where state is kept, are
@@ -862,9 +942,12 @@ EOF_REPORT
             _vigil_wk_log "$_vw_run run configuration revision $revision activated ($origin)"
             _vf_events[${#_vf_events[@]}]="$_vf_now vigil.config.activated 1 count $_vf_tags revision=$revision"
         fi
-        # Sources no longer named are forgotten, with their cache.
+        # Sources no longer named are forgotten, with their cache: not while
+        # a run is in progress, which may be running from it (16.5). A later
+        # fetch forgets them.
         for f in "$_vw_statedir"/sources/*.state; do
             [ -f "$f" ] || continue
+            _vigil_fetch_running && break
             name=${f##*/}
             name=${name%.state}
             [ "$name" = "$csrc" ] && continue

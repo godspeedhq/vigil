@@ -159,12 +159,15 @@ function Invoke-VigilSend {
     # already running must not deliver and delete them first, or a run that
     # succeeded is recorded crashed. So <epoch>-<job>-<run id>.events waits
     # here while locks\<job>.<run id>.token exists: until the worker has
-    # finished, or the supervisor has concluded the run.
+    # finished, or the supervisor has concluded the run. And while the job's
+    # state still says running under that run id: a worker that could not
+    # write its final state lets go of its token all the same, and the
+    # supervisor has still to conclude the run from these events (4.3).
     foreach ($f in (& $sorted $in '*.events')) {
         $stem = [System.IO.Path]::GetFileNameWithoutExtension($f)
         $stem = $stem.Substring($stem.IndexOf('-') + 1)
         $dash = $stem.IndexOf('-')
-        if ($dash -gt 0 -and [System.IO.File]::Exists((Join-Path $Ctx.State "locks\$($stem.Substring(0, $dash)).$($stem.Substring($dash + 1)).token"))) { continue }
+        if ($dash -gt 0 -and (Test-VigilRunUnconcluded -StateDir $Ctx.State -Job $stem.Substring(0, $dash) -RunId $stem.Substring($dash + 1))) { continue }
         $dest = Join-Path $fan ([System.IO.Path]::GetFileName($f))
         try { [System.IO.File]::Move($f, $dest) } catch { continue }
         Invoke-VigilFault 'fanout.after_claim'

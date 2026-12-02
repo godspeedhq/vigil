@@ -145,7 +145,30 @@ case ${1-} in
                 exit 4
             fi
         done
-        vigil_launch "$root" "$job" || exit 4
+        vigil_launch "$root" "$job"
+        rc=$?
+        if [ "$rc" -eq 5 ]; then
+            # Another launcher, the supervisor or another vigil run, wrote
+            # its launch record at the same moment, and this one gave way
+            # (8). If the other gave way too, nothing is starting: so it is
+            # looked at once more, after a wait whose length is this
+            # process's own, and two that gave way to each other do not
+            # look again at the same moment.
+            sleep "1.$(($$ % 10))"
+            busy=''
+            for f in "$state/locks/$job".*.launch "$state/locks/$job".*.token; do
+                if [ -e "$f" ]; then busy=$f; break; fi
+            done
+            if [ -z "$busy" ]; then
+                vigil_launch "$root" "$job"
+                rc=$?
+            fi
+            if [ "$rc" -eq 5 ]; then
+                printf 'vigil: another run of %s is being started at this moment; not starting\n' "$job" >&2
+                exit 4
+            fi
+        fi
+        [ "$rc" -eq 0 ] || exit 4
         vigil_worker "$root" "$job" "$VIGIL_RUN_ID"
         rc=$?
         if [ "$rc" -le 3 ]; then

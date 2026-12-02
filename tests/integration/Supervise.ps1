@@ -24,7 +24,13 @@
     held across a restart; then what the core verification found (V-02,
     V-03, V-04, V-07, V-08), a run stopped at its max_runtime when its
     timeout marker cannot be written, the sender waiting for a batch, and
-    no events and no sender when there is no backend.
+    no events and no sender when there is no backend; then what the second
+    verification found (backlog 82; 22.4 tests 30 to 34): a file of its own
+    that the supervisor cannot write (a cursor, jobs.log, its events) is
+    that step's alone, and the tick goes on; a run whose outcome cannot be
+    written is not concluded, and keeps its token and its events; two
+    launchers of one job never start two runs; and the spool stays bounded
+    while the configuration waits for its first fetch.
     The twin of supervise.sh.
 
     Exit code: 0 all passed, 1 any failed.
@@ -900,6 +906,229 @@ Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
 Invoke-TickUntil { (Test-VSender) -ceq 'True' } 10
 Test-Equal 'a backend added: a sender delivers again' 'True' (Test-VSender)
 Wait-VSender
+# --- What the second core verification found (backlog 82) -----------------
+# A write is made to fail by VIGIL_TEST_WRITE_FAIL (22.4.10): a file of
+# patterns, read at each write, so each test says which file cannot be
+# written, and for how long. Precheck refuses it, and none runs here.
+$vfail = "$mainRoot.fail"
+$env:VIGIL_TEST_WRITE_FAIL = $vfail
+function Set-VRefused { param([string[]]$Patterns) [System.IO.File]::WriteAllLines($vfail, $Patterns) }
+function Clear-VRefused { [System.IO.File]::WriteAllText($vfail, '') }
+function Get-VEvents { param([string]$Job) @(Get-ChildItem -LiteralPath (& $vin) -Filter "*-$Job-*.events" -ErrorAction SilentlyContinue).Count }
+function Get-VJobsLog { $f = Join-Path $root 'logs\supervisor\jobs.log'; if (Test-Path -LiteralPath $f) { Read-Shared $f } else { '' } }
+# vigil run with a crash point (22.4.1): its worker dies there.
+function Invoke-VFaultRun {
+    param([string]$Point, [string]$Job)
+    $env:VIGIL_FAULT = $Point
+    try { [void](Invoke-Vigil run $Job) } finally { Remove-Item Env:\VIGIL_FAULT }
+}
+Clear-VRefused
+
+Write-Host 'A file of its own that the supervisor cannot write: the tick goes on (backlog 82)'
+# Four jobs, in this order in the configuration. The cursor of the second
+# cannot be written, nor jobs.log, nor the supervisor's own events. The
+# jobs before and after it are started all the same, and the run of the
+# last, started by hand so that there is one run of it, is still stopped
+# at its max_runtime. The tick was one try: the first write that threw
+# ended it there.
+New-VRoot 'writes' '1s'
+Set-VScript 'ok.cmd' @('exit /b 0')
+Set-VLoop 'long'
+Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
+foreach ($j in 'first', 'a', 'last') { Add-VConfig "`n[job.$j]`nfile = scripts\ok.cmd`nrun_every = 5s`n" }
+Add-VConfig "`n[job.long]`nfile = scripts\long.cmd`nrun_every = 1h`nmax_runtime = 2s`n"
+$vstarted = { param([string]$Job) Get-VCount "job ${Job}: run .* started" }
+Invoke-TickUntil { (& $vstarted 'first') -ge 1 -and (& $vstarted 'a') -ge 1 -and (& $vstarted 'last') -ge 1 } 60
+Wait-Until { (Get-VLocks 'a.*') -eq 0 } 120
+$vlong = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'long')
+Wait-Until { (Get-VStatus 'long') -ceq 'running' } 240
+$nFirst = & $vstarted 'first'; $nA = & $vstarted 'a'; $nLast = & $vstarted 'last'
+Test-Equal 'each job has run' 'True' ([string]($nFirst -ge 1 -and $nA -ge 1 -and $nLast -ge 1))
+$line0 = @((Get-VJobsLog) -split "`r?`n")[0]
+Set-VRefused '*\schedule\a.cursor', '*\logs\supervisor\jobs.log', '*\spool\incoming\*-vigil_supervisor.events'
+# The next slot of each passes, and long is past its max_runtime.
+Start-Sleep -Seconds 5
+Invoke-TickUntil { (& $vstarted 'first') -gt $nFirst -and (& $vstarted 'last') -gt $nLast -and (Get-VStatus 'long') -cne 'running' } 30
+Test-Equal 'a cursor that cannot be written: it is said' 'True' ([string]((Get-VCount 'job a: its schedule cursor could not be written') -ge 1))
+Test-Equal 'and nothing is started for the slot, at that tick or the next' "$nA" ([string](& $vstarted 'a'))
+Test-Equal 'the job before it in the configuration is started all the same' 'True' ([string]((& $vstarted 'first') -gt $nFirst))
+Test-Equal 'and the job after it' 'True' ([string]((& $vstarted 'last') -gt $nLast))
+Test-Equal 'a run past its max_runtime is stopped all the same' 'timed_out' (Get-VStatus 'long')
+Test-Equal 'jobs.log cannot be written: it is said' 'True' ([string]((Get-VCount 'jobs\.log could not be written') -ge 1))
+Test-Equal 'and the last one written stays' $line0 (@((Get-VJobsLog) -split "`r?`n")[0])
+Test-Equal "the supervisor's own events cannot be written: it is said" 'True' ([string]((Get-VCount "the supervisor's own events could not be written") -ge 1))
+Test-Equal 'and no tick failed for any of it' '0' ([string](Get-VCount 'tick failed'))
+Stop-VLoop 'long'
+$vlong.WaitForExit()
+Clear-VRefused
+Invoke-OnceAlone
+$c1 = [System.IO.File]::ReadAllText((Join-Path $root 'state\schedule\a.cursor'))
+Test-Equal 'once its cursor can be written, the slot is dealt with' "$($nA + 1)" ([string](& $vstarted 'a'))
+Test-Equal 'and jobs.log is written again' 'False' ([string](@((Get-VJobsLog) -split "`r?`n")[0] -ceq $line0))
+Wait-Until { (Get-VLocks 'a.*') -eq 0 } 120
+Invoke-OnceAlone
+# A run for each slot, and no more: the last tick started one only if a
+# new slot had come, and then the cursor moved.
+$n = & $vstarted 'a'
+Test-Equal 'a run is started only when the cursor moves' 'True' ([string]($n -eq $nA + 1 -or ($n -eq $nA + 2 -and [System.IO.File]::ReadAllText((Join-Path $root 'state\schedule\a.cursor')) -cne $c1)))
+Stop-VRoot $null
+
+Write-Host "A run's outcome that the supervisor cannot write, with no backend (backlog 82)"
+# The worker dies after writing its events and before its final state: the
+# events are what proves how the run ended (4.3). The supervisor reads
+# them, and then cannot write the state. The run is not concluded: nothing
+# is said or counted of its outcome, and its token and its events stay
+# until a tick can write it.
+New-VRoot 'outcome' '1s'
+Set-VScript 'ok.cmd' @('echo metric ok 1')
+Add-VConfig "`n[job.ok]`nfile = scripts\ok.cmd`nrun_every = 1h`n"
+[void](Invoke-Once)
+Invoke-VFaultRun 'worker.after_spool' 'ok'
+Test-Equal 'a worker died before its final state: events, a token, and a state that says running' '1 1 running' "$(Get-VEvents 'ok') $(Get-VLocks 'ok.*.token') $(Get-VStatus 'ok')"
+Set-VRefused '*\jobs\ok.state'
+[void](Invoke-Once)
+$vunwritten = 'job ok: run .*: its outcome \(finished\) could not be written'
+Test-Equal 'the outcome cannot be written: it is said' '1' ([string](Get-VCount $vunwritten))
+Test-Equal 'and nothing is said of an outcome that is not recorded' '0' ([string](Get-VCount 'job ok: run .* finished'))
+Test-Equal 'its events are kept: the only record of how it ended' '1' ([string](Get-VEvents 'ok'))
+Test-Equal 'and its token' '1' ([string](Get-VLocks 'ok.*.token'))
+Test-Equal 'jobs.log says the job is held, and why' 'True' ([string]((Get-VJobsLog) -match '(?m)^  ok: run .* is over, but its outcome could not be written'))
+[void](Invoke-Once)
+Test-Equal 'the next tick finds the same, and says it again' '2' ([string](Get-VCount $vunwritten))
+Clear-VRefused
+[void](Invoke-Once)
+Test-Equal 'once it can be written, the run is recorded as it ended' 'succeeded' (Get-VStatus 'ok')
+Test-Equal 'said once' '1' ([string](Get-VCount 'job ok: run .* finished \(succeeded\), reconciled from its spool file'))
+Test-Equal 'its token goes' '0' ([string](Get-VLocks 'ok.*.token'))
+Test-Equal 'and its events, as they do with no backend' '0' ([string](Get-VEvents 'ok'))
+Test-Equal 'the job is no longer held' 'False' ([string]((Get-VJobsLog) -match 'its outcome could not be written'))
+
+Write-Host 'A worker that cannot write its own final state (backlog 82)'
+# The job itself makes its state file unwritable, so the write that fails
+# is its worker's last one. The worker lets go of its token all the same:
+# the state still says running, under that run id, and that is what keeps
+# the events until the supervisor has concluded the run from them.
+New-VRoot 'final' '1s'
+Set-VScript 'ok.cmd' @("echo *\jobs\ok.state> `"$vfail`"", 'echo metric ok 1')
+Add-VConfig "`n[job.ok]`nfile = scripts\ok.cmd`nrun_every = 1h`n"
+[void](Invoke-Once)
+[void](Invoke-Vigil run ok)
+Test-Equal 'the worker could not write how its run ended, and let go of its token' 'running 0 1' "$(Get-VStatus 'ok') $(Get-VLocks 'ok.*.token') $(Get-VEvents 'ok')"
+[void](Invoke-Once)
+Test-Equal 'no backend: its events are kept though its token is gone' '1' ([string](Get-VEvents 'ok'))
+Clear-VRefused
+[void](Invoke-Once)
+Test-Equal 'and the run is recorded as it ended, not as crashed' 'succeeded' (Get-VStatus 'ok')
+# The same with a backend: a sender must not take the events either.
+New-VRoot 'finalsent' '1s'
+Set-VScript 'ok.cmd' @("echo *\jobs\ok.state> `"$vfail`"", 'echo metric ok 1')
+Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n`n[job.ok]`nfile = scripts\ok.cmd`nrun_every = 1h`n"
+[void](Invoke-Once)
+Wait-VSender
+[void](Invoke-Vigil run ok)
+[void](Invoke-Once)
+Wait-VSender
+Test-Equal 'a backend: a sender leaves the events of a run that is not concluded' '1' ([string](Get-VEvents 'ok'))
+Clear-VRefused
+[void](Invoke-Once)
+Wait-VSender
+Test-Equal 'the run is recorded as it ended' 'succeeded' (Get-VStatus 'ok')
+for ($i = 0; $i -lt 10 -and (Get-VEvents 'ok') -gt 0; $i++) { [void](Invoke-Once); Wait-VSender }
+$vprom = Join-Path $root 'metrics\vigil.prom'
+Test-Equal 'and its events are then delivered' 'True' ([string]((Get-VEvents 'ok') -eq 0 -and (Test-Path -LiteralPath $vprom) -and ([System.IO.File]::ReadAllText($vprom) -match '(?m)^ok')))
+
+Write-Host 'A crashed run whose outcome cannot be written is counted once (backlog 82)'
+New-VRoot 'crashed' '1s'
+Set-VScript 'ok.cmd' @('exit /b 0')
+Add-VConfig "`n[job.x]`nfile = scripts\ok.cmd`nrun_every = 1h`n"
+[void](Invoke-Once)
+Invoke-VFaultRun 'worker.after_claim' 'x'
+Set-VRefused '*\jobs\x.state'
+[void](Invoke-Once); [void](Invoke-Once)
+Test-Equal 'not written: nothing is said of a crash yet' '0' ([string](Get-VCount 'job x: run .* crashed'))
+Test-Equal 'and its token stays' '1' ([string](Get-VLocks 'x.*.token'))
+Clear-VRefused
+[void](Invoke-Once); [void](Invoke-Once)
+Test-Equal 'written: recorded crashed' 'crashed' (Get-VStatus 'x')
+Test-Equal 'and said once' '1' ([string](Get-VCount 'job x: run .* crashed'))
+
+Write-Host 'Two launchers of one job (backlog 82)'
+# vigil run looked for a run of the job, then launched: of six started
+# together, several ran at once. Each launcher now writes its launch
+# record, then looks, and gives way to another it sees. The job marks a run
+# that finds another in progress.
+New-VRoot 'six' '1s'
+Set-VScript 'slow.cmd' @('mkdir "%~dp0..\running" 2>nul || echo overlap>> "%~dp0..\marks"', 'echo s>> "%~dp0..\marks"', 'ping -n 9 127.0.0.1 >nul', 'rmdir "%~dp0..\running" 2>nul')
+Add-VConfig "`n[job.slow]`nfile = scripts\slow.cmd`nrun_every = 1h`n"
+[void](Invoke-Once)
+# Three times: on Windows the race needs its timing, and does not show at
+# every attempt.
+$voverlap = 0; $vidle = 0; $vunsaid = 0
+foreach ($round in 1..3) {
+    Remove-Item -LiteralPath (Join-Path $root 'marks') -ErrorAction SilentlyContinue
+    $vruns = @(foreach ($i in 1..6) {
+            Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $root "run.$i.err") -RedirectStandardOutput (Join-Path $root "run.$i.out") -ArgumentList @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'slow')
+        })
+    foreach ($p in $vruns) { $p.WaitForExit() }
+    $vmarks = @(if (Test-Path -LiteralPath (Join-Path $root 'marks')) { [System.IO.File]::ReadAllLines((Join-Path $root 'marks')) | ForEach-Object { $_.Trim() } })
+    $vran = @($vmarks | Where-Object { $_ -ceq 's' }).Count
+    $voverlap += @($vmarks | Where-Object { $_ -ceq 'overlap' }).Count
+    if ($vran -lt 1) { $vidle++ }
+    $vrefused = @(Get-ChildItem -LiteralPath $root -Filter 'run.*.err' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'not starting' }).Count
+    if ($vrefused -ne 6 - $vran) { $vunsaid++ }
+}
+Test-Equal 'six vigil run of one job at once, three times: never two runs together' '0' "$voverlap"
+Test-Equal 'and one of them runs each time' '0' "$vidle"
+Test-Equal 'the others say so, and start nothing' '0' "$vunsaid"
+Test-Equal 'nothing is left behind' '0' ([string](Get-VLocks 'slow.*'))
+# The supervisor looks too. Here a run started by hand is in progress, and
+# beside it lies a launch record that was never claimed. The tick accounts
+# for the record (it abandons it), finds the job free, and comes to start
+# it: its look, after writing its own launch record, finds the token.
+New-VRoot 'look' '1s'
+Set-VLoop 'slow'
+Add-VConfig "`n[job.slow]`nfile = scripts\slow.cmd`nrun_every = 2s`n"
+Invoke-OnceAlone
+$vrun = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'slow')
+Wait-Until { (Get-VLocks 'slow.*.token') -ge 1 } 240
+[System.IO.File]::WriteAllText((Join-Path $root 'state\locks\slow.20200101T000000Z-1.launch'), "[launch]`njob           = slow`nrun_id        = 20200101T000000Z-1`nlaunch_epoch  = 1577836800`n")
+Start-Sleep -Seconds 2
+Invoke-OnceAlone
+Test-Equal 'the launch never claimed is abandoned' '1' ([string](Get-VCount 'job slow: launch 20200101T000000Z-1 abandoned'))
+Test-Equal 'the supervisor starts no run beside the one in progress' '0' ([string](Get-VCount 'job slow: run .* started'))
+Test-Equal 'and says it gave way' '1' ([string](Get-VCount 'job slow: not started: another run of it'))
+Test-Equal 'its own launch record is gone, and one token is there' '0 1' "$(Get-VLocks 'slow.*.launch') $(Get-VLocks 'slow.*.token')"
+Stop-VLoop 'slow'
+$vrun.WaitForExit()
+Stop-VRoot $null
+
+Write-Host 'Waiting for a first fetch, the spool is still bounded (backlog 82)'
+# No sender runs until the first fetch, and only a sender applied max_age:
+# the supervisor's own events, one file a tick, had nothing to bound them.
+New-VRoot 'bounded' '1s'
+Add-VConfig "`n[spool]`nmax_age = 1h`n"
+[void](Invoke-Once)
+[System.IO.File]::WriteAllText((Join-Path $root 'state\config.fetched'), '')
+Add-VConfig "`n[source.extra]`ntype = local`npath = $root\nowhere`n`n[job.fromsource]`nsource = extra`nfile = check.cmd`nrun_every = 1h`n"
+$e = & $vepoch
+[void](New-Item -ItemType Directory -Force -Path (& $vin))
+foreach ($age in 7200, 1800) { [System.IO.File]::WriteAllText((Join-Path (& $vin) "$($e - $age)-vigil_supervisor.events"), '') }
+[void](Invoke-Once)
+Test-Equal 'waiting for the first fetch' 'True' ([string]((Get-VJobsLog) -match '(?m)^  waiting for the first fetch\r?$'))
+Test-Equal 'no sender is started' 'False' (Test-VSender)
+Test-Equal 'events older than max_age are dropped by the supervisor' '0' ([string](@(Get-ChildItem -LiteralPath (& $vin) -Filter "$($e - 7200)-*").Count))
+Test-Equal 'younger ones are kept' '1' ([string](@(Get-ChildItem -LiteralPath (& $vin) -Filter "$($e - 1800)-*").Count))
+Test-Equal 'and it is said' '1' ([string](Get-VCount 'waiting for the first fetch: events older than max_age'))
+[System.IO.File]::WriteAllText($vcfg, ([System.IO.File]::ReadAllText($vcfg) -replace '(?m)^max_age = 1h$', 'max_age = 0s'))
+[System.IO.File]::WriteAllText((Join-Path (& $vin) "$($e - 7400)-vigil_supervisor.events"), '')
+[void](Invoke-Once)
+Test-Equal 'max_age = 0s: nothing is too old' '1' ([string](@(Get-ChildItem -LiteralPath (& $vin) -Filter "$($e - 7400)-*").Count))
+Wait-Until { (Get-VLocks 'vigil_fetch.*') -eq 0 } 120
+
+Remove-Item Env:\VIGIL_TEST_WRITE_FAIL
+Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
+
 Start-Sleep -Seconds 2
 $root = $mainRoot
 Get-ChildItem -Path "$mainRoot.v-*" -Directory -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -Recurse -Force -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
