@@ -312,7 +312,7 @@ Put the release a machine should run in its configuration, and Vigil updates or 
 [vigil]
 instance = db-windows
 # Change it to update or downgrade; remove it to go back to manual updates.
-version  = 1.5.7
+version  = 1.5.9
 ```
 
 - Vigil compares it with what is installed and moves only when they differ. Jobs keep running across the update.
