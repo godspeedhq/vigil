@@ -872,7 +872,7 @@ If you try one we haven't, we'd like to hear how it went.
 type = feed
 ```
 
-It's written to `feed/changes.atom` (`feed/<backend name>.atom`; set `path` to change it), keeps the newest 50 entries (`entries`, from 1 to 1000), and follows the webhook's rules: an entry when a job's run ends differently from its last one, a healthy job's first run says nothing, and the same job's `backends` key chooses which jobs it hears about. Each entry's title is the same sentence, `backup_check on fedora is now failed (exit code 2), was succeeded`, with the outcome as its category and the details in its text. Atom is the one format written: every RSS reader opens it. Tested on Linux, macOS and Windows that the file is well-formed Atom with everything the standard requires, and that an entry is never written twice.
+It's written to `feed/changes.atom` (`feed/<backend name>.atom`; set `path` to change it), keeps the newest 50 entries (`entries`, from 1 to 1000), and follows the webhook's rules: an entry when a job's run ends differently from its last one, a healthy job's first run says nothing, and the same job's `backends` key chooses which jobs it hears about. Each entry's title is the same sentence, `backup_check on fedora is now failed (exit code 2), was succeeded`, with the outcome as its category and the details below it, a line each. Atom is the one format written: RSS readers open it too. Tested on Linux, macOS and Windows that the file is well-formed Atom with everything the standard requires, and that an entry is never written twice; and in a real reader, Thunderbird, which listed the entries newest first with the sentence as each one's subject. Other readers aren't tested yet.
 
 ---
 

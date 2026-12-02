@@ -29,7 +29,8 @@ a file and sends nothing anywhere; whoever wants to know subscribes to it
   share, a reader on the same machine) is up to whoever wants it.
 - **Atom 1.0** (RFC 4287), not RSS 2.0: its ids and dates are defined, and
   every reader understands it. Each entry: a title with the webhook's
-  sentence, a stable id, the time the run ended, and the details as text.
+  sentence, a stable id, the time the run ended, and the details as HTML,
+  a line each (Thunderbird runs the lines of plain text together).
   The newest first; at most `entries`.
 - **Never twice.** An entry's id is derived from the job, the run and its
   outcome, so a batch read again after a crash replaces an entry rather than

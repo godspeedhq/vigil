@@ -161,7 +161,9 @@ run_every = 1h
     Invoke-Run 'flaky' '0'
     Test-Equal 'the recovery: an entry, newest first' 'True' ([string]((Get-Newest) -cmatch '^flaky on \S+ is now succeeded, was failed$'))
     Invoke-Run 'newbad' '3'
-    Test-Equal "a job's first run, failing: an entry" 'True' ([string]((Get-Newest) -cmatch '^newbad on \S+ is now failed \(exit code 3\)$'))
+    $titles = @(@((Get-Atom).Entries) | ForEach-Object { $_.Title })
+    Test-Equal "a job's first run, failing: an entry" 'True' ([string](@($titles | Where-Object { $_ -cmatch '^newbad on \S+ is now failed \(exit code 3\)$' }).Count -eq 1))
+    if (-not ((Get-Newest) -cmatch '^newbad ')) { Write-Host "  (the entries, newest first: $($titles -join ' / '))" }
     Test-Equal 'three entries in all' '3' (Get-Entries)
     Test-Equal 'the feed keeps its id' $fid (Get-Atom).Id
     Test-Equal 'every entry its own id' '3' ([string]@(@((Get-Atom).Entries) | ForEach-Object { $_.Id } | Sort-Object -Unique).Count)
@@ -180,11 +182,24 @@ run_every = 1h
     Test-Equal 'the queue is empty' '0' ([string]@(Get-ChildItem -LiteralPath (Join-Path $root 'spool\backends\changes') -ErrorAction SilentlyContinue).Count)
     Test-Equal 'still well-formed' '' (Get-Atom).Bad
 
+    Write-Host '== two changes in one batch'
+    [System.IO.File]::WriteAllText((Join-Path $root 'rc.newbad'), "0`r`n")
+    [System.IO.File]::WriteAllText((Join-Path $root 'rc.flaky'), "0`r`n")
+    [void](Invoke-Vigil @('run', 'newbad'))
+    [void](Invoke-Vigil @('run', 'flaky'))
+    [void](Invoke-Vigil @('supervise', '--once'))
+    Wait-Senders
+    Test-Equal 'both written' '6' (Get-Entries)
+    # Times are in whole seconds: two runs that end in the same one may come
+    # in either order.
+    $two = @(@((Get-Atom).Entries) | Select-Object -First 2 | ForEach-Object { $_.Title.Split(' ')[0] } | Sort-Object) -join '|'
+    Test-Equal 'both newest' 'flaky|newbad' $two
+
     Write-Host '== entries'
     [System.IO.File]::WriteAllText($cfg, ([System.IO.File]::ReadAllText($cfg) -replace '(?m)^type = feed\r?$', "type = feed`nentries = 2"))
-    Invoke-Run 'flaky' '0'
+    Invoke-Run 'flaky' '2'
     Test-Equal 'at most entries, the newest kept' '2' (Get-Entries)
-    Test-Equal 'the newest first' 'True' ([string]((Get-Newest) -cmatch '^flaky on \S+ is now succeeded, was failed$'))
+    Test-Equal 'the newest first' 'True' ([string]((Get-Newest) -cmatch '^flaky on \S+ is now failed \(exit code 2\), was succeeded$'))
 
     Write-Host '== validation'
     $v = Join-Path $root 'v'

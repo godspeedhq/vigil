@@ -723,7 +723,8 @@ _vigil_feed_add() {
     [ -n "$code" ] && t="$t (exit code $code)"
     [ -n "$prev" ] && t="$t, was $prev"
     _vigil_feed_uuid "$inst $host $job $run $epoch $outcome"
-    _vb_feed_new="$_vb_feed_new$_vb_uuid	$epoch	$_vs_text	$job	$host	$inst	$outcome	$prev	$code	$run	$t$_vigil_backend_nl"
+    # Newest first: a later change in the same second then stays ahead.
+    _vb_feed_new="$_vb_uuid	$epoch	$_vs_text	$job	$host	$inst	$outcome	$prev	$code	$run	$t$_vigil_backend_nl$_vb_feed_new"
 }
 
 # Merges _vb_feed_new into the kept entries and writes the feed, from

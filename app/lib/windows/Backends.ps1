@@ -343,7 +343,8 @@ function Send-VigilWebhook {
         if ($prev -ceq $c.Outcome) { continue }
         if (-not $prev -and $c.Outcome -ceq 'succeeded') { $last[$c.Job] = $c.Outcome; continue }
         if ($FeedDir) {
-            $feedNew.Add((ConvertTo-VigilFeedLine $c $prev))
+            # Newest first: a later change in the same second then stays ahead.
+            $feedNew.Insert(0, (ConvertTo-VigilFeedLine $c $prev))
             $last[$c.Job] = $c.Outcome
             continue
         }

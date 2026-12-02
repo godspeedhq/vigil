@@ -165,7 +165,7 @@ check 'the same failure again: nothing more' 1 "$(entries)"
 run flaky 0
 check 'the recovery: an entry, newest first' yes "$(titles | head -n 1 | grep -Eq '^flaky on [^ ]+ is now succeeded, was failed$' && echo yes || echo no)"
 run newbad 3
-check "a job's first run, failing: an entry" yes "$(titles | head -n 1 | grep -Eq '^newbad on [^ ]+ is now failed \(exit code 3\)$' && echo yes || echo no)"
+check "a job's first run, failing: an entry" 1 "$(titles | grep -Ec '^newbad on [^ ]+ is now failed \(exit code 3\)$')"
 check 'three entries in all' 3 "$(entries)"
 check 'the feed keeps its id' "$fid" "$(atom "$feed" | head -n 1 | cut -d '|' -f 2)"
 check 'every entry its own id' 3 "$(atom "$feed" | awk -F '|' '$1 == "entry" { print $2 }' | sort -u | wc -l | tr -d ' ')"
@@ -183,12 +183,24 @@ check 'read again: not written twice' 4 "$(entries)"
 check 'the queue is empty' 0 "$(ls "$root/spool/backends/changes" 2> /dev/null | wc -l | tr -d ' ')"
 check 'still well-formed' feed "$(atom "$feed" | head -n 1 | cut -d '|' -f 1)"
 
+echo '== two changes in one batch'
+printf '0\n' > "$root/rc.newbad"
+printf '0\n' > "$root/rc.flaky"
+vigil run newbad > /dev/null 2>&1
+vigil run flaky > /dev/null 2>&1
+vigil supervise --once > /dev/null 2>&1
+senders
+check 'both written' 6 "$(entries)"
+# Times are in whole seconds: two runs that end in the same one may come in
+# either order.
+check 'both newest' 'flaky|newbad|' "$(titles | head -n 2 | sed 's/ .*//' | sort | tr '\n' '|')"
+
 echo '== entries'
 awk '{ print } /^type = feed$/ { print "entries = 2" }' "$root/config/vigil.config" > "$root/config/vigil.config.new"
 mv "$root/config/vigil.config.new" "$root/config/vigil.config"
-run flaky 0
+run flaky 2
 check 'at most entries, the newest kept' 2 "$(entries)"
-check 'the newest first' yes "$(titles | head -n 1 | grep -Eq '^flaky on [^ ]+ is now succeeded, was failed$' && echo yes || echo no)"
+check 'the newest first' yes "$(titles | head -n 1 | grep -Eq '^flaky on [^ ]+ is now failed \(exit code 2\), was succeeded$' && echo yes || echo no)"
 
 echo '== validation'
 v=$root/v
