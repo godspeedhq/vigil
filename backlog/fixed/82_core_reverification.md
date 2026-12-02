@@ -108,3 +108,105 @@ Each of the nine has a test that failed before its fix, in both engines
 where both are affected; the specification says what a failed write does,
 how two launchers exclude each other, and what a stored configuration and a
 linked file are checked against.
+
+## Found while fixing them
+
+10. `on_uncertain = replace` replaces once. The run started beside an
+    uncertain one writes the job's one state file under its own run id.
+    From then on the supervisor sees only a token that is held: it takes
+    the job for running, skips every later slot, removes the recovery
+    record, and no longer lists the job under `UNCERTAIN`, for as long as
+    the old process lives.
+11. macOS: under a folder Spotlight indexes, `mdworker` opens a new
+    `supervisor.lock` for a moment, and a supervisor that starts at that
+    moment takes it for another supervisor and exits.
+12. Windows PowerShell 5.1: a junction that loops, in a `local` source,
+    leaves a staging tree the fetcher cannot delete, and every later fetch
+    fails until `cache\staging` is removed by hand.
+13. A stored configuration damaged after the supervisor has loaded it is
+    read by a worker without the check of item 5, until the next fetch has
+    written it again.
+
+None comes from these fixes: 10 to 12 are in 1.5.10, and 13 is what the fix
+of item 5 leaves. They are backlog 83.
+
+## Closed
+
+2026-12-02, in #331. All nine, in both engines where both are affected,
+each with a check that failed before its fix.
+
+**How "before" was run.** The supervisor's checks make a chosen write fail
+with `VIGIL_TEST_WRITE_FAIL` (22.4.10), which the code before the fixes
+does not have. So that code was run with the fault and nothing else
+changed: on Linux and macOS behind an `mv` that fails for the paths a
+check names (it published every file with `mv`); on Windows with the same
+refusal at the top of `Write-VigilFileAtomic`.
+
+- **1, 2, 3, 4 and 9**: one section of `supervise.sh` and of
+  `Supervise.ps1` (22.4, tests 30 to 34). bash 5.3 and bash 3.2: 28 of its
+  50 checks failed before, none after. Windows PowerShell 5.1: 21 of its
+  49 before; PowerShell 7: 19; none after, on either.
+  - 1: each job is dealt with on its own, each later step of the tick is
+    guarded, the previous tick's time always advances, and a run a tick
+    decided and did not start is lost with it. Before, with one job's
+    cursor refused: thirty ticks failed, the jobs before and after it were
+    not started, and a run past its `max_runtime` was never stopped.
+  - 2: the cursor is written before anything is done for its slot, and a
+    launch record is written whole or not at all. On a real full disk (a
+    256 KB state filesystem in a container), with a source in the
+    configuration: six runs in six ticks before, none after, and the log
+    says why at each tick.
+  - 3: a run is concluded when its outcome is in its state file, and until
+    then its events stay, with the sender as with the supervisor. Found
+    while fixing it: with a backend too, a sender took the events of a run
+    whose worker could not write its final state, and the run was recorded
+    `crashed`. On the same full disk: `crashed` before, `succeeded` after,
+    with a backend and with none.
+  - 4: every launcher writes its launch record, then looks, then gives way
+    (8). Of six `vigil run` started together, several ran at once before,
+    on bash 5.3 and 3.2 and on Windows PowerShell 5.1. There the race needs
+    its timing, and on PowerShell 7 it did not show in the one attempt
+    made, so `Supervise.ps1` makes three. The supervisor's look is checked
+    with a launch record never claimed beside a run in progress: it
+    started a second run before, on every shell.
+  - 9: while it waits for the first fetch the supervisor drops from
+    `incoming/` what has waited longer than `max_age`.
+- **8**: the cap measures the queues a batch of names at a time.
+  `backends.sh` queues 5,000 files with long names: 2 of its 3 new checks
+  failed before, on bash 5.3 and 3.2.
+- **5, 6 and 7**: `fetch.sh`: 24 of its 104 checks failed before, on bash
+  5.3 and 3.2, none after. `Fetch.ps1`: 16 of its 29 new checks failed
+  before, on Windows PowerShell 5.1 and PowerShell 7; all 96 pass after.
+  - 5: a stored configuration is checked against its name whenever the
+    activation record is read, and never loaded when it does not match.
+    The supervisor says which copy it is, once, makes a fetch due at once,
+    and looks at the copy again at every tick. The fetcher writes the copy
+    again, and then the record that names it. On Windows the copy is now
+    the file byte for byte; it was the file's text written out again.
+  - 6: a `local` source is copied with `cp -RL`. Windows was not affected:
+    `robocopy` copies what a link points to.
+  - 7: a forgotten source's state and cache stay while any run is in
+    progress, by the test the cache's own clean-up makes.
+
+On the final tree every suite these touch passes on Fedora 44 (bash 5.3)
+and macOS 12 (bash 3.2): conformance, `supervise`, `run-job`,
+`run-accounting`, `crash`, `max-runtime`, `uncertain`, `precheck`,
+`backends`, `webhook`, `feed`, `fetch`, `logs`, `unreadable` and
+`config-edit`. The Windows suites ran in #331's checks, on both PowerShell
+editions.
+
+**What a release's notes should say changed**, beyond the defects:
+
+- A job can be held under `UNCERTAIN` because its run's outcome could not
+  be written (a full disk). Room on the disk releases it; `vigil resolve`
+  has no part in it.
+- `vigil run` can say `another run of <job> is being started at this
+  moment; not starting` (exit 4). The supervisor says `not started:
+  another run of it is being started`, and counts the slot `skipped`.
+- A `local` source follows symbolic links. One that points nowhere, or
+  back into its own tree, fails the fetch, and the last verified copy
+  stays in use.
+- Windows: a fetched configuration is kept byte for byte. One in UTF-16,
+  which was taken by accident, is refused as it is on Linux and macOS
+  (6.1): a host that has one active waits, after the update, until the
+  file is ASCII.
