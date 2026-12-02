@@ -10,7 +10,7 @@ one is to be confirmed first: a test that fails, then the fix.
 ### Vigil: the twins disagree
 
 1. `Worker.ps1:519,523` (`Write-VigilJobLines`) drops every trailing carriage
-   return of a line (`TrimEnd("`r")`); `worker.sh` drops one
+   return of a line (`TrimEnd` of a CR); `worker.sh` drops one
    (`${value%$'\r'}`), as SPECIFICATION 13.1 says. A line ending CR CR LF
    loses both on Windows.
 2. `Supervisor.ps1` (the sender batch's due test) reads a spool file's epoch
