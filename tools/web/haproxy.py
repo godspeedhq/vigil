@@ -62,7 +62,7 @@ stat() {
     ask 'show stat'
     case $? in 0) ;; *) echo "metric up 0"; exit 0 ;; esac
     echo "metric up 1"
-    awk -F, -v now="$now" '
+    awk -F, '
         function f(k) { return (k in col) ? $col[k] : "" }
         # A number as HAProxy gave it: awk would print a large one as 3e+09.
         function num(x) { return (x ~ /^-?[0-9]+([.][0-9]+)?$/) ? x : 0 }

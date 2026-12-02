@@ -1192,8 +1192,11 @@ function Invoke-VigilSupervisor {
                 foreach ($f in [System.IO.Directory]::GetFiles($d, '*.events')) {
                     $name = [System.IO.Path]::GetFileName($f)
                     $dash = $name.IndexOf('-')
-                    $e = [long]0
-                    if ($dash -lt 1 -or -not [long]::TryParse($name.Substring(0, $dash), [ref]$e) -or $e -gt $sv.Epoch -or $sv.Epoch - $e -ge $batch) { $due = $true; break }
+                    # As supervisor.sh reads it: digits, no leading zero, at
+                    # most 18 of them, or it is unreadable.
+                    if ($dash -lt 1 -or $name.Substring(0, $dash) -cnotmatch '^(0|[1-9][0-9]{0,17})\z') { $due = $true; break }
+                    $e = [long]$name.Substring(0, $dash)
+                    if ($e -gt $sv.Epoch -or $sv.Epoch - $e -ge $batch) { $due = $true; break }
                 }
                 if ($due) { break }
             }

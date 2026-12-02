@@ -82,7 +82,7 @@ PACKS = {
                'for the traffic job, its HTTP metrics: the global option { metrics } in the Caddyfile',
                "for Caddy's CPU and memory: the base pack's processes job"]),
     'haproxy': dict(
-        P='HAProxy', E='HAPROXY', version='1.0.1',
+        P='HAProxy', E='HAPROXY', version='1.0.2',
         description='HAProxy: connections, rates, TLS and load; frontends, backends and servers with '
                     'their health checks, queues, times and errors, from its runtime API',
         works='HAProxy 2.4 and later (tested: 3.4.8 and 3.2.x)',
@@ -93,7 +93,7 @@ PACKS = {
                'TCP address itself), or a socket file this account may use, read with socat or nc',
                "for HAProxy's CPU and memory: the base pack's processes job"]),
     'phpfpm': dict(
-        P='PHP-FPM', E='PHPFPM', version='1.0.1',
+        P='PHP-FPM', E='PHPFPM', version='1.0.2',
         description='PHP-FPM: each pool\'s workers, listen queue, max_children reached, slow requests, '
                     'and its busiest worker, from its status page',
         works='PHP-FPM 7.4 and later (tested: 8.6.0 and 8.3.37)',
@@ -143,8 +143,14 @@ LIB_PS_DEFAULT_HEAD = ("_@p@.ps1 - what the @p@ pack's scripts share on Windows:
 # _<pack>.sh and _<pack>.ps1 (gen.py stops if one is named in any of the
 # pack's scripts).
 DROP_SH = {
-    'haproxy': ['needs', 'fetch', 'epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],
+    'haproxy': ['needs', 'tag', 'fetch', 'epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],
     'phpfpm': ['epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],
+}
+# The variables of lib.sh no job of the pack reads: their line is left out
+# too (gen.py stops if one is read as $name, ${name} or in $(( ))).
+DROP_SH_VARS = {
+    'haproxy': ['now'],
+    'phpfpm': ['now'],
 }
 DROP_PS = {
     'iis': ['Get-Http', 'Props', 'Get-ChangedSince', 'Write-Times', 'Read-LogMinute'],
@@ -263,6 +269,8 @@ def lib(name, p):
             t = t.replace(LIB_SH_DEFAULT_HEAD, LIB_SH_HEAD[p])
         t = t.replace('@NOTICE@', '\n'.join(('# ' + n).rstrip() for n in NOTICE)) + LIB_SH.get(p, '')
         drop = DROP_SH.get(p, [])
+        for v in DROP_SH_VARS.get(p, []):
+            t = re.sub(r'(?m)^%s=.*\n' % re.escape(v), '', t)
     else:
         if p in LIB_PS_HEAD:
             t = t.replace(LIB_PS_DEFAULT_HEAD, LIB_PS_HEAD[p])
@@ -272,12 +280,21 @@ def lib(name, p):
 
 
 def check_dropped(p, files):
-    """Stops when a helper left out of the pack's lib is named in any of its files."""
+    """Stops when a helper left out of the pack's lib is named in any of its files,
+    or a variable left out is read. A shell helper's name followed by ( is an
+    awk function of the same name (haproxy's tag), not the helper."""
     for f in files:
         text = open(f, encoding='utf-8').read()
-        for name in DROP_SH.get(p, []) + DROP_PS.get(p, []):
+        for name in DROP_SH.get(p, []):
+            if re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w(-])', text):
+                sys.exit('%s: %s is left out of the pack\'s lib, and %s names it' % (p, name, f))
+        for name in DROP_PS.get(p, []):
             if re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text):
                 sys.exit('%s: %s is left out of the pack\'s lib, and %s names it' % (p, name, f))
+        for name in DROP_SH_VARS.get(p, []):
+            n = re.escape(name)
+            if re.search(r'\$\{?' + n + r'\b|\$\(\([^)]*\b' + n + r'\b|-v ' + n + r'=', text):
+                sys.exit('%s: $%s is left out of the pack\'s lib, and %s reads it' % (p, name, f))
 
 
 def pack_config(p, js):

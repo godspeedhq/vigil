@@ -863,6 +863,11 @@ Wait-VSender
 Invoke-VBatchTick
 Test-Equal 'so does one from the future (a clock set back)' 'True' (Test-VSender)
 Wait-VSender
+# An epoch with a leading zero is not one Vigil writes: unreadable.
+[System.IO.File]::WriteAllText((Join-Path (& $vin) "0$(& $vepoch)-vigil_supervisor.events"), '')
+Invoke-VBatchTick
+Test-Equal 'and one whose epoch has a leading zero (unreadable)' 'True' (Test-VSender)
+Wait-VSender
 New-VRoot 'batch1' '1s'
 Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
 Invoke-VBatchTick

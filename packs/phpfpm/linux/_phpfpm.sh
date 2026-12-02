@@ -15,7 +15,6 @@
 export LC_ALL=C
 work=$(mktemp -d "${TMPDIR:-/tmp}/vigil-phpfpm.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
-now=$(date +%s)
 
 # needs <program>...: stop, saying which is missing.
 needs() {

@@ -83,19 +83,19 @@ $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 
 # Get-Json <path>: the page as objects; 'down' when Jenkins does not answer
 # (a reading), 'forbidden' when this user may not read it; exits 1 when it
-# answers wrong, saying why.
+# answers wrong, saying why, with up 0 unless up was said already.
 function Get-Json([string]$path) {
     try { $r = Invoke-WebRequest -Uri ($url + $path) -Headers $headers -UseBasicParsing -TimeoutSec 30 }
     catch {
         $resp = $_.Exception.Response
         if (-not $resp) { return 'down' }
         $code = [int]$resp.StatusCode
-        if ($code -eq 401) { Write-Output 'metric up 0'; [Console]::Error.WriteLine('status: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong'); exit 1 }
+        if ($code -eq 401) { if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine('status: Jenkins refused the login (HTTP 401): JENKINS_USER, or the API token in JENKINS_API_TOKEN, is wrong'); exit 1 }
         if ($code -eq 403) { return 'forbidden' }
         if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine("status: $url$path answered HTTP $code"); exit 1
     }
     if (-not $r.Headers['X-Jenkins']) {
-        Write-Output 'metric up 0'; [Console]::Error.WriteLine("status: $url answers, but not as Jenkins (no X-Jenkins header)"); exit 1
+        if (-not $script:UpSaid) { Write-Output 'metric up 0' }; [Console]::Error.WriteLine("status: $url answers, but not as Jenkins (no X-Jenkins header)"); exit 1
     }
     $script:jenkinsVersion = [string]$r.Headers['X-Jenkins']
     return ($r.Content | ConvertFrom-Json)
@@ -105,6 +105,14 @@ function Read-Page([string]$path) {
     $j = Get-Json $path
     if ($j -is [string] -and $j -eq 'down') { Write-Output 'metric up 0'; exit 0 }
     if ($j -is [string] -and $j -eq 'forbidden') { Write-Output 'metric up 0'; [Console]::Error.WriteLine("status: this user may not read ${path}: give it Overall/Read, Job/Read and Agent/Read"); exit 1 }
+    return $j
+}
+# A page read after up 1 was said: exits 1 when it cannot be read, saying
+# why.
+function Read-Next([string]$path, [string]$name) {
+    $j = Get-Json $path
+    if ($j -is [string] -and $j -eq 'forbidden') { [Console]::Error.WriteLine("status: this user may not read ${path}: give it Overall/Read, Job/Read and Agent/Read"); exit 1 }
+    if ($j -is [string]) { [Console]::Error.WriteLine("status: $name could not be read"); exit 1 }
     return $j
 }
 # A tag's value: no spaces, quotes or control characters, never empty.
@@ -127,8 +135,7 @@ Write-Output 'metric up 1'; $script:UpSaid = $true
 $v = if ($script:jenkinsVersion -match '^([0-9][0-9.]*)') { $Matches[1] } else { 'unknown' }
 Write-Output "metric version 1 version=$v"
 Write-Output "metric quieting_down $(if ($j.quietingDown) { 1 } else { 0 })"
-$c = Get-Json '/computer/api/json?tree=busyExecutors,totalExecutors,computer[offline,temporarilyOffline]'
-if ($c -is [string]) { [Console]::Error.WriteLine('status: /computer could not be read'); exit 1 }
+$c = Read-Next '/computer/api/json?tree=busyExecutors,totalExecutors,computer[offline,temporarilyOffline]' '/computer'
 Write-Output "metric executors_total $($c.totalExecutors)"
 Write-Output "metric executors_busy $($c.busyExecutors)"
 if ($c.totalExecutors -gt 0) { Write-Output "metric executors_busy_pct $(Num (100 * $c.busyExecutors / $c.totalExecutors) '0.##')" }
@@ -136,8 +143,7 @@ $nodes = @($c.computer)
 Write-Output "metric nodes $($nodes.Count)"
 Write-Output "metric nodes_offline $(@($nodes | Where-Object { $_.offline }).Count)"
 Write-Output "metric nodes_temporarily_offline $(@($nodes | Where-Object { $_.temporarilyOffline }).Count)"
-$q = Get-Json '/queue/api/json?tree=items[blocked,buildable,stuck]'
-if ($q -is [string]) { [Console]::Error.WriteLine('status: /queue could not be read'); exit 1 }
+$q = Read-Next '/queue/api/json?tree=items[blocked,buildable,stuck]' '/queue'
 $items = @($q.items)
 Write-Output "metric queue_length $($items.Count)"
 Write-Output "metric queue_buildable $(@($items | Where-Object { $_.buildable }).Count)"
