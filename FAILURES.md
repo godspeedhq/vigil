@@ -274,6 +274,8 @@ What to know before you rerun:
   vigil: a run of report_build may be in progress (/home/vigil-test/docfail/root/state/locks/report_build.20261120T170008Z-1009026-17.token); not starting
   (exit code 4)
   ```
+
+  Nor beside one that is starting at the same moment. If the supervisor, or another `vigil run`, launches the job just as you do, one of the two gives way, so the job never runs twice at once. When it is yours that gives way, it says `another run of report_build is being started at this moment; not starting`, with the same exit code.
 - **Run it as the account the service runs as,** as with `vigil precheck`: `sudo -u vigil vigil run orders_export` on Linux, `sudo` on macOS, an elevated prompt on Windows. The job then has the permissions, secrets and files its scheduled runs have.
 
 The job log now ends with the rerun:
@@ -680,6 +682,7 @@ and `file_missing` goes back to `0`. `vigil precheck` reports a missing file bef
 | A job's script is missing | Lists it under `FILE MISSING`, sets `file_missing`, starts nothing; runs it once the file is back | Put the file back |
 | A job is removed while it runs | Still holds the run to its `max_runtime` and records how it ended; never starts it again | Nothing |
 | A metrics backend is down | Keeps the events in the spool and retries, backing off; drops events only once the spool reaches `[spool] max_mb`, and counts every drop | Fix the backend |
+| The disk Vigil writes to is full | Says which file it could not write, in the supervisor's log while that can still be written, and keeps ticking: running jobs are still held to their `max_runtime`. A job whose slot it cannot record is not started until it can be. A run whose outcome it cannot record is not recorded wrongly: the job is held under `UNCERTAIN`, with its events kept, until it can be | Free space. Nothing needs repairing afterwards |
 
 ---
 

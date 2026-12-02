@@ -483,45 +483,92 @@ function Invoke-VigilSupervisor {
     }
 
     # Records a concluded run whose worker can no longer write (12.3).
+    # Returns $false when the state could not be written (a full disk): the
+    # run is then not concluded (21). Nothing is counted or said of its
+    # outcome, an unreadable state file is put back, and the caller keeps
+    # the run's token, marker and events, so the next tick finds the same
+    # evidence and concludes it again (backlog 82).
     $record = {
         param([string]$Job, [string]$RunId, [string]$Conclusion, $St, $Spool, [string]$Why)
         $path = Join-Path $sv.State "jobs\$Job.state"
+        $quarantined = ''
         if ($St.Kind -ceq 'unreadable') {
             $q = Join-Path $sv.State 'quarantine'
-            [void](New-Item -ItemType Directory -Force -Path $q)
-            try { [System.IO.File]::Move($path, (Join-Path $q "$Job.$($sv.Epoch).state")) } catch { }
-            & $event $Job 'state_corrupt' '1' 'count'
-            & $log 'WARN' "job ${Job}: unreadable state file quarantined"
+            try {
+                [void](New-Item -ItemType Directory -Force -Path $q)
+                [System.IO.File]::Move($path, (Join-Path $q "$Job.$($sv.Epoch).state"))
+                $quarantined = Join-Path $q "$Job.$($sv.Epoch).state"
+            }
+            catch { }
         }
         $fields = [ordered]@{ schema_version = 1; job = $Job; run_id = $RunId; instance = $sv.Instance }
-        # A run whose outcome the supervisor records was a run all the same:
-        # its worker, which would have counted it, never got that far (14.2).
-        if ($Conclusion -cne 'finished') { & $event $Job 'runs' '1' 'count' }
         if ($Conclusion -ceq 'finished') {
+            $kind = 'finished'
             $fields.status = $Spool.Outcome
             $fields.reason = 'reconciled from the spool file'
             $fields.spool_file = $Spool.File
-            & $log 'INFO' "job ${Job}: run $RunId finished ($($Spool.Outcome)), reconciled from its spool file"
         }
         elseif ([System.IO.File]::Exists((Join-Path $sv.State "locks\$Job.$RunId.timeout"))) {
             # Stopped for max_runtime, and its worker went too.
+            $kind = 'timed_out'
             $fields.status = 'timed_out'
             $fields.reason = 'stopped after max_runtime; its worker exited without a final state'
-            & $event $Job 'timeouts' '1' 'count'
-            & $log 'WARN' "job ${Job}: run $RunId timed out"
         }
         else {
+            $kind = 'crashed'
             $fields.status = 'crashed'
             $fields.reason = $(if ($Why) { $Why } else { 'worker vanished' })
-            & $event $Job 'crashes' '1' 'count'
-            & $log 'WARN' "job ${Job}: run $RunId crashed: worker vanished without an outcome"
-            $sv.Crashed.Add($Job)
         }
         $fields.boot_id = $St.Boot
         $fields.started_epoch = $St.Started
         $fields.ended_epoch = $sv.Epoch
-        [void](New-Item -ItemType Directory -Force -Path (Join-Path $sv.State 'jobs'))
-        Write-VigilStateFile -Path $path -Fields $fields
+        try {
+            [void](New-Item -ItemType Directory -Force -Path (Join-Path $sv.State 'jobs'))
+            Write-VigilStateFile -Path $path -Fields $fields
+        }
+        catch {
+            if ($quarantined) { try { [System.IO.File]::Move($quarantined, $path) } catch { } }
+            & $log 'WARN' "job ${Job}: run ${RunId}: its outcome ($kind) could not be written (a full disk?); it is concluded again at the next tick"
+            return $false
+        }
+        if ($quarantined) {
+            & $event $Job 'state_corrupt' '1' 'count'
+            & $log 'WARN' "job ${Job}: unreadable state file quarantined"
+        }
+        # A run whose outcome the supervisor records was a run all the same:
+        # its worker, which would have counted it, never got that far (14.2).
+        if ($kind -cne 'finished') { & $event $Job 'runs' '1' 'count' }
+        if ($kind -ceq 'finished') { & $log 'INFO' "job ${Job}: run $RunId finished ($($Spool.Outcome)), reconciled from its spool file" }
+        elseif ($kind -ceq 'timed_out') {
+            & $event $Job 'timeouts' '1' 'count'
+            & $log 'WARN' "job ${Job}: run $RunId timed out"
+        }
+        else {
+            & $event $Job 'crashes' '1' 'count'
+            & $log 'WARN' "job ${Job}: run $RunId crashed: worker vanished without an outcome"
+            $sv.Crashed.Add($Job)
+        }
+        return $true
+    }
+
+    # A run is over, and its outcome could not be written (21): the job is
+    # held, as for an uncertain run, until a tick can write it. A new run
+    # started meanwhile would write the job's one state file over the
+    # outcome that is still to be recorded. What $account returns for it.
+    $unwritten = {
+        param([string]$Job, [string]$RunId, $St)
+        $sv.Uncertain.Add("${Job}: run $RunId is over, but its outcome could not be written; held until it can be")
+        & $event $Job 'uncertain' '1' 'gauge'
+        return @{ Active = 'running'; State = $St; Held = $true; Unwritten = $true }
+    }
+
+    # A job's recovery record (11.4). Not written, the hold is still made,
+    # from the evidence, at every tick: only what the record keeps between
+    # ticks is lost (first_seen).
+    $recWrite = {
+        param([string]$Job, [string]$RunId, [string]$Conclusion, [string]$Reason, [string]$Policy, $Rec)
+        try { Write-VigilRecoveryRecord $sv.State $Job $RunId $Conclusion $Reason $Policy $Rec $sv.Epoch }
+        catch { & $log 'WARN' "job ${Job}: its recovery record could not be written (a full disk?): $(Join-Path $sv.State "recovery\$Job.recovery")" }
     }
 
     # Accounts for a job's latest run (11.3). Returns @{ Active; State; Held },
@@ -615,8 +662,10 @@ function Invoke-VigilSupervisor {
             if ($rec.ResolvedAt -and $rec.RunId -ceq $rid) {
                 # An operator confirmed the run is over. Nothing is killed.
                 if ($st.Kind -cne 'final') {
-                    if ($spool.Found) { & $record $Job $rid 'finished' $st $spool }
+                    $written = if ($spool.Found) { & $record $Job $rid 'finished' $st $spool }
                     else { & $record $Job $rid 'crashed' $st $spool "concluded by vigil resolve ($($rec.ResolvedBy))" }
+                    # Not written, not concluded: everything is left as it was.
+                    if (-not $written) { return (& $unwritten $Job $rid $st) }
                 }
                 # A worker still alive holds its token, which cannot be deleted
                 # then: marked concluded instead, so it is never concluded again.
@@ -634,7 +683,7 @@ function Invoke-VigilSupervisor {
             foreach ($row in (Get-VigilEffectiveJob -Index $sv.Index -Id $Job)) { if ($row.Key -ceq 'on_uncertain') { $policy = $row.Value } }
             if ($rec.RunId -cne $rid) { $rec.First = '' }
             if (-not $rec.First) { & $log 'WARN' "job ${Job}: run $rid is uncertain ($reason); holding it, killing nothing (on_uncertain = $policy)" }
-            Write-VigilRecoveryRecord $sv.State $Job $rid 'uncertain' $reason $policy $rec $sv.Epoch
+            & $recWrite $Job $rid 'uncertain' $reason $policy $rec
             $sv.Uncertain.Add("${Job}: $reason")
             & $event $Job 'uncertain' '1' 'gauge'
             if ($policy -ceq 'replace') { [void]$sv.Replacing.Add($Job) } else { $active = 'running' }
@@ -690,7 +739,10 @@ function Invoke-VigilSupervisor {
                 catch { $active = 'running' }
             }
             { $_ -ceq 'finished' -or $_ -ceq 'crashed' } {
-                if ($st.Kind -cne 'final') { & $record $Job $rid $c $st $spool }
+                # Not written, not concluded (21): its token and marker stay,
+                # and with them its events (4.5), so the next tick finds
+                # what this one found.
+                if ($st.Kind -cne 'final' -and -not (& $record $Job $rid $c $st $spool)) { return (& $unwritten $Job $rid $st) }
                 if ($token) { try { [System.IO.File]::Delete($token) } catch { } }
                 $marker = Join-Path $sv.State "locks\$Job.$rid.timeout"
                 if ([System.IO.File]::Exists($marker)) { try { [System.IO.File]::Delete($marker) } catch { } }
@@ -699,7 +751,7 @@ function Invoke-VigilSupervisor {
         $held = $false
         if ($hold) {
             if ($c -cne 'alive' -and $c -cne 'launching') {
-                Write-VigilRecoveryRecord $sv.State $Job $rec.RunId $c $rec.Reason 'manual' $rec $sv.Epoch
+                & $recWrite $Job $rec.RunId $c $rec.Reason 'manual' $rec
                 $held = $true
             }
             $active = 'running'
@@ -759,9 +811,12 @@ function Invoke-VigilSupervisor {
         return $true
     }
 
-    # Starts a launched run as a detached worker.
+    # Starts a launched run as a detached worker. Throws when its launch
+    # record cannot be written. Sets $sv.GaveWay, and starts nothing, when
+    # another run of the job was being started at the same moment (8).
     $start = {
         param([string]$Job, [string]$Script)
+        $sv.GaveWay = $false
         $sv.Seq++
         $rid = "$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ', [System.Globalization.CultureInfo]::InvariantCulture))-$PID-$($sv.Seq)"
         $locks = Join-Path $sv.State 'locks'
@@ -784,6 +839,16 @@ function Invoke-VigilSupervisor {
             $text += "config        = $(Join-Path $sv.State 'config.valid')`nconfig_sha256 = $($sv.ValidSha)`n"
         }
         Write-VigilFileAtomic -Path (Join-Path $locks "$Job.$rid.launch") -Text $text
+        # Written, then looked for (8): vigil run takes no part in the tick,
+        # and may have started a run of the job since this tick accounted
+        # for it. Whoever writes second sees the first, and gives way.
+        # Vigil's own workers are started by the supervisor alone.
+        if (-not $Job.StartsWith('vigil_', [System.StringComparison]::Ordinal) -and
+            -not (Test-VigilLaunchAlone -StateDir $sv.State -Job $Job -RunId $rid -LaunchOnly:($sv.Replacing.Contains($Job)))) {
+            try { [System.IO.File]::Delete((Join-Path $locks "$Job.$rid.launch")) } catch { }
+            $sv.GaveWay = $true
+            return
+        }
         Invoke-VigilFault 'launch.after_record'
         $argv = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $App 'vigil.ps1'),
             '-Root', $sv.Root, 'worker', $Job, '--run-id', $rid, '--state-dir', $sv.State)
@@ -872,6 +937,9 @@ function Invoke-VigilSupervisor {
     $showRunning = {
         param([string]$Job, $Acc, $Status, [string]$Note)
         if ($Acc.Held -and $Acc.State.Kind -cne 'running') { return }
+        # A run that is over, whose outcome is still to be written: not a
+        # worker either, whatever its state file still says.
+        if ($Acc.Unwritten) { return }
         $sv.Running++
         $line = "${Job}: starting"
         if ($Acc.State.Kind -ceq 'running' -and $Acc.State.Started) {
@@ -945,7 +1013,8 @@ function Invoke-VigilSupervisor {
             & $event $w.Substring($i + 1) $w.Substring(0, $i) '0' 'gauge'
         }
         if (-not $sv.RaisedLast.SetEquals($sv.Raised) -or -not [System.IO.File]::Exists($f)) {
-            Write-VigilFileAtomic -Path $f -Text ((@($sv.Raised | Sort-Object) -join ' ') + "`n")
+            # Not written, a supervisor that restarts lowers every job's again.
+            try { Write-VigilFileAtomic -Path $f -Text ((@($sv.Raised | Sort-Object) -join ' ') + "`n") } catch { }
         }
         $sv.RaisedLast = New-Object 'System.Collections.Generic.HashSet[string]'
         foreach ($w in $sv.Raised) { [void]$sv.RaisedLast.Add($w) }
@@ -990,19 +1059,23 @@ function Invoke-VigilSupervisor {
             }
         }
 
-        foreach ($sec in $sv.Parsed.Sections) {
-            if (-not $sec.Name.StartsWith('job.', [System.StringComparison]::Ordinal)) { continue }
-            if ($sv.Waiting) { break }
-            $job = $sec.Name.Substring(4)
+        # One job's part of the tick: its latest run accounted for, its next
+        # slot decided. A scriptblock of its own, so that whatever throws in
+        # it is that job's alone (11.3, 21): the tick was one try, and a
+        # cursor, a state or a record that could not be written ended it
+        # there, for every job after it and for every run's max_runtime
+        # (backlog 82).
+        $perJob = {
+            param([string]$job)
             $inv = @($sv.Records | Where-Object { $_.Kind -ceq 'INVALID' -and $_.Job -ceq $job })
             if ($inv.Count -gt 0) {
                 & $event $job 'invalid_config' '1' 'gauge'
                 $status.Invalid += "${job}: $($inv[0].Message)"
-                continue
+                return
             }
 
-            $acc = & $account $job
             [void]$accounted.Add($job)
+            $acc = & $account $job
             $active = $acc.Active
             if ($active -ceq 'running') { & $showRunning $job $acc $status '' }
             else {
@@ -1024,7 +1097,7 @@ function Invoke-VigilSupervisor {
             if (-not (& $scriptOf $job).Ok) {
                 & $event $job 'file_missing' '1' 'gauge'
                 $status.Missing += $job
-                continue
+                return
             }
 
             $cfile = Join-Path $sv.State "schedule\$job.cursor"
@@ -1036,36 +1109,56 @@ function Invoke-VigilSupervisor {
                 $cursor = '-'
                 $d = Get-VigilScheduleDecision -Index $sv.Index -Id $job -Now $sv.Now -Prev $sv.Prev -Cursor $cursor -Active $active
             }
-            switch ($d.Decision) {
-                'disabled' {
-                    if ([System.IO.File]::Exists($cfile)) { [System.IO.File]::Delete($cfile) }
-                    $status.Disabled += $job
-                    # A run queue_one held for it is not started once the job
-                    # is disabled: the change applies from the next run
-                    # (16.1, V-08).
-                    $wasHeld = $sv.Queued.Remove($job)
-                    while ($sv.Pending.Remove($job)) { $wasHeld = $true }
-                    if ($wasHeld) { & $log 'INFO' "job ${job}: the run held for it is dropped: the job is disabled" }
-                    continue
-                }
-                'error' { continue }
-                'missed' {
-                    & $event $job 'missed' '1' 'count'
-                    & $log 'INFO' "job ${job}: slot $($d.Slot) missed"
-                }
-                'skip' {
-                    & $event $job 'skipped' '1' 'count'
-                    & $log 'INFO' "job ${job}: slot $($d.Slot) skipped: a run is still active"
-                }
-                'run' { $sv.Pending.Add($job) }
-                'queue' { [void]$sv.Queued.Add($job) }
+            if ($d.Decision -ceq 'disabled') {
+                if ([System.IO.File]::Exists($cfile)) { [System.IO.File]::Delete($cfile) }
+                $status.Disabled += $job
+                # A run queue_one held for it is not started once the job is
+                # disabled: the change applies from the next run (16.1,
+                # V-08).
+                $wasHeld = $sv.Queued.Remove($job)
+                while ($sv.Pending.Remove($job)) { $wasHeld = $true }
+                if ($wasHeld) { & $log 'INFO' "job ${job}: the run held for it is dropped: the job is disabled" }
+                return
             }
-            if ($d.Decision -ceq 'disabled' -or $d.Decision -ceq 'error') { continue }
+            if ($d.Decision -ceq 'error') { return }
+            # The cursor first (7.9): it is what makes a slot dealt with
+            # once. A slot whose cursor could not be moved is not dealt with
+            # (21): nothing is started, counted or said of it, and the next
+            # tick decides it again.
+            $dealt = $true
             if ($d.Cursor -cne $cursor) {
-                [void](New-Item -ItemType Directory -Force -Path (Join-Path $sv.State 'schedule'))
-                Write-VigilFileAtomic -Path $cfile -Text "$($d.Cursor)`n"
+                try {
+                    [void](New-Item -ItemType Directory -Force -Path (Join-Path $sv.State 'schedule'))
+                    Write-VigilFileAtomic -Path $cfile -Text "$($d.Cursor)`n"
+                }
+                catch {
+                    $dealt = $false
+                    if (-not $d.Slot -or $d.Slot -ceq '-') { & $log 'WARN' "job ${job}: its schedule cursor could not be written (a full disk?): the next tick looks at the job again" }
+                    else { & $log 'WARN' "job ${job}: its schedule cursor could not be written (a full disk?), so slot $($d.Slot) is not dealt with: nothing is started, and the next tick looks at it again" }
+                }
+            }
+            if ($dealt) {
+                switch ($d.Decision) {
+                    'missed' {
+                        & $event $job 'missed' '1' 'count'
+                        & $log 'INFO' "job ${job}: slot $($d.Slot) missed"
+                    }
+                    'skip' {
+                        & $event $job 'skipped' '1' 'count'
+                        & $log 'INFO' "job ${job}: slot $($d.Slot) skipped: a run is still active"
+                    }
+                    'run' { $sv.Pending.Add($job) }
+                    'queue' { [void]$sv.Queued.Add($job) }
+                }
             }
             if ($d.Next -cne '-') { $status.Waiting += "${job}: next $($d.Next)" }
+        }
+        foreach ($sec in $sv.Parsed.Sections) {
+            if (-not $sec.Name.StartsWith('job.', [System.StringComparison]::Ordinal)) { continue }
+            if ($sv.Waiting) { break }
+            $job = $sec.Name.Substring(4)
+            try { & $perJob $job }
+            catch { & $log 'WARN' "job ${job}: this tick could not deal with it ($($_.Exception.Message -replace '\s+', ' ')); the tick goes on, and the next looks at it again" }
         }
 
         # A held run is its job's next run: one whose job has left the
@@ -1091,8 +1184,11 @@ function Invoke-VigilSupervisor {
         $why = if ($sv.Waiting) { ' (started before the configuration came to wait for its first fetch)' }
         else { ' (no longer in the configuration, or invalid in it)' }
         foreach ($job in (& $leftover $accounted)) {
-            $acc = & $account $job
-            if ($acc.Active -ceq 'running') { & $showRunning $job $acc $status $why }
+            try {
+                $acc = & $account $job
+                if ($acc.Active -ceq 'running') { & $showRunning $job $acc $status $why }
+            }
+            catch { & $log 'WARN' "job ${job}: this tick could not deal with it ($($_.Exception.Message -replace '\s+', ' ')); the tick goes on, and the next looks at it again" }
         }
 
         # Saved before this tick's runs start, so it never names one of them:
@@ -1100,10 +1196,15 @@ function Invoke-VigilSupervisor {
         # (backlog 58). The runs about to start are not saved: one a crash
         # stops before its launch is lost, never run twice. The pending= line
         # stays for files written before.
-        if ($sv.Queued.Count -gt 0) {
-            Write-VigilFileAtomic -Path $queueFile -Text "pending=`nqueued=$(@($sv.Queued) -join ' ')`n"
+        # Not written, the held runs are still started by this supervisor;
+        # one that restarts meanwhile does not know of them.
+        try {
+            if ($sv.Queued.Count -gt 0) {
+                Write-VigilFileAtomic -Path $queueFile -Text "pending=`nqueued=$(@($sv.Queued) -join ' ')`n"
+            }
+            elseif ([System.IO.File]::Exists($queueFile)) { [System.IO.File]::Delete($queueFile) }
         }
-        elseif ([System.IO.File]::Exists($queueFile)) { [System.IO.File]::Delete($queueFile) }
+        catch { & $log 'WARN' "the runs held for a slot could not be written (a full disk?): $queueFile" }
 
         # Admission (8): every due run starts now, oldest first. Vigil sets no
         # limit on how many run at once: the machine is its operator's.
@@ -1123,6 +1224,13 @@ function Invoke-VigilSupervisor {
                 & $log 'ERROR' "job ${job}: could not be launched: $($_.Exception.Message -replace '\s+', ' ')"
                 continue
             }
+            if ($sv.GaveWay) {
+                # A run of the job started by vigil run since this tick
+                # accounted for it: this slot's run gives way to it (8).
+                & $event $job 'skipped' '1' 'count'
+                & $log 'INFO' "job ${job}: not started: another run of it is being started (vigil run); this slot's run gives way"
+                continue
+            }
             $status.Running += "${job}: starting"
         }
 
@@ -1138,11 +1246,16 @@ function Invoke-VigilSupervisor {
         $srcDir = Join-Path $sv.State 'sources'
         if ($sv.Mode -ceq 'fetch' -and [System.IO.Directory]::Exists($srcDir)) {
             foreach ($p in [System.IO.Directory]::GetFiles($srcDir, '*.state')) {
-                $okAt = @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ -cmatch '^ok_epoch += (0|[1-9][0-9]{0,17})$' } | ForEach-Object { $_ -creplace '^ok_epoch += ', '' })[0]
-                if ($okAt) { $sv.Events.Add("$($sv.Epoch) vigil.source.check_age $($sv.Epoch - [long]$okAt) gauge $($sv.Tags) source=$([System.IO.Path]::GetFileNameWithoutExtension($p))") }
+                # One the fetcher is writing at this moment is read at the
+                # next tick.
+                try {
+                    $okAt = @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ -cmatch '^ok_epoch += (0|[1-9][0-9]{0,17})$' } | ForEach-Object { $_ -creplace '^ok_epoch += ', '' })[0]
+                    if ($okAt) { $sv.Events.Add("$($sv.Epoch) vigil.source.check_age $($sv.Epoch - [long]$okAt) gauge $($sv.Tags) source=$([System.IO.Path]::GetFileNameWithoutExtension($p))") }
+                }
+                catch { }
             }
         }
-        if (-not $sv.Waiting) { & $lower }
+        if (-not $sv.Waiting) { try { & $lower } catch { & $log 'WARN' "the gauges to lower could not be worked out: $($_.Exception.Message -replace '\s+', ' ')" } }
         # With no backend enabled nothing would receive events (4.5): the
         # supervisor writes none of its own, and starts no sender below. Not
         # while it waits for the first fetch (16.5): the configuration that
@@ -1150,7 +1263,12 @@ function Invoke-VigilSupervisor {
         $toSend = $sv.Waiting -or (Test-VigilBackendEnabled -Parsed $sv.Parsed)
         $incoming = Join-Path $sv.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $incoming)
-        if ($toSend) { Write-VigilFileAtomic -Path (Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events") -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
+        # A spool that cannot be written costs this tick's own metrics, and
+        # nothing else (VIGIL-009).
+        if ($toSend) {
+            try { Write-VigilFileAtomic -Path (Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events") -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
+            catch { & $log 'WARN' "the supervisor's own events could not be written (a full disk?): $(Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events")" }
+        }
 
         # The sender (4.5): one at a time, started once a file in the spool
         # has waited 30 seconds or three ticks, whichever is less, so what
@@ -1158,129 +1276,175 @@ function Invoke-VigilSupervisor {
         # A file's name starts with its epoch; one whose epoch is in the
         # future (a clock set back) or unreadable has waited long enough.
         # VIGIL_TEST_SENDER_BATCH takes the wait's place in the tests (22.4.8).
-        $acc = & $account 'vigil_sender'
-        if ($acc.Active -ceq '-' -and -not $toSend) {
-            # Nothing would receive them: what a sender would take is deleted
-            # instead, a run's events once its token is gone (a run still
-            # holding one may yet need its file, 11.3), and what a backend
-            # since removed left queued.
-            foreach ($f in [System.IO.Directory]::GetFiles($incoming, '*.events')) {
-                $stem = [System.IO.Path]::GetFileNameWithoutExtension($f)
-                $stem = $stem.Substring($stem.IndexOf('-') + 1)
-                $dash = $stem.IndexOf('-')
-                if ($dash -gt 0 -and [System.IO.File]::Exists((Join-Path $sv.State "locks\$($stem.Substring(0, $dash)).$($stem.Substring($dash + 1)).token"))) { continue }
-                try { [System.IO.File]::Delete($f) } catch { }
-            }
-            foreach ($d in @((Join-Path $sv.Spool 'fanout'), (Join-Path $sv.Spool 'backends'))) {
-                if (-not [System.IO.Directory]::Exists($d)) { continue }
-                foreach ($e in [System.IO.Directory]::GetFileSystemEntries($d)) {
-                    try { if ([System.IO.Directory]::Exists($e)) { [System.IO.Directory]::Delete($e, $true) } else { [System.IO.File]::Delete($e) } } catch { }
+        try {
+            $acc = & $account 'vigil_sender'
+            if ($acc.Active -ceq '-' -and -not $toSend) {
+                # Nothing would receive them: what a sender would take is deleted
+                # instead, a run's events once the run is concluded (until then
+                # its file may be the only record of how it ended, 4.3, 11.3), and
+                # what a backend since removed left queued.
+                foreach ($f in [System.IO.Directory]::GetFiles($incoming, '*.events')) {
+                    $stem = [System.IO.Path]::GetFileNameWithoutExtension($f)
+                    $stem = $stem.Substring($stem.IndexOf('-') + 1)
+                    $dash = $stem.IndexOf('-')
+                    if ($dash -gt 0 -and (Test-VigilRunUnconcluded -StateDir $sv.State -Job $stem.Substring(0, $dash) -RunId $stem.Substring($dash + 1))) { continue }
+                    try { [System.IO.File]::Delete($f) } catch { }
+                }
+                foreach ($d in @((Join-Path $sv.Spool 'fanout'), (Join-Path $sv.Spool 'backends'))) {
+                    if (-not [System.IO.Directory]::Exists($d)) { continue }
+                    foreach ($e in [System.IO.Directory]::GetFileSystemEntries($d)) {
+                        try { if ([System.IO.Directory]::Exists($e)) { [System.IO.Directory]::Delete($e, $true) } else { [System.IO.File]::Delete($e) } } catch { }
+                    }
                 }
             }
-        }
-        elseif ($acc.Active -ceq '-' -and -not $sv.Waiting) {
-            $batch = [Math]::Min(30, 3 * $sv.Tick)
-            if ($env:VIGIL_TEST_SENDER_BATCH -cmatch '^[0-9]+$') { $batch = [long]$env:VIGIL_TEST_SENDER_BATCH }
-            $dirs = New-Object 'System.Collections.Generic.List[string]'
-            $dirs.Add((Join-Path $sv.Spool 'incoming'))
-            $dirs.Add((Join-Path $sv.Spool 'fanout'))
-            $be = Join-Path $sv.Spool 'backends'
-            if ([System.IO.Directory]::Exists($be)) { foreach ($d in [System.IO.Directory]::GetDirectories($be)) { $dirs.Add($d) } }
-            $due = $false
-            foreach ($d in $dirs) {
-                if (-not [System.IO.Directory]::Exists($d)) { continue }
-                foreach ($f in [System.IO.Directory]::GetFiles($d, '*.events')) {
-                    $name = [System.IO.Path]::GetFileName($f)
-                    $dash = $name.IndexOf('-')
-                    # As supervisor.sh reads it: digits, no leading zero, at
-                    # most 18 of them, or it is unreadable.
-                    if ($dash -lt 1 -or $name.Substring(0, $dash) -cnotmatch '^(0|[1-9][0-9]{0,17})\z') { $due = $true; break }
-                    $e = [long]$name.Substring(0, $dash)
-                    if ($e -gt $sv.Epoch -or $sv.Epoch - $e -ge $batch) { $due = $true; break }
+            elseif ($acc.Active -ceq '-' -and $sv.Waiting) {
+                # Waiting for the first fetch, no sender is started (16.5), and
+                # only a sender keeps the spool within its limits. What has
+                # waited longer than max_age (4.5) is dropped here instead, so
+                # the spool is bounded however long the sources stay away
+                # (VIGIL-014). A run's events stay while the run is not
+                # concluded, as above. A file's name starts with its epoch; one
+                # that cannot be read is left for the sender, which counts what
+                # it drops.
+                $maxAgeText = [string](Get-VigilConfigValue $sv.Parsed 'spool' 'max_age' '6h')
+                $maxAge = ConvertFrom-VigilDuration $maxAgeText
+                if ($maxAge -gt 0) {
+                    $aged = 0
+                    foreach ($f in [System.IO.Directory]::GetFiles($incoming, '*.events')) {
+                        $stem = [System.IO.Path]::GetFileNameWithoutExtension($f)
+                        $dash = $stem.IndexOf('-')
+                        if ($dash -lt 1 -or $stem.Substring(0, $dash) -cnotmatch '^(0|[1-9][0-9]{0,17})\z') { continue }
+                        if ([long]$stem.Substring(0, $dash) -ge $sv.Epoch - $maxAge) { continue }
+                        $stem = $stem.Substring($dash + 1)
+                        $dash = $stem.IndexOf('-')
+                        if ($dash -gt 0 -and (Test-VigilRunUnconcluded -StateDir $sv.State -Job $stem.Substring(0, $dash) -RunId $stem.Substring($dash + 1))) { continue }
+                        try { [System.IO.File]::Delete($f); $aged++ } catch { }
+                    }
+                    if ($aged -gt 0 -and -not $sv.AgedSaid) {
+                        $sv.AgedSaid = $true
+                        & $log 'INFO' "waiting for the first fetch: events older than max_age ($maxAgeText) are dropped from the spool until a sender can run"
+                    }
                 }
-                if ($due) { break }
             }
-            if ($due) { & $start 'vigil_sender' }
+            elseif ($acc.Active -ceq '-' -and -not $sv.Waiting) {
+                $batch = [Math]::Min(30, 3 * $sv.Tick)
+                if ($env:VIGIL_TEST_SENDER_BATCH -cmatch '^[0-9]+$') { $batch = [long]$env:VIGIL_TEST_SENDER_BATCH }
+                $dirs = New-Object 'System.Collections.Generic.List[string]'
+                $dirs.Add((Join-Path $sv.Spool 'incoming'))
+                $dirs.Add((Join-Path $sv.Spool 'fanout'))
+                $be = Join-Path $sv.Spool 'backends'
+                if ([System.IO.Directory]::Exists($be)) { foreach ($d in [System.IO.Directory]::GetDirectories($be)) { $dirs.Add($d) } }
+                $due = $false
+                foreach ($d in $dirs) {
+                    if (-not [System.IO.Directory]::Exists($d)) { continue }
+                    foreach ($f in [System.IO.Directory]::GetFiles($d, '*.events')) {
+                        $name = [System.IO.Path]::GetFileName($f)
+                        $dash = $name.IndexOf('-')
+                        # As supervisor.sh reads it: digits, no leading zero, at
+                        # most 18 of them, or it is unreadable.
+                        if ($dash -lt 1 -or $name.Substring(0, $dash) -cnotmatch '^(0|[1-9][0-9]{0,17})\z') { $due = $true; break }
+                        $e = [long]$name.Substring(0, $dash)
+                        if ($e -gt $sv.Epoch -or $sv.Epoch - $e -ge $batch) { $due = $true; break }
+                    }
+                    if ($due) { break }
+                }
+                if ($due) { & $start 'vigil_sender' }
+            }
         }
+        catch { & $log 'WARN' "the sender could not be started: $($_.Exception.Message -replace '\s+', ' ')" }
 
         # The fetcher (16.5): like the sender, one at a time, started apart
         # from the jobs, so a slow source never delays a tick.
-        if ($sv.Mode -ceq 'fetch') {
-            $acc = & $account 'vigil_fetch'
-            if ($acc.Active -ceq '-' -and (& $fetchDue)) { & $start 'vigil_fetch' }
+        try {
+            if ($sv.Mode -ceq 'fetch') {
+                $acc = & $account 'vigil_fetch'
+                if ($acc.Active -ceq '-' -and (& $fetchDue)) { & $start 'vigil_fetch' }
+            }
         }
+        catch { & $log 'WARN' "the fetcher could not be started: $($_.Exception.Message -replace '\s+', ' ')" }
 
         # Vigil's own version (18.11): the same again, when the configuration
         # names another release than the one installed.
-        & $updateReport
-        if (-not $sv.Waiting) {
-            $u = & $updateDue
-            if ($u) {
-                $acc = & $account 'vigil_update'
-                if ($acc.Active -ceq '-') {
-                    $from = if ($u.Cur) { $u.Cur } else { '(no release)' }
-                    & $log 'INFO' "updating Vigil $from to $($u.Want), as the configuration asks"
-                    & $start 'vigil_update'
+        try {
+            & $updateReport
+            if (-not $sv.Waiting) {
+                $u = & $updateDue
+                if ($u) {
+                    $acc = & $account 'vigil_update'
+                    if ($acc.Active -ceq '-') {
+                        $from = if ($u.Cur) { $u.Cur } else { '(no release)' }
+                        & $log 'INFO' "updating Vigil $from to $($u.Want), as the configuration asks"
+                        & $start 'vigil_update'
+                    }
                 }
             }
         }
+        catch { & $log 'WARN' "Vigil's own update could not be looked at: $($_.Exception.Message -replace '\s+', ' ')" }
 
         # Retention (13.1): at the start, then once a day.
-        $day = [long][Math]::Floor($sv.Epoch / 86400)
-        if (-not $sv.Waiting -and $sv.Retained -ne $day) {
-            $sv.Retained = $day
-            $n = Remove-VigilOldLogs -Parsed $sv.Parsed -LogDir $sv.Logs -Epoch $sv.Epoch -StateDir $sv.State
-            if ($n -gt 0) { & $log 'INFO' "retention: deleted $n old log files" }
+        try {
+            $day = [long][Math]::Floor($sv.Epoch / 86400)
+            if (-not $sv.Waiting -and $sv.Retained -ne $day) {
+                $sv.Retained = $day
+                $n = Remove-VigilOldLogs -Parsed $sv.Parsed -LogDir $sv.Logs -Epoch $sv.Epoch -StateDir $sv.State
+                if ($n -gt 0) { & $log 'INFO' "retention: deleted $n old log files" }
+            }
         }
+        catch { & $log 'WARN' "retention could not be made: $($_.Exception.Message -replace '\s+', ' ')" }
 
         # The log forwarder (13.4.3): the same again, on its own schedule.
-        if (-not $sv.Waiting -and (Test-VigilLogsEnabled -Parsed $sv.Parsed)) {
-            $acc = & $account 'vigil_logs'
-            if ($acc.Active -ceq '-' -and (& $logsDue)) { & $start 'vigil_logs' }
+        try {
+            if (-not $sv.Waiting -and (Test-VigilLogsEnabled -Parsed $sv.Parsed)) {
+                $acc = & $account 'vigil_logs'
+                if ($acc.Active -ceq '-' -and (& $logsDue)) { & $start 'vigil_logs' }
+            }
         }
+        catch { & $log 'WARN' "the log forwarder could not be started: $($_.Exception.Message -replace '\s+', ' ')" }
 
-        # jobs.log (13.2), rewritten every tick.
-        $sb = New-Object System.Text.StringBuilder
-        [void]$sb.Append("Vigil $($sv.Instance) at $($sv.Iso)`r`n")
-        if ($sv.ReloadFailed) { [void]$sb.Append("`r`nCONFIGURATION REJECTED - the last valid configuration is active`r`n") }
-        if ($sv.Mode -ceq 'fetch') {
-            [void]$sb.Append("`r`nSOURCES`r`n")
-            if ($sv.Waiting) { [void]$sb.Append("  waiting for the first fetch`r`n") }
-            elseif ($sv.First) { [void]$sb.Append("  waiting for the first fetch: the last valid configuration stays active`r`n") }
-            else { [void]$sb.Append("  revision $($sv.Revision) ($($sv.Active.Origin))`r`n") }
-            $fst = Join-Path $sv.State 'jobs\vigil_fetch.state'
-            if ([System.IO.File]::Exists($fst)) {
-                $fl = [System.IO.File]::ReadAllLines($fst)
-                if (@($fl | Where-Object { $_ -cmatch '^status +=( failed)$' }).Count -gt 0) {
-                    $why = @($fl | Where-Object { $_ -cmatch '^reason +=' } | ForEach-Object { $_ -creplace '^reason +=\s?', '' })[0]
-                    [void]$sb.Append("  last fetch failed: $why`r`n")
+        # jobs.log (13.2), rewritten every tick. One that cannot be written
+        # leaves the last one there, and it is said (21).
+        try {
+            $sb = New-Object System.Text.StringBuilder
+            [void]$sb.Append("Vigil $($sv.Instance) at $($sv.Iso)`r`n")
+            if ($sv.ReloadFailed) { [void]$sb.Append("`r`nCONFIGURATION REJECTED - the last valid configuration is active`r`n") }
+            if ($sv.Mode -ceq 'fetch') {
+                [void]$sb.Append("`r`nSOURCES`r`n")
+                if ($sv.Waiting) { [void]$sb.Append("  waiting for the first fetch`r`n") }
+                elseif ($sv.First) { [void]$sb.Append("  waiting for the first fetch: the last valid configuration stays active`r`n") }
+                else { [void]$sb.Append("  revision $($sv.Revision) ($($sv.Active.Origin))`r`n") }
+                $fst = Join-Path $sv.State 'jobs\vigil_fetch.state'
+                if ([System.IO.File]::Exists($fst)) {
+                    $fl = [System.IO.File]::ReadAllLines($fst)
+                    if (@($fl | Where-Object { $_ -cmatch '^status +=( failed)$' }).Count -gt 0) {
+                        $why = @($fl | Where-Object { $_ -cmatch '^reason +=' } | ForEach-Object { $_ -creplace '^reason +=\s?', '' })[0]
+                        [void]$sb.Append("  last fetch failed: $why`r`n")
+                    }
                 }
             }
-        }
-        # Only while this is not the release the configuration asks for (18.11).
-        $uw = [string](Get-VigilConfigValue $sv.Parsed 'vigil' 'version' '')
-        $uc = if ([System.IO.File]::Exists((Join-Path $App 'VERSION'))) { [System.IO.File]::ReadAllText((Join-Path $App 'VERSION')).Trim() } else { '' }
-        if ($uw -and $uw -cne $uc) {
-            $shown = if ($uc) { $uc } else { 'a copy from the repository' }
-            [void]$sb.Append("`r`nVERSION`r`n  the configuration asks for $uw; this is $shown`r`n")
-            $ur = & $updateRead
-            if ($ur.Version -ceq $uw) {
-                if ($ur.Result -ceq 'failed') { [void]$sb.Append("  could not be installed: $($ur.Reason); not tried again until the version changes`r`n") }
-                elseif ($ur.Result -ceq 'unavailable') { [void]$sb.Append("  could not be downloaded: $($ur.Reason); trying again`r`n") }
+            # Only while this is not the release the configuration asks for (18.11).
+            $uw = [string](Get-VigilConfigValue $sv.Parsed 'vigil' 'version' '')
+            $uc = if ([System.IO.File]::Exists((Join-Path $App 'VERSION'))) { [System.IO.File]::ReadAllText((Join-Path $App 'VERSION')).Trim() } else { '' }
+            if ($uw -and $uw -cne $uc) {
+                $shown = if ($uc) { $uc } else { 'a copy from the repository' }
+                [void]$sb.Append("`r`nVERSION`r`n  the configuration asks for $uw; this is $shown`r`n")
+                $ur = & $updateRead
+                if ($ur.Version -ceq $uw) {
+                    if ($ur.Result -ceq 'failed') { [void]$sb.Append("  could not be installed: $($ur.Reason); not tried again until the version changes`r`n") }
+                    elseif ($ur.Result -ceq 'unavailable') { [void]$sb.Append("  could not be downloaded: $($ur.Reason); trying again`r`n") }
+                }
             }
+            foreach ($s in @(@('FILE MISSING', $status.Missing), @('UNCERTAIN', $sv.Uncertain), @('CRASHED', $sv.Crashed), @('ORPHANED', $sv.Orphaned), @('INVALID', $status.Invalid),
+                    @('RUNNING', $status.Running), @('WAITING', $status.Waiting),
+                    @('DISABLED', $status.Disabled), @('LAST RUN', $status.Last))) {
+                if (@($s[1]).Count -eq 0) { continue }
+                [void]$sb.Append("`r`n$($s[0])`r`n")
+                foreach ($item in $s[1]) { [void]$sb.Append("  $item`r`n") }
+            }
+            $dir = Join-Path $sv.Logs 'supervisor'
+            [void](New-Item -ItemType Directory -Force -Path $dir)
+            Write-VigilFileAtomic -Path (Join-Path $dir 'jobs.log') -Text $sb.ToString()
         }
-        foreach ($s in @(@('FILE MISSING', $status.Missing), @('UNCERTAIN', $sv.Uncertain), @('CRASHED', $sv.Crashed), @('ORPHANED', $sv.Orphaned), @('INVALID', $status.Invalid),
-                @('RUNNING', $status.Running), @('WAITING', $status.Waiting),
-                @('DISABLED', $status.Disabled), @('LAST RUN', $status.Last))) {
-            if (@($s[1]).Count -eq 0) { continue }
-            [void]$sb.Append("`r`n$($s[0])`r`n")
-            foreach ($item in $s[1]) { [void]$sb.Append("  $item`r`n") }
-        }
-        $dir = Join-Path $sv.Logs 'supervisor'
-        [void](New-Item -ItemType Directory -Force -Path $dir)
-        Write-VigilFileAtomic -Path (Join-Path $dir 'jobs.log') -Text $sb.ToString()
-
-        $sv.Prev = $sv.Now
+        catch { & $log 'WARN' "jobs.log could not be written (a full disk?): $(Join-Path $sv.Logs 'supervisor\jobs.log'): $($_.Exception.Message -replace '\s+', ' ')" }
     }
 
     $sv.Iso = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -1354,6 +1518,17 @@ function Invoke-VigilSupervisor {
             # ticking (13.3).
             try { & $tick }
             catch { & $log 'ERROR' "tick failed: $($_.Exception.Message) at $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')" }
+            # Whatever the tick managed, it was a tick. The next one decides
+            # its slots against this one's time (7.9): left as it was, every
+            # slot after a tick that failed was late, or missed. And a run a
+            # tick decided and did not come to start is lost with the tick,
+            # as one whose launch failed is (8): kept, it was started by
+            # whichever tick next got that far, however late.
+            $sv.Prev = $sv.Now
+            if ($sv.Pending.Count -gt 0) {
+                & $log 'WARN' "not started, their tick failed: $(@($sv.Pending) -join ', ')"
+                $sv.Pending.Clear()
+            }
             if ($Once) { break }
             # Slept in slices, so a new version is picked up within seconds
             # whatever the tick.

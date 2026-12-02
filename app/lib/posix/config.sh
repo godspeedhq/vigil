@@ -79,6 +79,24 @@ vigil_fault() {
     esac
 }
 
+# A write made to fail (22.4.10), for the tests only. VIGIL_TEST_WRITE_FAIL
+# names a file of patterns, one a line, as a case statement matches them:
+# returns 0 when file $1 matches one, and the caller then fails the write as
+# a full disk would. The file is read at each write, so a test changes what
+# fails while Vigil runs. Unset, or with no such file, nothing is refused,
+# and pre-flight fails while it is set.
+vigil_write_refused() {
+    local _vr_p
+    [ -n "${VIGIL_TEST_WRITE_FAIL-}" ] && [ -f "$VIGIL_TEST_WRITE_FAIL" ] || return 1
+    while IFS= read -r _vr_p || [ -n "$_vr_p" ]; do
+        _vr_p=${_vr_p%$'\r'}
+        [ -n "$_vr_p" ] || continue
+        # shellcheck disable=SC2254
+        case $1 in $_vr_p) return 0 ;; esac
+    done < "$VIGIL_TEST_WRITE_FAIL"
+    return 1
+}
+
 # Prints what stops this account telling whether $1 is there, and succeeds:
 # $1 itself (a file it may not read, a folder it may not list or enter), or
 # the nearest folder above it that exists and that it may not enter. Fails

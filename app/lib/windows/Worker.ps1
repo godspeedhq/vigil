@@ -20,8 +20,10 @@
 
     New-VigilLaunch -Root <dir> -Job <id>
         Writes a launch record for a new run, as the supervisor does before
-        it starts a worker. Returns the run id, or $null with a message on
-        stderr.
+        it starts a worker, then looks for another run of the job (8).
+        Returns @{ RunId }; @{ GaveWay } when another launcher's record or
+        a token was there, with its own record removed; or $null with a
+        message on stderr.
     Invoke-VigilWorker -Root <dir> -Job <id> -RunId <run id> [-StateDir <dir>]
         Returns @{ Code; Outcome; Reason; Duration }. Code is 0 succeeded,
         1 warning, 2 failed, 3 unknown, and 4 when the launch was abandoned
@@ -55,10 +57,82 @@ function Write-VigilStateFile {
     Write-VigilFileAtomic -Path $Path -Text $sb.ToString() -Fault 'state.after_temp'
 }
 
+# A write made to fail (22.4.10), for the tests only. VIGIL_TEST_WRITE_FAIL
+# names a file of patterns, one a line, as -like matches them: true when
+# $Path matches one. The file is read at each write, so a test changes what
+# fails while Vigil runs. Unset, or with no such file, nothing is refused,
+# and pre-flight fails while it is set.
+function Test-VigilWriteRefused {
+    param([string]$Path)
+    if (-not $env:VIGIL_TEST_WRITE_FAIL) { return $false }
+    try { $patterns = [System.IO.File]::ReadAllLines($env:VIGIL_TEST_WRITE_FAIL) } catch { return $false }
+    $p = $Path.Replace('/', '\')
+    foreach ($line in $patterns) {
+        $pattern = $line.Trim().Replace('/', '\')
+        if ($pattern -and $p -like $pattern) { return $true }
+    }
+    return $false
+}
+
+# Whether a run is not concluded yet: its token is there (its worker has not
+# finished, or it died and the supervisor has not concluded the run), or its
+# job's state still says running under its run id (its worker finished and
+# could not write how, 4.3). Until it is concluded its events file may be
+# the only record of how it ended (11.3): neither the sender nor the
+# supervisor takes it. The token alone was not enough: a worker lets go of
+# it whether or not its final state was written (backlog 82).
+function Test-VigilRunUnconcluded {
+    param([string]$StateDir, [string]$Job, [string]$RunId)
+    if ([System.IO.File]::Exists((Join-Path $StateDir "locks\$Job.$RunId.token"))) { return $true }
+    $rid = ''; $status = ''
+    try { $lines = [System.IO.File]::ReadAllLines((Join-Path $StateDir "jobs\$Job.state")) } catch { return $false }
+    foreach ($l in $lines) {
+        if ($l -cmatch '^run_id += ?(.*)$') { $rid = $Matches[1].Trim() }
+        elseif ($l -cmatch '^status += ?(.*)$') { $status = $Matches[1].Trim() }
+    }
+    return ($status -ceq 'running' -and $rid -ceq $RunId)
+}
+
+# Whether a run is the only one of its job with a launch record or a token
+# in the state directory (8). Every launcher, the supervisor and vigil run
+# alike, writes its own launch record first and then looks: of two
+# launchers the second to write always sees the first, so two runs are
+# never started beside each other. One that sees another gives way; when
+# both look at the same moment, both do. Launch records are looked for
+# before tokens, in two listings: a worker makes its token before it
+# deletes its launch record, so a record that is not in the first listing
+# has its token in the second. A name that was listed counts whether or
+# not it is still there. With -LaunchOnly, only launch records count: a run
+# started on purpose beside an uncertain one, whose token is there
+# (on_uncertain = replace, 11.4).
+function Test-VigilLaunchAlone {
+    param([string]$StateDir, [string]$Job, [string]$RunId, [switch]$LaunchOnly)
+    $locks = Join-Path $StateDir 'locks'
+    if (-not [System.IO.Directory]::Exists($locks)) { return $true }
+    foreach ($ext in @('.launch', '.token')) {
+        if ($LaunchOnly -and $ext -ceq '.token') { break }
+        foreach ($f in [System.IO.Directory]::GetFiles($locks, "$Job.*$ext")) {
+            $name = [System.IO.Path]::GetFileName($f)
+            # The pattern is Windows's, which also matches by short names.
+            if (-not $name.StartsWith("$Job.", [System.StringComparison]::Ordinal) -or -not $name.EndsWith($ext, [System.StringComparison]::Ordinal)) { continue }
+            if ($name -ceq "$Job.$RunId$ext") { continue }
+            # The token of a run vigil resolve concluded while its worker
+            # still held it (11.4) is not a run's any more: it has its mark
+            # beside it, and goes once it is let go.
+            if ($ext -ceq '.token' -and [System.IO.File]::Exists(($f -replace '\.token$', '.resolved'))) { continue }
+            return $false
+        }
+    }
+    return $true
+}
+
 # -Fault names the crash point between the temporary file and the rename
 # (22.4.1).
 function Write-VigilFileAtomic {
     param([string]$Path, [string]$Text, [string]$Fault)
+    if ($env:VIGIL_TEST_WRITE_FAIL -and (Test-VigilWriteRefused $Path)) {
+        throw (New-Object System.IO.IOException "there is not enough space on the disk (VIGIL_TEST_WRITE_FAIL): $Path")
+    }
     $tmp = "$Path.tmp.$PID"
     $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Text)
     $fs = [System.IO.File]::Open($tmp, 'Create', 'Write', 'None')
@@ -632,8 +706,20 @@ function New-VigilLaunch {
     $text = "[launch]`njob           = $Job`nrun_id        = $rid`nboot_id       = $(Get-VigilBootId)`nlaunch_epoch  = $($now.Epoch)`nlaunch_at     = $($now.Iso)`n"
     if ($ctx.Config) { $text += "config        = $($ctx.Config)`n" }
     if ($ctx.Script) { $text += "script        = $($ctx.Script)`n" }
-    Write-VigilFileAtomic -Path (Join-Path $locks "$Job.$rid.launch") -Text $text
-    return $rid
+    $launch = Join-Path $locks "$Job.$rid.launch"
+    try { Write-VigilFileAtomic -Path $launch -Text $text }
+    catch {
+        [Console]::Error.WriteLine("vigil: the launch record of $Job could not be written (a full disk?); not starting")
+        return $null
+    }
+    # Written, then looked for (8): a run of the job that the supervisor, or
+    # another vigil run, is starting at this moment has its record there
+    # too, and this one gives way to it.
+    if (-not (Test-VigilLaunchAlone -StateDir $ctx.State -Job $Job -RunId $rid)) {
+        try { [System.IO.File]::Delete($launch) } catch { }
+        return @{ GaveWay = $true }
+    }
+    return @{ RunId = $rid }
 }
 
 function Invoke-VigilWorker {

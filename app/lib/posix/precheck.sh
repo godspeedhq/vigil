@@ -463,6 +463,7 @@ vigil_precheck() {
     [ -z "${VIGIL_TEST_RELEASE_URL-}" ] || _vigil_pc_fail 'VIGIL_TEST_RELEASE_URL is set: the release server override is for tests only (22.4.4)'
     [ -z "${VIGIL_TEST_SENDER_BATCH-}" ] || _vigil_pc_fail "VIGIL_TEST_SENDER_BATCH is set: the sender's shorter wait is for tests only (22.4.8)"
     [ -z "${VIGIL_TEST_SENDER_LIMIT-}" ] || _vigil_pc_fail "VIGIL_TEST_SENDER_LIMIT is set: the sender's shorter limit is for tests only (22.4.7)"
+    [ -z "${VIGIL_TEST_WRITE_FAIL-}" ] || _vigil_pc_fail 'VIGIL_TEST_WRITE_FAIL is set: writes made to fail are for tests only (22.4.10)'
 
     printf '\n'
     if [ "$_pc_failed" -gt 0 ]; then

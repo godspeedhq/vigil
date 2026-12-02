@@ -20,7 +20,13 @@
 # the previous boot), and a queue_one run held across a restart; then what
 # the core verification found (V-03, V-04, V-07, V-08), a run stopped at
 # its max_runtime when its timeout marker cannot be written, the sender
-# waiting for a batch, and no events and no sender when there is no backend.
+# waiting for a batch, and no events and no sender when there is no backend;
+# then what the second verification found (backlog 82; 22.4 tests 30 to
+# 34): a file of its own that the supervisor cannot write (a cursor,
+# jobs.log, its events) is that step's alone, and the tick goes on; a run
+# whose outcome cannot be written is not concluded, and keeps its token
+# and its events; two launchers of one job never start two runs; and the
+# spool stays bounded while the configuration waits for its first fetch.
 #
 # Exit code: 0 all passed, 1 any failed.
 
@@ -745,6 +751,218 @@ printf '\n[backend.file]\npath = metrics/vigil.prom\n' >> "$vcfg"
 i=0; while [ "$(vsender)" = no ] && [ "$i" -lt 10 ]; do vtick; sleep 1; i=$((i + 1)); done
 check 'a backend added: a sender delivers again' yes "$(vsender)"
 vsender_done
+
+# --- What the second core verification found (backlog 82) -----------------
+# A write is made to fail by VIGIL_TEST_WRITE_FAIL (22.4.10): a file of
+# patterns, read at each write, so each test says which file cannot be
+# written, and for how long. Precheck refuses it, and none runs here.
+vfail=$root.fail
+export VIGIL_TEST_WRITE_FAIL=$vfail
+vrefuse() { printf '%s\n' "$@" > "$vfail"; }
+vallow() { : > "$vfail"; }
+vsaid() { vlog | grep -c -- "$1"; }
+vevents() { ls "$vroot/spool/incoming" 2> /dev/null | grep -c -- "-$1-.*\.events$"; }
+vheld() { ls "$vroot/state/locks" 2> /dev/null | grep -c "^$1\..*\.$2$"; }
+vallow
+
+printf 'A file of its own that the supervisor cannot write: the tick goes on (backlog 82)\n'
+# Four jobs, in this order in the configuration. The cursor of the second
+# cannot be written, nor jobs.log, nor the supervisor's own events. The
+# jobs before and after it are started all the same, and the run of the
+# last is still stopped at its max_runtime.
+vnew 1s
+printf 'exit 0\n' > "$vroot/scripts/ok.sh"
+printf 'sleep 30\n' > "$vroot/scripts/long.sh"
+printf '\n[backend.file]\npath = metrics/vigil.prom\n' >> "$vcfg"
+for j in first a last; do printf '\n[job.%s]\nfile = scripts/ok.sh\nrun_every = 5s\n' "$j" >> "$vcfg"; done
+printf '\n[job.long]\nfile = scripts/long.sh\nrun_every = 5s\nmax_runtime = 2s\n' >> "$vcfg"
+# New at the first tick; the first slot of each starts a run.
+vtick; sleep 5; vtick
+vwait_running long 2> /dev/null
+n_first=$(vstarted first) n_a=$(vstarted a) n_last=$(vstarted last)
+check 'each job has run once' '1 1 1' "$n_first $n_a $n_last"
+line0=$(head -n 1 "$vjobs")
+vrefuse '*/schedule/a.cursor' '*/logs/supervisor/jobs.log' '*/spool/incoming/*-vigil_supervisor.events'
+# The next slot of each has passed, and long is past its max_runtime.
+sleep 5; vtick; sleep 1; vtick
+check 'a cursor that cannot be written: it is said' yes "$([ "$(vsaid 'job a: its schedule cursor could not be written')" -ge 1 ] && echo yes || echo no)"
+check 'and nothing is started for the slot, at that tick or the next' "$n_a" "$(vstarted a)"
+check 'the job before it in the configuration is started all the same' yes "$([ "$(vstarted first)" -gt "$n_first" ] && echo yes || echo no)"
+check 'and the job after it' yes "$([ "$(vstarted last)" -gt "$n_last" ] && echo yes || echo no)"
+i=0; while [ "$(vstatus long)" = running ] && [ "$i" -lt 20 ]; do sleep 1; vtick; i=$((i + 1)); done
+check 'a run past its max_runtime is stopped all the same' timed_out "$(vstatus long)"
+check 'jobs.log cannot be written: it is said' yes "$([ "$(vsaid 'jobs.log could not be written')" -ge 1 ] && echo yes || echo no)"
+check 'and the last one written stays' "$line0" "$(head -n 1 "$vjobs")"
+check "the supervisor's own events cannot be written: it is said" yes "$([ "$(vsaid "the supervisor's own events could not be written")" -ge 1 ] && echo yes || echo no)"
+check 'nothing was started for the job meanwhile' "$n_a" "$(vstarted a)"
+vallow
+vtick
+c1=$(cat "$vroot/state/schedule/a.cursor")
+check 'once its cursor can be written, the slot is dealt with' "$((n_a + 1))" "$(vstarted a)"
+check 'and jobs.log is written again' no "$([ "$(head -n 1 "$vjobs")" = "$line0" ] && echo yes || echo no)"
+sleep 1; vtick
+# A run for each slot, and no more: the last tick started one only if a
+# new slot had come, and then the cursor moved.
+n=$(vstarted a)
+check 'a run is started only when the cursor moves' yes "$(if [ "$n" -eq $((n_a + 1)) ] || { [ "$n" -eq $((n_a + 2)) ] && [ "$(cat "$vroot/state/schedule/a.cursor")" != "$c1" ]; }; then echo yes; else echo no; fi)"
+i=0; while ls "$vroot/state/locks" 2> /dev/null | grep -q . && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+
+printf "A run's outcome that the supervisor cannot write, with no backend (backlog 82)\n"
+# The worker dies after writing its events and before its final state: the
+# events are what proves how the run ended (4.3). The supervisor reads
+# them, and then cannot write the state. The run is not concluded: nothing
+# is said or counted of its outcome, and its token and its events stay
+# until a tick can write it.
+vnew 1s
+printf 'echo "metric ok 1"\n' > "$vroot/scripts/ok.sh"
+printf '\n[job.ok]\nfile = scripts/ok.sh\nrun_every = 1h\n' >> "$vcfg"
+vtick
+VIGIL_FAULT=worker.after_spool vv run ok > /dev/null 2>&1
+check 'a worker died before its final state: events, a token, and a state that says running' '1 1 running' "$(vevents ok) $(vheld ok token) $(vstatus ok)"
+vrefuse '*/jobs/ok.state'
+vtick
+check 'the outcome cannot be written: it is said' 1 "$(vsaid 'job ok: run .*: its outcome (finished) could not be written')"
+check 'and nothing is said of an outcome that is not recorded' 0 "$(vsaid 'job ok: run .* finished')"
+check 'its events are kept: the only record of how it ended' 1 "$(vevents ok)"
+check 'and its token' 1 "$(vheld ok token)"
+check 'jobs.log says the job is held, and why' yes "$(grep -q '^  ok: run .* is over, but its outcome could not be written' "$vjobs" && echo yes || echo no)"
+vtick
+check 'the next tick finds the same, and says it again' 2 "$(vsaid 'job ok: run .*: its outcome (finished) could not be written')"
+vallow
+vtick
+check 'once it can be written, the run is recorded as it ended' succeeded "$(vstatus ok)"
+check 'said once' 1 "$(vsaid 'job ok: run .* finished (succeeded), reconciled from its spool file')"
+check 'its token goes' 0 "$(vheld ok token)"
+check 'and its events, as they do with no backend' 0 "$(vevents ok)"
+check 'the job is no longer held' no "$(grep -q 'its outcome could not be written' "$vjobs" && echo yes || echo no)"
+
+printf 'A worker that cannot write its own final state (backlog 82)\n'
+# The job itself makes its state file unwritable, so the write that fails
+# is its worker's last one. The worker lets go of its token all the same:
+# the state still says running, under that run id, and that is what keeps
+# the events until the supervisor has concluded the run from them.
+vnew 1s
+cat > "$vroot/scripts/ok.sh" <<EOF
+printf '%s\n' '*/jobs/ok.state' > "$vfail"
+echo "metric ok 1"
+EOF
+printf '\n[job.ok]\nfile = scripts/ok.sh\nrun_every = 1h\n' >> "$vcfg"
+vtick
+vv run ok > /dev/null 2>&1
+check 'the worker could not write how its run ended, and let go of its token' 'running 0 1' "$(vstatus ok) $(vheld ok token) $(vevents ok)"
+vtick
+check 'no backend: its events are kept though its token is gone' 1 "$(vevents ok)"
+vallow
+vtick
+check 'and the run is recorded as it ended, not as crashed' succeeded "$(vstatus ok)"
+# The same with a backend: a sender must not take the events either.
+vnew 1s
+cat > "$vroot/scripts/ok.sh" <<EOF
+printf '%s\n' '*/jobs/ok.state' > "$vfail"
+echo "metric ok 1"
+EOF
+printf '\n[backend.file]\npath = metrics/vigil.prom\n\n[job.ok]\nfile = scripts/ok.sh\nrun_every = 1h\n' >> "$vcfg"
+vtick
+vsender_done
+vv run ok > /dev/null 2>&1
+vtick
+vsender_done
+check 'a backend: a sender leaves the events of a run that is not concluded' 1 "$(vevents ok)"
+vallow
+vtick
+vsender_done
+check 'the run is recorded as it ended' succeeded "$(vstatus ok)"
+i=0; while [ "$(vevents ok)" -gt 0 ] && [ "$i" -lt 10 ]; do vtick; vsender_done; i=$((i + 1)); done
+check 'and its events are then delivered' yes "$(grep -q '^ok' "$vroot/metrics/vigil.prom" 2> /dev/null && [ "$(vevents ok)" -eq 0 ] && echo yes || echo no)"
+
+printf 'A crashed run whose outcome cannot be written is counted once (backlog 82)\n'
+vnew 1s
+printf 'exit 0\n' > "$vroot/scripts/ok.sh"
+printf '\n[job.x]\nfile = scripts/ok.sh\nrun_every = 1h\n' >> "$vcfg"
+vtick
+VIGIL_FAULT=worker.after_claim vv run x > /dev/null 2>&1
+vrefuse '*/jobs/x.state'
+vtick; vtick
+check 'not written: nothing is said of a crash yet' 0 "$(vsaid 'job x: run .* crashed')"
+check 'and its token stays' 1 "$(vheld x token)"
+vallow
+vtick; vtick
+check 'written: recorded crashed' crashed "$(vstatus x)"
+check 'and said once' 1 "$(vsaid 'job x: run .* crashed')"
+
+printf 'Two launchers of one job (backlog 82)\n'
+# vigil run looked for a run of the job, then launched: of six started
+# together, several ran at once. Each launcher now writes its launch
+# record, then looks, and gives way to another it sees. The job marks a
+# run that finds another in progress.
+vnew 1s
+cat > "$vroot/scripts/slow.sh" <<EOF
+mkdir "$vroot/running" 2> /dev/null || echo overlap >> "$vroot/marks"
+echo s >> "$vroot/marks"
+sleep 4
+rmdir "$vroot/running" 2> /dev/null
+EOF
+printf '\n[job.slow]\nfile = scripts/slow.sh\nrun_every = 1h\n' >> "$vcfg"
+vtick
+pids=''
+for i in 1 2 3 4 5 6; do
+    vv run slow > "$vroot/run.$i.out" 2>&1 &
+    pids="$pids $!"
+done
+# shellcheck disable=SC2086
+wait $pids
+vran=$(grep -cx s "$vroot/marks" 2> /dev/null)
+check 'six vigil run of one job at once: never two runs together' 0 "$(grep -cx overlap "$vroot/marks" 2> /dev/null)"
+check 'and one of them runs' yes "$([ "${vran:-0}" -ge 1 ] && echo yes || echo no)"
+check 'the others say so, and start nothing' "$((6 - ${vran:-0}))" "$(cat "$vroot"/run.*.out | grep -c 'not starting')"
+check 'nothing is left behind' 0 "$(ls "$vroot/state/locks" | grep -c '^slow\.')"
+# The supervisor looks too. Here a run started by hand is in progress, and
+# beside it lies a launch record that was never claimed. The tick accounts
+# for the record (it abandons it), finds the job free, and comes to start
+# it: its look, after writing its own launch record, finds the token.
+vnew 1s
+cat > "$vroot/scripts/slow.sh" <<EOF
+echo s >> "$vroot/marks"
+sleep 8
+EOF
+printf '\n[job.slow]\nfile = scripts/slow.sh\nrun_every = 2s\n' >> "$vcfg"
+vtick
+vv run slow > /dev/null 2>&1 &
+vrun=$!
+i=0; while [ "$(vheld slow token)" -lt 1 ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+printf '[launch]\njob           = slow\nrun_id        = 20200101T000000Z-1\nlaunch_epoch  = 1577836800\n' > "$vroot/state/locks/slow.20200101T000000Z-1.launch"
+sleep 2; vtick
+check 'the launch never claimed is abandoned' 1 "$(vsaid 'job slow: launch 20200101T000000Z-1 abandoned')"
+check 'the supervisor starts no run beside the one in progress' 0 "$(vstarted slow)"
+check 'and says it gave way' 1 "$(vsaid 'job slow: not started: another run of it')"
+check 'its own launch record is gone' 0 "$(vheld slow launch)"
+wait "$vrun"
+check 'one run of the job, not two' 1 "$(grep -cx s "$vroot/marks" 2> /dev/null)"
+
+printf 'Waiting for a first fetch, the spool is still bounded (backlog 82)\n'
+# No sender runs until the first fetch, and only a sender applied max_age:
+# the supervisor's own events, one file a tick, had nothing to bound them.
+vnew 1s
+printf '\n[spool]\nmax_age = 1h\n' >> "$vcfg"
+vtick
+: > "$vroot/state/config.fetched"
+printf '\n[source.extra]\ntype = local\npath = %s/nowhere\n\n[job.fromsource]\nsource = extra\nfile = check.sh\nrun_every = 1h\n' "$vroot" >> "$vcfg"
+e=$(date '+%s')
+printf '' > "$vroot/spool/incoming/$((e - 7200))-vigil_supervisor.events"
+printf '' > "$vroot/spool/incoming/$((e - 1800))-vigil_supervisor.events"
+vtick
+check 'waiting for the first fetch' yes "$(grep -qx '  waiting for the first fetch' "$vjobs" && echo yes || echo no)"
+check 'no sender is started' no "$(vsender)"
+check 'events older than max_age are dropped by the supervisor' 0 "$(ls "$vroot/spool/incoming" | grep -c "^$((e - 7200))-")"
+check 'younger ones are kept' 1 "$(ls "$vroot/spool/incoming" | grep -c "^$((e - 1800))-")"
+check 'and it is said' 1 "$(vsaid 'waiting for the first fetch: events older than max_age')"
+sed -i.bak 's/^max_age = 1h$/max_age = 0s/' "$vcfg" && rm -f "$vcfg.bak"
+printf '' > "$vroot/spool/incoming/$((e - 7400))-vigil_supervisor.events"
+vtick
+check 'max_age = 0s: nothing is too old' 1 "$(ls "$vroot/spool/incoming" | grep -c "^$((e - 7400))-")"
+
+unset VIGIL_TEST_WRITE_FAIL
+rm -f "$vfail"
 
 # Let a sender started by the last tick finish before cleaning up.
 sleep 3

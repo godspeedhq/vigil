@@ -18,7 +18,9 @@
 #
 #   vigil_launch <root> <job id>
 #     Writes a launch record for a new run, as the supervisor does before it
-#     starts a worker. Sets VIGIL_RUN_ID.
+#     starts a worker, then looks for another run of the job (8). Sets
+#     VIGIL_RUN_ID. Returns 4 when it could not be made, and 5 when another
+#     launcher's record or a token was there: its own record is removed.
 #   vigil_worker <root> <job id> <run id> [<state dir>]
 #     Returns the outcome as an exit code: 0 succeeded, 1 warning, 2 failed,
 #     3 unknown, and 4 when the launch was abandoned or the configuration
@@ -45,7 +47,8 @@ _vigil_wk_clean() {
 # Each printf is tested: the group's own status is only its last command's.
 _vigil_wk_write_state() {
     local path=$1 tmp="$1.tmp.$$" i pair ok=1
-    {
+    vigil_write_refused "$path" && ok=0
+    [ "$ok" = 0 ] || {
         printf '[state]\n' || ok=0
         i=0
         while [ "$i" -lt "${#_vw_state[@]}" ]; do
@@ -62,6 +65,71 @@ _vigil_wk_write_state() {
     fi
     vigil_fault state.after_temp
     mv -f "$tmp" "$path"
+}
+
+# Writes $2 to file $1 whole (12.3): a temporary file in the same directory,
+# then rename. Returns 1, and leaves what was there, when it cannot be
+# written (a full disk): nothing half-written is published, and the caller
+# decides what a write that failed means (21). Everything that was written
+# as a group of printfs is written through here: a group's own status is
+# only its last command's, so one that failed whole could still be
+# published (V-05, backlog 82).
+_vigil_wk_put() {
+    local tmp="$1.tmp.$$"
+    if vigil_write_refused "$1" || ! { printf '%s' "$2" > "$tmp"; } 2> /dev/null || ! mv -f "$tmp" "$1" 2> /dev/null; then
+        rm -f "$tmp" 2> /dev/null
+        return 1
+    fi
+    return 0
+}
+
+# Whether run $3 of job $2 is not concluded yet, in state directory $1: its
+# token is there (its worker has not finished, or it died and the supervisor
+# has not concluded the run), or its job's state still says running under
+# its run id (its worker finished and could not write how, 4.3). Until it is
+# concluded its events file may be the only record of how it ended (11.3):
+# neither the sender nor the supervisor takes it. The token alone was not
+# enough: a worker lets go of it whether or not its final state was written
+# (backlog 82).
+vigil_run_unconcluded() {
+    local line rid='' status=''
+    [ -e "$1/locks/$2.$3.token" ] && return 0
+    [ -r "$1/jobs/$2.state" ] || return 1
+    {
+        while IFS= read -r line || [ -n "$line" ]; do
+            line=${line%$'\r'}
+            case $line in
+                'run_id '*) rid=${line#*= } ;;
+                'status '*) status=${line#*= } ;;
+            esac
+        done < "$1/jobs/$2.state"
+    } 2> /dev/null
+    [ "$status" = running ] && [ "$rid" = "$3" ]
+}
+
+# Whether run $3 of job $2 is the only one of the job with a launch record
+# or a token in state directory $1 (8). Every launcher, the supervisor and
+# vigil run alike, writes its own launch record first and then looks: of
+# two launchers the second to write always sees the first, so two runs are
+# never started beside each other. One that sees another gives way; when
+# both look at the same moment, both do. Launch records are looked for
+# before tokens: a worker claims by renaming one to the other, so a record
+# that is not in the first list is in the second. A name that was listed
+# counts whether or not it is still there: one that has gone since is a run
+# that ended or a launcher that gave way, and giving way to it costs a run
+# that was not needed, never a second one. With $4 set, only launch records
+# count: a run started on purpose beside an uncertain one, whose token is
+# there (on_uncertain = replace, 11.4).
+vigil_launch_alone() {
+    local f
+    for f in "$1/locks/$2".*.launch "$1/locks/$2".*.token; do
+        # A pattern nothing matched stays as it was written.
+        case $f in *'*'*) continue ;; esac
+        case ${f##*/} in "$2.$3.launch" | "$2.$3.token") continue ;; esac
+        case $f in *.token) [ -z "${4-}" ] || continue ;; esac
+        return 1
+    done
+    return 0
 }
 
 # Waits while timed-out job $1's process group has a member, until grace $3
@@ -360,19 +428,26 @@ vigil_launch() {
     _vigil_wk_boot_id
     VIGIL_RUN_ID="$(date -u '+%Y%m%dT%H%M%SZ')-$$"
     mkdir -p "$_vw_statedir/locks" || return 4
-    {
-        printf '[launch]\n'
-        printf 'job           = %s\n' "$_vw_job"
-        printf 'run_id        = %s\n' "$VIGIL_RUN_ID"
-        printf 'boot_id       = %s\n' "$_vw_boot"
-        printf 'launch_epoch  = %s\n' "$_vw_epoch"
-        printf 'launch_at     = %s\n' "$_vw_iso"
-        if [ -n "$_vw_config" ]; then
-            printf 'config        = %s\n' "$_vw_config"
-            if [ -n "$_vw_script" ]; then printf 'script        = %s\n' "$_vw_script"; fi
-        fi
-    } > "$_vw_statedir/locks/$_vw_job.$VIGIL_RUN_ID.launch.tmp.$$" &&
-        mv -f "$_vw_statedir/locks/$_vw_job.$VIGIL_RUN_ID.launch.tmp.$$" "$_vw_statedir/locks/$_vw_job.$VIGIL_RUN_ID.launch"
+    local text
+    printf -v text '[launch]\njob           = %s\nrun_id        = %s\nboot_id       = %s\nlaunch_epoch  = %s\nlaunch_at     = %s\n' \
+        "$_vw_job" "$VIGIL_RUN_ID" "$_vw_boot" "$_vw_epoch" "$_vw_iso"
+    if [ -n "$_vw_config" ]; then
+        text="${text}config        = $_vw_config"$'\n'
+        if [ -n "$_vw_script" ]; then text="${text}script        = $_vw_script"$'\n'; fi
+    fi
+    # Whole or not at all: a record with nothing in it must never start a
+    # worker (backlog 82).
+    if ! _vigil_wk_put "$_vw_statedir/locks/$_vw_job.$VIGIL_RUN_ID.launch" "$text"; then
+        printf 'vigil: the launch record of %s could not be written (a full disk?); not starting\n' "$_vw_job" >&2
+        return 4
+    fi
+    # Written, then looked for (8): a run of the job that the supervisor,
+    # or another vigil run, is starting at this moment has its record
+    # there too, and this one gives way to it.
+    if ! vigil_launch_alone "$_vw_statedir" "$_vw_job" "$VIGIL_RUN_ID"; then
+        rm -f "$_vw_statedir/locks/$_vw_job.$VIGIL_RUN_ID.launch"
+        return 5
+    fi
 }
 
 # Runs one of Vigil's own workers, already claimed: running state, the

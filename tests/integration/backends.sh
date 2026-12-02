@@ -13,8 +13,10 @@
 # Linux and macOS, against mock-backend.py on this host. A run's metrics
 # reach both with their credentials in headers, a failing backend keeps its
 # events and backs off until it recovers, a rejected batch is dropped and
-# counted, the spool size cap drops the oldest queued files and counts them,
-# and no credential ever reaches a log, state, spool or metrics file.
+# counted, the spool size cap drops the oldest queued files and counts them
+# (and still does with 5,000 files queued, more than one command line
+# holds, backlog 82), and no credential ever reaches a log, state, spool or
+# metrics file.
 #
 # Needs python3 (or python).
 #
@@ -293,6 +295,29 @@ check "spool full: the newest kept" yes "$(ls "$root"/spool/backends/*/ | grep -
 check "spool full: oldest first across the backends, none of the middle run kept" 0 "$(ls "$root"/spool/backends/*/ | grep -c 'fill-r2\.events$')"
 tick
 check "spool full: the drop counted, by backend" yes "$(grep -q '^vigil_spool_dropped_total{backend="datadog".*reason="spool_full"} [1-9]' "$root/metrics/vigil.prom" && echo yes || echo no)"
+
+# The cap at any number of files (backlog 82). The queues were measured with
+# one command over every file's name, which the system refuses once the
+# names no longer fit a command line: the total read as nothing, and nothing
+# was dropped. Here 5,000 files with names of about 250 characters, 1.3 MB
+# together, are queued for one backend. They are the newest, so what was
+# queued before them goes first, then the oldest of them, until the queues
+# fit again. The stack limit is lowered for this tick where it can be: on
+# Linux the room for a command line is a quarter of it; on macOS it is
+# always 1 MB, which these names exceed as they are.
+pad=$(awk 'BEGIN { p = sprintf("%220s", ""); gsub(/ /, "y", p); print p }')
+e=$(date '+%s')
+i=0
+while [ "$i" -lt 5000 ]; do
+    printf '%s fill.many %d gauge host=it pad=%s\n' "$e" "$i" "$pad" > "$root/spool/backends/datadog/$((e + 10 + i))-fillmany-$pad.events"
+    i=$((i + 1))
+done
+(ulimit -s 1024 2> /dev/null; tick 180)
+queued_bytes=$(find "$root/spool/backends" -name '*.events' -type f -exec cat {} + | wc -c | tr -d ' ')
+check "spool full, 5,000 files: the queues still fit in max_mb" yes "$([ "$queued_bytes" -le 1048576 ] && echo yes || echo no)"
+check "spool full, 5,000 files: the newest kept" 1 "$(ls "$root/spool/backends/datadog" | grep -c "^$((e + 10 + 4999))-fillmany-")"
+check "spool full, 5,000 files: the oldest of them dropped" 0 "$(ls "$root/spool/backends/datadog" | grep -c "^$((e + 10))-fillmany-")"
+find "$root/spool/backends/datadog" -name '*-fillmany-*' -type f -exec rm -f {} +
 
 # The age limit (4.5): the HTTP backends still down, max_age = 1h. A run's
 # file two hours old is dropped from every queue and counted as too_old;

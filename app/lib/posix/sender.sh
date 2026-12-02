@@ -316,8 +316,7 @@ _vigil_send_deliver() {
 }
 
 vigil_send() {
-    local f b sizes line size name total=0 max when i
-    local -a files fsizes
+    local f b line size name total=0 max when i
     _sd_in="$_vw_spooldir/incoming"
     _sd_fan="$_vw_spooldir/fanout"
     _sd_be="$_vw_spooldir/backends"
@@ -356,13 +355,16 @@ vigil_send() {
     # already running must not deliver and delete them first, or a run that
     # succeeded is recorded crashed. So <epoch>-<job>-<run id>.events waits
     # here while locks/<job>.<run id>.token exists: until the worker has
-    # finished, or the supervisor has concluded the run.
+    # finished, or the supervisor has concluded the run. And while the job's
+    # state still says running under that run id: a worker that could not
+    # write its final state lets go of its token all the same, and the
+    # supervisor has still to conclude the run from these events (4.3).
     for f in "$_sd_in"/*.events; do
         [ -f "$f" ] || continue
         name=${f##*/}
         name=${name%.events}
         name=${name#*-}
-        [ -e "$_vw_statedir/locks/${name%%-*}.${name#*-}.token" ] && continue
+        case $name in *-*) vigil_run_unconcluded "$_vw_statedir" "${name%%-*}" "${name#*-}" && continue ;; esac
         mv "$f" "$_sd_fan/${f##*/}" || continue
         f="$_sd_fan/${f##*/}"
         vigil_fault fanout.after_claim
@@ -407,21 +409,20 @@ vigil_send() {
     max=$((10#$_vw_value * 1048576))
     _vigil_wk_get spool when_full drop_oldest
     when=$_vw_value
-    files=() fsizes=()
-    sizes=$(cd "$_sd_be" && wc -c -- */*.events 2>/dev/null)
-    while read -r size name; do
-        [ "$name" = total ] && continue
-        [ -n "$name" ] || continue
-        files[${#files[@]}]=$name
-        fsizes[${#fsizes[@]}]=$size
-        total=$((total + size))
-    done <<EOF
-$sizes
-EOF
+    # The sizes are read by find, a batch of names at a time. One wc over
+    # every queued file is refused by the system once the names no longer
+    # fit a command line: its error was thrown away, the total read as 0,
+    # and past some tens of thousands of files nothing was dropped
+    # (backlog 82). wc prints a total for each batch, which is left out.
+    total=$(cd "$_sd_be" && find . -mindepth 2 -maxdepth 2 -name '*.events' -type f -exec wc -c {} + 2>/dev/null |
+        awk '$2 != "total" { s += $1 } END { printf "%.0f", s }')
+    case $total in '' | *[!0-9]*) total=0 ;; esac
     if [ "$total" -gt "$max" ]; then
-        # Queue file names start with their epoch, so a name sort is oldest first.
+        # "<file name> <backend>/<file name> <size>" lines. Queue file names
+        # start with their epoch, so a name sort is oldest first.
         local order
-        order=$(i=0; while [ "$i" -lt "${#files[@]}" ]; do printf '%s %s %s\n' "${files[$i]##*/}" "${files[$i]}" "${fsizes[$i]}"; i=$((i + 1)); done | LC_ALL=C sort)
+        order=$(cd "$_sd_be" && find . -mindepth 2 -maxdepth 2 -name '*.events' -type f -exec wc -c {} + 2>/dev/null |
+            awk '$2 != "total" { p = substr($2, 3); n = p; sub(/^.*\//, "", n); print n, p, $1 }' | LC_ALL=C sort)
         [ "$when" = drop_newest ] && order=$(printf '%s\n' "$order" | LC_ALL=C sort -r)
         while read -r line name size; do
             [ "$total" -gt "$max" ] || break
@@ -440,7 +441,9 @@ EOF
 
     # The spool's own size, after delivery, and the sender's events: they are
     # delivered by the next run.
-    size=$(cat "$_sd_be"/*/*.events "$_sd_in"/*.events 2>/dev/null | wc -c)
+    size=$(find "$_sd_be" "$_sd_in" -name '*.events' -type f -exec wc -c {} + 2>/dev/null |
+        awk '$2 != "total" { s += $1 } END { printf "%.0f", s }')
+    case $size in '' | *[!0-9]*) size=0 ;; esac
     _sd_events[${#_sd_events[@]}]="$_sd_epoch vigil.spool.bytes $((size + 0)) gauge $_sd_tags"
     i=0
     while [ "$i" -lt "${#_sd_dkey[@]}" ]; do

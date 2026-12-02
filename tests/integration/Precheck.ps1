@@ -123,8 +123,9 @@ require_env = VIGIL_IT_SURELY_UNSET
     $env:VIGIL_FAULT = 'crash'
     $env:VIGIL_TEST_SENDER_LIMIT = '3'
     $env:VIGIL_TEST_SENDER_BATCH = '0'
+    $env:VIGIL_TEST_WRITE_FAIL = Join-Path $root 'none'
     $rc = Invoke-Vigil @('precheck')
-    Remove-Item Env:\VIGIL_FAULT, Env:\VIGIL_TEST_SENDER_LIMIT, Env:\VIGIL_TEST_SENDER_BATCH
+    Remove-Item Env:\VIGIL_FAULT, Env:\VIGIL_TEST_SENDER_LIMIT, Env:\VIGIL_TEST_SENDER_BATCH, Env:\VIGIL_TEST_WRITE_FAIL
     Test-Equal 'fails: exit code' '1' "$rc"
     Test-Equal 'fails: the good job still passes' 'True' (Test-Has '  ok    job.show')
     Test-Equal 'fails: working directory' 'True' (Test-Has "  FAIL  job.broken: working directory not found: $root\no\such\dir")
@@ -136,7 +137,8 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'fails: VIGIL_FAULT' 'True' (Test-Has '  FAIL  VIGIL_FAULT is set: fault injection is for tests only (22.4.1)')
     Test-Equal 'fails: VIGIL_TEST_SENDER_LIMIT' 'True' (Test-Has "  FAIL  VIGIL_TEST_SENDER_LIMIT is set: the sender's shorter limit is for tests only (22.4.7)")
     Test-Equal 'fails: VIGIL_TEST_SENDER_BATCH' 'True' (Test-Has "  FAIL  VIGIL_TEST_SENDER_BATCH is set: the sender's shorter wait is for tests only (22.4.8)")
-    Test-Equal 'fails: result' 'True' (Test-Has 'precheck failed: 9 problem(s)')
+    Test-Equal 'fails: VIGIL_TEST_WRITE_FAIL' 'True' (Test-Has '  FAIL  VIGIL_TEST_WRITE_FAIL is set: writes made to fail are for tests only (22.4.10)')
+    Test-Equal 'fails: result' 'True' (Test-Has 'precheck failed: 10 problem(s)')
     Test-Equal 'no secret value printed' '' (@($script:lines | Where-Object { $_.Contains("pg value $PID") -or $_.Contains("vault value $PID") }) -join ' ')
 
     # 4. A rejected configuration: every problem, in file order, and nothing else.

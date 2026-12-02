@@ -112,7 +112,7 @@ secret      = X=secret:NO_SUCH_SECRET
 require_env = VIGIL_IT_SURELY_UNSET
 EOF
 vigil secret delete VAULT_TOKEN > /dev/null
-out=$(VIGIL_FAULT=crash VIGIL_TEST_SENDER_LIMIT=3 VIGIL_TEST_SENDER_BATCH=0 vigil precheck 2>&1)
+out=$(VIGIL_FAULT=crash VIGIL_TEST_SENDER_LIMIT=3 VIGIL_TEST_SENDER_BATCH=0 VIGIL_TEST_WRITE_FAIL=$root/none vigil precheck 2>&1)
 check "fails: exit code" 1 "$?"
 check "fails: the good job still passes" yes "$(has '  ok    job.show')"
 check "fails: working directory" yes "$(has "  FAIL  job.broken: working directory not found: $root/no/such/dir")"
@@ -124,7 +124,8 @@ check "fails: store credential" yes "$(has "  FAIL  secret_store.vault: token se
 check "fails: VIGIL_FAULT" yes "$(has '  FAIL  VIGIL_FAULT is set: fault injection is for tests only (22.4.1)')"
 check "fails: VIGIL_TEST_SENDER_LIMIT" yes "$(has "  FAIL  VIGIL_TEST_SENDER_LIMIT is set: the sender's shorter limit is for tests only (22.4.7)")"
 check "fails: VIGIL_TEST_SENDER_BATCH" yes "$(has "  FAIL  VIGIL_TEST_SENDER_BATCH is set: the sender's shorter wait is for tests only (22.4.8)")"
-check "fails: result" yes "$(has 'precheck failed: 9 problem(s)')"
+check "fails: VIGIL_TEST_WRITE_FAIL" yes "$(has '  FAIL  VIGIL_TEST_WRITE_FAIL is set: writes made to fail are for tests only (22.4.10)')"
+check "fails: result" yes "$(has 'precheck failed: 10 problem(s)')"
 check "no secret value printed" "" "$(printf '%s\n' "$out" | grep -e "pg value $$" -e "vault value $$")"
 
 # 4. A rejected configuration: every problem, in file order, and nothing else.

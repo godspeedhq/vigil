@@ -192,13 +192,14 @@ Workers never talk to backends. A worker writes its run's metric events to one s
 **Sender.** The sender is a worker like any other, with one fixed job id, `vigil_sender`:
 
 - On each tick where no sender is alive and a file in the spool has waited 30 seconds or three ticks, whichever is less, the supervisor starts one, exactly as it starts a job: detached, with its own state file, identity check (§11) and log. A file's wait is from the epoch its name starts with; a name whose epoch is in the future (a clock set back) or cannot be read counts as waited. What arrives in the meantime goes in the same run: the spool is never empty for long (the supervisor writes its own events every tick, and each sender run its own), so starting one at every tick with anything in the spool started one at every tick, which on Windows is a PowerShell process every tick. Batched, a 10-second tick starts a sender every 30 seconds instead of every 10; a 60-second tick still starts one every tick.
-- **With no backend enabled** (no `[backend.*]`, or every one `enabled = false`), nothing would receive events, so none are sent: the supervisor writes none of its own and starts no sender. At each tick it deletes what a sender would have taken instead: a run's events file once the run's token is gone (until then the file may be the only record of how the run ended, §11.3), and whatever a backend since removed left in `fanout/` or `backends/`. Runs, their state and their logs are unchanged: Vigil runs scripts reliably with no monitoring backend at all (§1). A backend added later receives events from its first tick, not before.
+- **With no backend enabled** (no `[backend.*]`, or every one `enabled = false`), nothing would receive events, so none are sent: the supervisor writes none of its own and starts no sender. At each tick it deletes what a sender would have taken instead: a run's events file once the run is concluded (until then the file may be the only record of how the run ended, §11.3), and whatever a backend since removed left in `fanout/` or `backends/`. Runs, their state and their logs are unchanged: Vigil runs scripts reliably with no monitoring backend at all (§1). A backend added later receives events from its first tick, not before.
+- **While the configuration waits for its first fetch** (§16.5), no sender is started: the configuration that says where events go is not here yet. The supervisor still writes its own events, and nothing else would bound them, since only a sender applies the limits below. So at each tick it deletes from `incoming/` what has waited longer than `[spool] max_age` (`0s`: nothing), except a run's file whose run is not concluded. The spool is bounded however long the sources stay away (VIGIL-014). What goes then is not counted, there being no sender to count it; it is said once in the supervisor's log.
 - Only one sender runs at a time. It has a fixed internal `max_runtime` of 5 minutes: its state records the deadline, and the sender as its own job process, so the supervisor ends it past that as it ends a job (§10.3), recorded `timed_out`. On Linux and macOS it is started in its own process group, as a worker starts a job, so what it started (`curl`, subshells) is ended with it (§11.6). What it was sending is not retired, so the next sender sends it again: at least once, never lost.
 - Like every worker, it keeps running if the supervisor stops, and is never started while the supervisor is down.
 
 **Fan-out.** The sender copies each incoming file into `spool/backends/<name>/` for every enabled backend that should receive it (respecting each job's `backends` key). An interrupted fan-out must never silently lose a destination, so it follows a write-ahead protocol:
 
-1. **Claim:** rename `incoming/<f>` to `fanout/<f>` (atomic). A run's file is left in `incoming/` while that run still has its token (`state/locks/<job id>.<run id>.token`): its worker has not finished, or it died and the supervisor has not yet concluded the run (§11.3).
+1. **Claim:** rename `incoming/<f>` to `fanout/<f>` (atomic). A run's file is left in `incoming/` while that run still has its token (`state/locks/<job id>.<run id>.token`): its worker has not finished, or it died and the supervisor has not yet concluded the run (§11.3). It is left there too while the job's state still says `running` under that run id: a worker that could not write its final state lets go of its token all the same, and the supervisor has still to conclude the run from this file.
 2. **Fix the targets:** write `fanout/<f>.targets`, the list of destination backends, atomically. A resumed fan-out uses this list, never the current configuration, so a reload in between cannot change where events go.
 3. **Place, per target:** copy to a temporary name in `backends/<name>/`, rename it into place, then create the empty marker `fanout/<f>.<name>.done`.
 4. **Retire:** once every target has its marker, delete `fanout/<f>`, then the targets file and markers.
@@ -814,7 +815,7 @@ Each tick, the supervisor reaches exactly one decision per job. The decision is 
 
 **Slots.** A scheduled time is a *slot*. `run_every` slots are UTC instants (§7.2). `run_at` and `cron` slots are local wall-clock times: the local date and time with no offset, so a time that occurs twice is the same slot both times. `run_on_days` keeps only slots whose local date falls on a listed day; for `run_every` the day is taken at the current UTC offset.
 
-**Cursor.** The last slot the job has dealt with — run, skipped, queued or missed — in the same form as its slots. A slot is due when it is at or before now and after the cursor; when several are due, only the latest counts and the earlier ones are passed over (VIGIL-008). The cursor is supervisor-owned, kept in `state/schedule/<job id>.cursor` and written atomically (§12.3) whenever it moves. A job with no cursor is new; a disabled job's cursor is deleted, so re-enabling it makes it new again, and a change between `run_every` and `run_at` does the same.
+**Cursor.** The last slot the job has dealt with — run, skipped, queued or missed — in the same form as its slots. A slot is due when it is at or before now and after the cursor; when several are due, only the latest counts and the earlier ones are passed over (VIGIL-008). The cursor is supervisor-owned, kept in `state/schedule/<job id>.cursor` and written atomically (§12.3) whenever it moves. It is moved before anything else is done for the slot: a cursor that cannot be written leaves the slot not dealt with, so nothing is started, counted or logged for it, and the next tick decides it again (§21). A job with no cursor is new; a disabled job's cursor is deleted, so re-enabling it makes it new again, and a change between `run_every` and `run_at` does the same.
 
 **Inputs.**
 
@@ -877,6 +878,8 @@ Each field is `*`, a value, a range `a-b`, a step `*/n` or `a-b/n`, or `a/n` (fr
 ## 8. Concurrency
 
 Vigil runs every job the configuration names, at its time, however many are due at once. It never delays or skips a run to limit how many run together: how much a server can take is its operator's decision, and the configuration is the limit. A job has at most one run active at a time (§9), so N jobs never need more than N workers. A run whose launch fails (its launch record cannot be written, or its worker cannot be started) is lost, not retried: the failure is logged against that job, the other runs due in the same tick start, and no job already started is ever started again for it.
+
+**Two launchers.** The supervisor is not the only one that starts a run: `vigil run` starts one by hand, and takes no part in the tick. So no launcher trusts what it saw before it wrote. Each writes its own launch record first, then looks in `state/locks` for another launch record or token of the job, launch records first, then tokens: a worker has its token before its launch record goes (§4.3), so a run that is not in the first list is in the second. Of two launchers the second to write always sees the first. One that sees another removes its own record and starts nothing: it gives way, as a second supervisor does (§12.4). A name that was listed counts even if it has gone since. The supervisor says so in its log and counts the slot `skipped`. `vigil run` waits a moment whose length is its own, looks once more, and launches again only if nothing is there, so two that gave way to each other do not both stay away; otherwise it says another run is being started, and exits 4. Under `on_uncertain = replace` (§11.4) the supervisor counts launch records only, since the uncertain run's token is there on purpose. Vigil's own workers are started by the supervisor alone, and are not looked for.
 
 Each run has a worker of its own: a bash process on Linux and macOS, a PowerShell process on Windows. Jobs that share an interval are spread over it by their shift (§7.2), not started at the same second; that is a fixed time of each job's, never a delay. Many jobs due in the same tick still start that many processes together. `vigil precheck` reports the minute of the next 24 hours at which the most jobs start, and how many (§16.4), so it can be seen before it happens. It is information, never a failure.
 
@@ -1043,7 +1046,7 @@ When the state file is unreadable or missing, the run id is recovered from the n
 
 **The outcome in a spool file** is the worker's own line, the one written straight after the run's `runs` line (§4.3). What the job printed follows it and is never read as an outcome: a metric of the job's own named `steps.succeeded` or `rows.failures` cannot change how its run is recorded.
 
-**The spool file stays until the run is concluded.** A worker that dies after writing its spool file and before its final state leaves that file as the only record of how the run ended. The sender does not take a run's file while the run's token exists (§4.5), so a sender already running cannot deliver and delete it before the supervisor's next tick has read it. The token goes when the worker finishes or the supervisor concludes the run, and the file is delivered then: at most a tick later, or, for a run held as uncertain (§11.4), once it is resolved.
+**The spool file stays until the run is concluded.** A worker that dies after writing its spool file and before its final state leaves that file as the only record of how the run ended. The sender does not take a run's file while the run's token exists, or while the job's state still says `running` under that run id (§4.5), so a sender already running cannot deliver and delete it before the supervisor's next tick has read it; with no backend, the supervisor does not delete it either. A run is concluded when its outcome is in its state file, written by its worker or, once the worker cannot, by the supervisor, which removes the token only after that. The file is delivered then: at most a tick later, or, for a run held as uncertain (§11.4), once it is resolved. A supervisor that cannot write the outcome (a full disk) has not concluded the run: it counts and logs nothing of how the run ended, keeps the token, the timeout marker and the file, holds the job, and concludes the run again at the next tick, from the same evidence (§21).
 
 The process scan for a run id is only done in these cases and for launch records past their grace, not every tick.
 
@@ -1241,7 +1244,7 @@ Field rules:
 
 ### 12.3 Rules
 
-- **Atomic publication.** Every state and recovery-record write goes to a temporary file in the same directory, `<name>.tmp.<pid>`, which is then renamed over the target: `mv -f` on POSIX; on Windows `File.Replace`, or `File.Move` when the target does not exist yet (`File.Replace` requires it). Same directory, so the rename never crosses filesystems. Readers only ever open the exact target name, so a temporary file is never mistaken for state. A write that fails before the rename (a full disk) is not published: the file that was there stays, the worker says so in the job's log, and the supervisor takes the run's outcome from its spool file (§11.3). Events that cannot be written to the spool are said in the job's log too, and the final state is written all the same.
+- **Atomic publication.** Every state and recovery-record write goes to a temporary file in the same directory, `<name>.tmp.<pid>`, which is then renamed over the target: `mv -f` on POSIX; on Windows `File.Replace`, or `File.Move` when the target does not exist yet (`File.Replace` requires it). Same directory, so the rename never crosses filesystems. Readers only ever open the exact target name, so a temporary file is never mistaken for state. A write that fails before the rename (a full disk) is not published: the file that was there stays, the worker says so in the job's log, and the supervisor takes the run's outcome from its spool file (§11.3). Events that cannot be written to the spool are said in the job's log too, and the final state is written all the same. The supervisor's own files (cursors, launch records, timeout markers, recovery records, held runs, `jobs.log`, its events) are published the same way, each from text put together first and written in one piece, so one that fails part-way is never published short or empty; what the supervisor does when one fails is in §21.
 - **Durability.** On Windows the temporary file is flushed to disk (`FileStream.Flush($true)`) before the rename. bash has no portable per-file flush, so on Linux/macOS a power loss can leave an empty or truncated state file; that is handled as unreadable state (§11.3), never trusted. Atomic replacement prevents partially published state; it does not prevent every corruption, which is why state is evidence, not authority (§11).
 - **Leftover temporary files** of a worker or the sender (from a writer that died mid-write) are left where they are: nothing reads or sends them. The supervisor's own temporary files (cursors, launch records, `config.valid`, `jobs.log`, its events) are deleted when it starts, once it holds the supervisor lock.
 - **One writer at a time (VIGIL-005).** While a run may be alive, its worker is the only writer of the job's state file. The supervisor writes it only to record a concluded run (`crashed`, `timed_out`, or an outcome reconciled from the spool, §11.3) — and only after it has established that the worker can no longer write: the run token is no longer held **and** no process carries the run id on its command line. A passed deadline, a missing PID or an unreadable state file is never, by itself, that proof. While ownership is uncertain, the supervisor writes only its own recovery record (§11.4).
@@ -1278,13 +1281,13 @@ Retention (`retain_days`) and a per-file size cap (`max_file_mb`) apply to every
 
 ### 13.2 Status File
 
-`logs/supervisor/jobs.log` is rewritten every tick and is the primary operator view. While an edit is rejected it first says `CONFIGURATION REJECTED - the last valid configuration is active` (§16.3). With sources (§6.9), it then shows `SOURCES`: the active revision and where it came from, or `waiting for the first fetch`, and the reason the last fetch failed, if it did. When the configuration names a version that is not installed (§18.11), `VERSION` says which and why. It then groups jobs into sections:
+`logs/supervisor/jobs.log` is rewritten every tick and is the primary operator view. One that cannot be written leaves the last one in place, and the supervisor's log says so (§21). While an edit is rejected it first says `CONFIGURATION REJECTED - the last valid configuration is active` (§16.3). With sources (§6.9), it then shows `SOURCES`: the active revision and where it came from, or `waiting for the first fetch`, and the reason the last fetch failed, if it did. When the configuration names a version that is not installed (§18.11), `VERSION` says which and why. It then groups jobs into sections:
 
 - `FILE MISSING`
 - `UNCERTAIN` (with the reason; §11.4)
 - `CRASHED` / `ORPHANED`
 - `INVALID` (with the validation reason)
-- `RUNNING` (PID, elapsed, time to `max_runtime`; `starting` until the worker has written the run's state). A job held after its run ended, until `vigil resolve` (§11.4), is listed under `UNCERTAIN` only.
+- `RUNNING` (PID, elapsed, time to `max_runtime`; `starting` until the worker has written the run's state). A job held after its run ended, until `vigil resolve` (§11.4), is listed under `UNCERTAIN` only, as is one held because its run's outcome could not be written (§21).
 - `WAITING` (next scheduled time)
 - `DISABLED`
 - `LAST RUN` (outcome, end time, duration)
@@ -2479,8 +2482,17 @@ The configuration file is limited to 1 MiB. That limit is fixed, since a setting
 | Corrupt or missing state file | Liveness established from independent evidence (§11.3). Live run: protected, no duplicate. Concluded run: reconciled or `crashed`, file quarantined. Uncertain: job held and reported (§11.4). |
 | Backend unreachable | Spooled and retried; other backends and jobs unaffected. |
 | Spool full | Drop per policy; counted. |
-| Disk full | Reported where possible; supervisor keeps running. |
+| Disk full, or a file that cannot be written | That write's step alone fails; the tick goes on (below). |
 | Clock change | §7.8. |
+
+**A write that fails** (a full disk, a file that cannot be replaced) is that step's alone. It is said in the supervisor's log, where that can still be written, and the tick goes on: every job is still accounted for (§11.3), every run is still held to its `max_runtime` (§10.3), and the jobs whose files can be written still run. This is the same on every platform. What depended on the write does not happen:
+
+- A schedule cursor that cannot be moved leaves its slot not dealt with (§7.9): nothing is started, counted or logged for it, and the next tick decides it again. Started all the same, the job would run again at every tick, the slot never being behind it.
+- A launch record that cannot be written starts no worker: the run is lost, as §8 says, and a record is never published empty.
+- An outcome the supervisor cannot record leaves the run not concluded (§11.3): nothing is counted or logged of how it ended, its token, its timeout marker and its events are kept, and the job is held, shown under `UNCERTAIN` with `<m>.uncertain = 1`, until a tick can write it. `vigil resolve` has nothing to do with it; room on the disk has.
+- `jobs.log`, the supervisor's own events, a recovery record or the list of held runs (§8) that cannot be written cost that file alone: the last `jobs.log` stays, that tick's own metrics are lost, and a hold is made again from the evidence at the next tick.
+
+A step that fails for another reason is treated the same: said, and the rest of the tick still made. A tick that fails altogether is still a tick: the next one decides its slots against its time, and a run it had decided and not started is lost with it, never started later.
 
 Where an outcome cannot be determined, Vigil reports the uncertainty rather than inventing a result.
 
@@ -2562,6 +2574,17 @@ Fan-out (§4.5) — the invariant is *every event reaches every one of its targe
 28. Fill the disk part-way through a fan-out; the incoming file is not retired and the fan-out completes once space returns. The suites make a copy fail as a full disk does (a file where a backend's queue directory should be), which needs no privileges on any platform; a real full disk was checked by hand on macOS, on a small disk image mounted over the spool.
 29. Randomised crash loop over all launch and fan-out crash points, per platform, checked against both invariants.
 
+A write that fails (§21) — the invariant is *the step that could not write is the only one not made, and nothing is concluded or started on a write that failed*:
+
+30. Make one job's cursor unwritable: nothing is started for its slot, at that tick or the next; the jobs before and after it in the configuration are started; a run past its `max_runtime` is stopped; once the cursor can be written the slot is dealt with, once.
+31. Make `jobs.log` and the supervisor's own events unwritable: each is said, the last `jobs.log` stays, and the tick goes on.
+32. Kill a worker after its events and before its final state, and make the state unwritable for the supervisor: nothing is said of the outcome, the token and the events stay, the job is held, and the run is recorded as it ended once the state can be written. The same for a run that crashed, counted once; and for a worker whose own final write fails, with a backend and with none.
+
+Two launchers (§8) — the invariant is *never two runs of a job started beside each other*:
+
+33. Start six `vigil run` of one job together: the job never finds another run of itself in progress.
+34. Leave an unclaimed launch record beside a run in progress, so that the tick's accounting finds the job free: the supervisor's look finds the run's token, and it starts nothing.
+
 ### 22.4.1 Crash Points
 
 Timed kills cannot reliably land inside windows that last microseconds on three operating systems, so the code carries named crash points. When the environment variable `VIGIL_FAULT` names a point (for example `fanout.after_place:2`), the process exits immediately with code 99 when it reaches it, as if it had crashed there: no trap, `finally` block or cleanup runs. `name:N` exits the Nth time that process reaches it. With `VIGIL_FAULT_SLEEP=<seconds>` the point waits that long instead and carries on, to hold a process at that point (test 22). The code is `vigil_fault` (`config.sh`) and `Invoke-VigilFault` (`Config.ps1`); the tests are `tests/integration/crash.sh` and `Crash.ps1`.
@@ -2605,6 +2628,10 @@ A sender starts once a file in the spool has waited 30 seconds or three ticks (�
 ### 22.4.9 Test ngen
 
 Building the real native images takes minutes of a machine's CPU and changes the machine, so a test never does it. `VIGIL_TEST_NGEN`, the path of a program, is run in place of each `ngen.exe` by `vigil doctor --fix` (§16.7), with the same argument, on Windows. With `VIGIL_TEST_NGEN_MISSING` (§22.4.6) it tests every path of the fix without touching .NET (`tests/integration/Doctor.ps1`). Pre-flight fails if it is set, like `VIGIL_FAULT`.
+
+### 22.4.10 Test Failed Writes
+
+A full disk cannot be made in a test without privileges, and it fails every write at once, where the cases that matter are one file at a time (§21, tests 30 to 32). `VIGIL_TEST_WRITE_FAIL` names a file of patterns, one a line: a file whose path matches one is not written, and its write fails as it would on a full disk. The file of patterns is read at each write, so a test, or a job, changes what fails while Vigil runs. A pattern is a shell pattern on Linux and macOS (`*/schedule/a.cursor`) and a `-like` pattern on Windows, where `/` and `\` are the same. It covers every state file and the supervisor's own files (cursors, launch records, timeout markers, recovery records, held runs, `jobs.log`, its events); on Windows, every file `Write-VigilFileAtomic` publishes. It can only make a write fail. Pre-flight fails if it is set, like `VIGIL_FAULT`. The code is `vigil_write_refused` (`config.sh`) and `Test-VigilWriteRefused` (`Worker.ps1`).
 
 ### 22.5 Platform Matrix
 

@@ -192,8 +192,25 @@ switch ($Command) {
                 exit 4
             }
         }
-        $rid = New-VigilLaunch -Root $Root -Job $Job
-        if (-not $rid) { exit 4 }
+        $l = New-VigilLaunch -Root $Root -Job $Job
+        if ($l -and $l.GaveWay) {
+            # Another launcher, the supervisor or another vigil run, wrote
+            # its launch record at the same moment, and this one gave way
+            # (8). If the other gave way too, nothing is starting: so it is
+            # looked at once more, after a wait whose length is this
+            # process's own, and two that gave way to each other do not
+            # look again at the same moment.
+            Start-Sleep -Milliseconds (1000 + 100 * ($PID % 10))
+            if (Test-VigilLaunchAlone -StateDir $ctx.State -Job $Job -RunId '') {
+                $l = New-VigilLaunch -Root $Root -Job $Job
+            }
+            if ($l -and $l.GaveWay) {
+                [Console]::Error.WriteLine("vigil: another run of $Job is being started at this moment; not starting")
+                exit 4
+            }
+        }
+        if (-not $l) { exit 4 }
+        $rid = $l.RunId
         $r = Invoke-VigilWorker -Root $Root -Job $Job -RunId $rid
         if ($r.Code -le 3) {
             if ($r.Reason) { Write-Output "${Job}: $($r.Outcome) ($($r.Reason)) in $($r.Duration)s, run $rid" }
