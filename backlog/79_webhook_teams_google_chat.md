@@ -16,6 +16,18 @@ supported yet (user, 2026-12-02):
   has `content` and `vigil`: the post is likely refused with HTTP 400, which
   Vigil drops and counts with `reason=rejected`, so nothing arrives.
 
+## Tried (2026-12-02)
+
+On a work Microsoft 365 account, Teams' Workflows app offers "Send webhook
+alerts from anyone to Teams", "…from people in your org…" (needs the sender
+to sign in with Entra ID, which Vigil cannot), "…to a chat" and "…to a
+channel". "Send webhook alerts to a chat" was created, described as taking
+"message cards", and was suspended at once: *"Suspended: Workflow cannot run
+because it's blocked by your organisation's data policy."* Turning it on did
+nothing. Nothing was sent. Testing Teams needs a tenant whose policy allows
+anonymous webhook triggers (a Microsoft 365 trial or developer tenant), and
+the README warns that many organisations block them.
+
 ## To decide
 
 - One optional key on a webhook, for example `format = teams` or
