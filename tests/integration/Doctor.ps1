@@ -19,7 +19,9 @@
     (ok, and WARN from a made-up history), the shell start, a log folder
     no one may read, a root with no runs, and the Windows checks. .NET's
     native images are present on CI's runners, so their absence is tested
-    with the stand-in of 22.4.6, in doctor (WARN) and in precheck (a note).
+    with the stand-in of 22.4.6, in doctor (WARN), precheck (a note),
+    status and the supervisor's log; and vigil doctor --fix, with an
+    ngen.exe stand-in (22.4.9).
     The twin of doctor.sh.
 
     Exit code: 0 all passed, 1 any failed.

@@ -67,7 +67,8 @@ function Read-VigilActive {
             'config' { $a.Config = Join-Path $State "configs\$v.config" }
             'script' {
                 # <source> <entry> <sha256> <file>: the file last, since it
-                # may hold spaces.
+                # may hold spaces. A line with a field missing names no
+                # script.
                 $p = $v.Split(' ', 4)
                 if ($p.Count -eq 4) { $a.Scripts.Add(@{ Source = $p[0]; Entry = $p[1]; Sha = $p[2]; File = $p[3] }) }
             }

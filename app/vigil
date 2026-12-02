@@ -23,7 +23,8 @@
 #       settings (6.6). Exits 0 when nothing failed, 1 otherwise.
 #   vigil [--root <dir>] doctor
 #       How well Vigil runs here (16.7), changing nothing: what its runs
-#       cost and how fast a shell starts. Exits 1 on any WARN.
+#       cost, how fast a shell starts and who besides their owners can
+#       change what it runs. Exits 1 on any WARN.
 #   vigil [--root <dir>] doctor --fix [--yes]
 #       Fixes what doctor knows to be safe to fix (16.7). Today that is
 #       building .NET's native images, on Windows: here it says so, and

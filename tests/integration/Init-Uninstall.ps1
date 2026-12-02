@@ -17,7 +17,7 @@
     init writes a configuration that passes pre-flight and whose base pack job
     runs, and never overwrites one. uninstall ends only the workers proven
     to be the root's - an unrelated process stays - and removes the root, or
-    all but config and scripts. The twin of init-uninstall.sh.
+    all but config, scripts and packs. The twin of init-uninstall.sh.
 
     Exit code: 0 all passed, 1 any failed.
 #>
@@ -151,7 +151,7 @@ New-Root $r
 Test-Equal 'uninstall --keep-config succeeds' '0' "$(Invoke-Vigil $r @('uninstall', '--yes', '--keep-config'))"
 Test-Equal 'it says it will keep the packs too' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (1 scripts kept)")"
 for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath (Join-Path $r 'app')); $i++) { Start-Sleep -Milliseconds 500 }
-Test-Equal 'keeps config and scripts' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
+Test-Equal 'keeps config, scripts and packs' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 Test-Equal 'keeps the configuration itself' 'True' "$(Test-Path -LiteralPath (Join-Path $r 'config\vigil.config'))"
 
 $nr = Join-Path $work 'notroot'

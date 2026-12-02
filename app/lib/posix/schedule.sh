@@ -593,9 +593,9 @@ vigil_schedule_decide() {
 # VIGIL_SCHED_BUSY_AT, that minute's local time as HH:MM, the earliest of
 # equals, and VIGIL_SCHED_RUNS_JOB and VIGIL_SCHED_RUNS_N: each enabled job
 # and its number of runs in those 24 hours. A job counts once per minute in
-# the busiest minute. Local slots are taken at the current
-# UTC offset. run_every slots are stepped through directly: one every minute
-# is 1440 of them.
+# the busiest minute. Local slots are taken at the current UTC offset.
+# run_every slots are stepped through directly: one every minute is 1440 of
+# them.
 vigil_schedule_busiest() {
     local now_e off end s name c idx last best=0 bidx=-1 i count
     local -a bucket

@@ -753,7 +753,7 @@ Intervals use scheduled-time semantics: the next run is due one interval after t
 
 Interval slots are aligned to the Unix epoch, plus a shift of the job's own: a job with `run_every = 5m` is scheduled at every UTC time that is its shift past a whole multiple of five minutes since 1970-01-01T00:00:00Z. This makes the schedule independent of when the job was added or the supervisor started, the same on every host, and unaffected by daylight saving, since intervals measure elapsed time. In a time zone whose offset is not a whole number of hours, `run_every = 1h` therefore runs about half past the local hour; use `run_at` for times tied to the local clock.
 
-**The shift** spreads jobs that share an interval, so that they do not all start at the same second: on Windows each run starts PowerShell processes, and ten of them at once kept a 4-core server at 100% for ten seconds a minute. It is the job id's 32-bit FNV-1a hash (offset basis 2166136261, prime 16777619, over the id's bytes), modulo the smaller of the interval and 5 minutes, in whole seconds. A job with `run_every = 1m` therefore runs somewhere in each minute, always at the same second, and one with `run_every = 1h` or `1d` within the first 5 minutes of its hour or day. The same id gets the same shift on every host, and `jobs.log`, which `vigil status` shows, has the times it gives (`NEXT`, §7.9). Changing a job's interval can change its shift; renaming a job always can. `run_at` and `cron` are not shifted: their times were chosen.
+**The shift** spreads jobs that share an interval, so that they do not all start at the same second: on Windows each run starts PowerShell processes, and ten of them at once kept a 4-core server at 100% for ten seconds a minute. It is the job id's 32-bit FNV-1a hash (offset basis 2166136261, prime 16777619, over the id's bytes), modulo the smaller of the interval and 5 minutes, in whole seconds. A job with `run_every = 1m` therefore runs somewhere in each minute, always at the same second, and one with `run_every = 1h` or `1d` within the first 5 minutes of its hour or day. The same id gets the same shift on every host, and `jobs.log`, which `vigil status` shows, has the times it gives (under `WAITING`, §13.2). Changing a job's interval can change its shift; renaming a job always can. `run_at` and `cron` are not shifted: their times were chosen.
 
 ### 7.3 Time-of-Day Scheduling
 
@@ -840,7 +840,7 @@ Each tick, the supervisor reaches exactly one decision per job. The decision is 
 | `queue` | On time, a run is active, `overlap = queue_one` and none is queued | the slot |
 | `skip` | On time and a run is active, otherwise | the slot |
 
-Every decision except `disabled` also reports the next slot that can run — the first after both now and the cursor — shown as `NEXT` in `jobs.log`. `run` and `queue` hand the slot to admission (§8).
+Every decision except `disabled` also reports the next slot that can run — the first after both now and the cursor — shown under `WAITING` in `jobs.log` (§13.2). `run` and `queue` hand the slot to admission (§8).
 
 ### 7.10 Cron
 
@@ -1645,7 +1645,7 @@ Built, and described below: `file`, `datadog`, `otel`, `splunk`, `webhook` and `
 | `timeout` | Each request's limit. Default `10s`. |
 | `ca_file` | A CA to trust instead of the system's. |
 
-- **What counts:** a run's outcome: `succeeded`, `warning` (Nagios), `failed`, `timed_out` or `crashed`. It is read from the line straight after `<m>.runs` in its spool file, where the supervisor reads it too (§11.3), never from a line the job printed. Vigil's own counters (`missed`, `abandoned_launches`) are not runs and are not posted. Which jobs a webhook hears about is each job's `backends` key, as for any backend (§6.6).
+- **What counts:** a run's outcome: `succeeded`, `warning` (Nagios), `failed`, `timed_out` or `crashed`. An `unknown` run counts as `failed`, as in `<m>.failures` (§14.2). It is read from the line straight after `<m>.runs` in its spool file, where the supervisor reads it too (§11.3), never from a line the job printed. Vigil's own counters (`missed`, `abandoned_launches`) are not runs and are not posted. Which jobs a webhook hears about is each job's `backends` key, as for any backend (§6.6).
 - **When:** a post when the outcome differs from the job's last one: `failed` after `succeeded`, `succeeded` after `failed`, `timed_out` after `failed`. Nothing when it is the same. The first run seen for a job (a webhook just added, a new job) is posted only if it did not succeed, so adding a webhook never announces every healthy job. Each job's last outcome is kept in `state/backends/<name>.jobs`, saved after each post, so a batch sent again never posts the same change twice.
 - **The body:** `text` and `content` hold the same sentence for a person (`text` is the field Slack and Mattermost read, `content` the one Discord reads), and `vigil` holds the details as strings, `""` where there is none:
 
@@ -1756,7 +1756,7 @@ Error codes, shared by both implementations and the conformance suite (`tests/co
 | Structure | `E_SECTION_UNKNOWN` | A section Vigil does not define. |
 | | `E_POINTER_ONLY` | A pointer file containing anything but `config_source`, `config_file`, `state_dir` and the source they name (§6.8). |
 | | `E_NOT_FROM_SOURCE` | A fetched configuration setting `config_source`, `config_file` or `state_dir` (§6.8). Checked when fetching. |
-| | `E_KEY_UNKNOWN`, `E_KEY_DUPLICATE`, `E_KEY_REQUIRED` | A key not allowed in that section (or not for that source type, §6.9), a single-valued key set twice, or a required key missing (`file`, a runner's `command`, a source's `type` and the keys its type needs, `config_source` and `config_file` together). |
+| | `E_KEY_UNKNOWN`, `E_KEY_DUPLICATE`, `E_KEY_REQUIRED` | A key not allowed in that section (or not for that source type, §6.9), a single-valued key set twice, or a required key missing (`file`, a runner's `command`, a source's `type` and the keys its type needs, `config_source` and `config_file` together, a webhook's `endpoint`). |
 | | `E_KEY_NOT_DEFAULTABLE` | A job-only key in `[defaults]` (§6.6). |
 | Values | `E_VALUE_EMPTY` | An empty value (allowed only for `arg`). |
 | | `E_DURATION`, `E_INTEGER`, `E_BOOLEAN`, `E_ENUM` | Not a duration (`30s`, `5m`, `2h`, `7d`; zero only for `grace` and `late_start_window`), a whole number, `true`/`false`, or one of the listed words. |
@@ -2566,7 +2566,7 @@ Fan-out (§4.5) — the invariant is *every event reaches every one of its targe
 
 Timed kills cannot reliably land inside windows that last microseconds on three operating systems, so the code carries named crash points. When the environment variable `VIGIL_FAULT` names a point (for example `fanout.after_place:2`), the process exits immediately with code 99 when it reaches it, as if it had crashed there: no trap, `finally` block or cleanup runs. `name:N` exits the Nth time that process reaches it. With `VIGIL_FAULT_SLEEP=<seconds>` the point waits that long instead and carries on, to hold a process at that point (test 22). The code is `vigil_fault` (`config.sh`) and `Invoke-VigilFault` (`Config.ps1`); the tests are `tests/integration/crash.sh` and `Crash.ps1`.
 
-Points: `launch.after_record`, `launch.after_spawn`, `worker.before_claim`, `worker.after_claim`, `worker.after_spool`, `worker.after_state`, `fanout.after_claim`, `fanout.after_targets`, `fanout.after_place:N`, `fanout.before_retire`, `sender.after_send`, `state.after_temp` (temporary file written, not yet renamed).
+Points: `launch.after_record`, `launch.after_spawn`, `worker.before_claim`, `worker.after_claim`, `worker.after_spool`, `worker.after_state`, `fanout.after_claim`, `fanout.after_targets`, `fanout.after_place:N`, `fanout.before_retire`, `sender.after_send`, `feed.after_write` (a feed written, its outcomes not yet kept), `state.after_temp` (temporary file written, not yet renamed).
 
 A crash point only ever makes Vigil's own process exit; it cannot change behaviour otherwise. The supervisor logs a warning at startup and pre-flight fails if `VIGIL_FAULT` is set in the service environment, so it cannot be left on in production by accident.
 

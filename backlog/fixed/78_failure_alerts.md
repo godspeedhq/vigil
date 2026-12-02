@@ -28,10 +28,10 @@ still want to be told (user, 2026-12-01).
   saying both outcomes: the receiver decides what matters. The outcomes are
   the run's own: `succeeded`, `warning`, `failed`, `timed_out`, `crashed`.
   Vigil's own counters (`missed`, `abandoned_launches`) are not runs.
-- **The body:** JSON with `text` (Slack, Mattermost, Google Chat) and
+- **The body:** JSON with `text` (Slack, Mattermost) and
   `content` (Discord) holding the same sentence, and `vigil` with the details
   as strings: instance, host, job, outcome, previous, exit code, run id,
-  time.
+  time. (Google Chat refuses the extra fields: not supported, backlog 79.)
 - **The first run seen for a job** (a new webhook, a new job): posted only
   if it did not succeed, so a webhook never announces every healthy job.
 

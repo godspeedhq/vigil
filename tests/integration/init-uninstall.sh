@@ -13,7 +13,7 @@
 # (18.8) on Linux and macOS. init writes a configuration that passes
 # pre-flight and whose base pack jobs run, and never overwrites one.
 # uninstall ends only the workers proven to be the root's - an unrelated
-# process stays - and removes the root, or all but config/ and scripts/.
+# process stays - and removes the root, or all but config/, scripts/ and packs/.
 #
 # Exit code: 0 all passed, 1 any failed.
 
@@ -164,7 +164,7 @@ vigil "$r" uninstall --yes --keep-config > "$work/out" 2>&1
 check 'uninstall --keep-config succeeds' 0 "$?"
 check 'it says it will keep the packs too' 1 "$(grep -c "^  $r, except config/, scripts/ and packs/ (1 scripts kept)$" "$work/out")"
 check 'and that it kept them' 1 "$(grep -c "^removed Vigil; kept $r/config, $r/scripts and $r/packs$" "$work/out")"
-check 'keeps config and scripts' 'config packs scripts' "$(ls "$r" | tr '\n' ' ' | sed 's/ $//')"
+check 'keeps config, scripts and packs' 'config packs scripts' "$(ls "$r" | tr '\n' ' ' | sed 's/ $//')"
 check 'keeps the configuration itself' yes "$([ -f "$r/config/vigil.config" ] && echo yes)"
 
 mkdir -p "$work/notroot"

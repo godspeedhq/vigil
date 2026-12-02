@@ -1144,7 +1144,9 @@ function Invoke-VigilSupervisor {
         }
         if (-not $sv.Waiting) { & $lower }
         # With no backend enabled nothing would receive events (4.5): the
-        # supervisor writes none of its own, and starts no sender below.
+        # supervisor writes none of its own, and starts no sender below. Not
+        # while it waits for the first fetch (16.5): the configuration that
+        # decides is not here yet.
         $toSend = $sv.Waiting -or (Test-VigilBackendEnabled -Parsed $sv.Parsed)
         $incoming = Join-Path $sv.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $incoming)

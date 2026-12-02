@@ -14,7 +14,8 @@
 # root, runs a job that does work, and checks its state and what doctor
 # reports: its cost, the cores Vigil's runs keep busy (ok, and WARN from a
 # made-up history), the shell start, a log folder this account cannot read,
-# and a root with no runs. The twin of Doctor.ps1.
+# a root with no runs, and vigil doctor --fix, which has nothing to fix
+# there. The twin of Doctor.ps1.
 #
 # Exit code: 0 all passed, 1 any failed.
 

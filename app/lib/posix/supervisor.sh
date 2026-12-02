@@ -1222,6 +1222,8 @@ _vigil_sup_tick() {
 
     # The supervisor's events for this tick (4.5). With no backend enabled
     # nothing would receive them: it writes none, and starts no sender below.
+    # Not while it waits for the first fetch (16.5): the configuration that
+    # decides is not here yet.
     send=1
     [ "$_su_waiting" = 1 ] || vigil_backend_enabled || send=0
     mkdir -p "$_su_spooldir/incoming"

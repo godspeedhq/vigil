@@ -140,7 +140,8 @@ LIB_PS_HEAD = {
 LIB_PS_DEFAULT_HEAD = ("_@p@.ps1 - what the @p@ pack's scripts share on Windows: one request, the tags and "
                        "numbers, the access log and the certificates.")
 # The helpers of lib.sh and lib.ps1 no job of the pack uses: left out of its
-# _<pack>.sh and _<pack>.ps1 (gen.py stops if one is named anywhere in them).
+# _<pack>.sh and _<pack>.ps1 (gen.py stops if one is named in any of the
+# pack's scripts).
 DROP_SH = {
     'haproxy': ['needs', 'fetch', 'epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],
     'phpfpm': ['epoch_of', 'changed_since', 'log_minute', 'log_times', 'certs'],

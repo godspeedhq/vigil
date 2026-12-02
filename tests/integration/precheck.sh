@@ -183,9 +183,9 @@ out=$(vigil precheck a 2>&1)
 check "busiest minute: not for one job" no "$(printf '%s\n' "$out" | grep -q 'busiest minute' && echo yes || echo no)"
 
 # 7. The CPU the runs need (8, 16.4): each job's runs in the next 24 hours
-# at what its runs took in the last hour, plus a sender each tick, against
-# this machine's cores. A warning above half of them; nothing said before a
-# job's run was measured.
+# at what its runs took in the last hour, plus a sender each batch (every
+# 30 seconds here), against this machine's cores. A warning above half of
+# them; nothing said before a job's run was measured.
 cat > "$root/config/vigil.config" <<EOF
 [scheduler]
 tick = 10s
@@ -216,8 +216,8 @@ out=$(vigil precheck 2>&1)
 check "cpu need: exit code" 0 "$?"
 check "cpu need: a warning above half the cores" yes "$(printf '%s\n' "$out" | grep -E -q "^  WARN  CPU: the jobs and the sender need about [0-9]+\.[0-9]{2} of this machine's [0-9]+ cores, at what their runs took in the last hour: above half of them" && echo yes || echo no)"
 check "cpu need: counted as a warning" yes "$(printf '%s\n' "$out" | grep -E -q '^precheck passed with [1-9][0-9]* warning\(s\)$' && echo yes || echo no)"
-# 1440 runs at 0.01 s, one unmeasured at their average, and 8640 senders at
-# 0.01 s: about 0.00 of a core.
+# 1440 runs at 0.01 s, one unmeasured at their average, and 2880 senders at
+# 0.01 s (one each 30 seconds): about 0.00 of a core.
 cpu_log heavy 0.01
 cpu_log vigil_sender 0.01
 out=$(vigil precheck 2>&1)

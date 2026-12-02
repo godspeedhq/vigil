@@ -190,7 +190,6 @@ _vigil_wk_host() {
     esac
 }
 
-# The first value of key $2 in section $1, or $3. Result in _vw_value.
 # Whether the parsed configuration enables any [backend.*] (4.5): without
 # one, nothing would receive events, so none are sent.
 vigil_backend_enabled() {
@@ -205,6 +204,7 @@ vigil_backend_enabled() {
     return 1
 }
 
+# The first value of key $2 in section $1, or $3. Result in _vw_value.
 _vigil_wk_get() {
     local i end
     _vw_value=$3

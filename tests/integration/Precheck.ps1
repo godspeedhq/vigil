@@ -169,9 +169,9 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'busiest minute: not for one job' 'False' "$(@($script:lines | Where-Object { $_ -match 'busiest minute' }).Count -gt 0)"
 
     # 7. The CPU the runs need (8, 16.4): each job's runs in the next 24
-    # hours at what its runs took in the last hour, plus a sender each tick,
-    # against this machine's cores. A warning above half of them; nothing
-    # said before a job's run was measured.
+    # hours at what its runs took in the last hour, plus a sender each batch
+    # (every 30 seconds here), against this machine's cores. A warning above
+    # half of them; nothing said before a job's run was measured.
     [System.IO.File]::WriteAllText($cfg, ("[scheduler]`ntick = 10s`n`n" +
         "[job.heavy]`nfile      = scripts\ok.ps1`nrun_every = 1m`n`n" +
         "[job.unmeasured]`nfile   = scripts\ok.ps1`nrun_at = 03:00`n"))
@@ -191,8 +191,8 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'cpu need: exit code' '0' "$rc"
     Test-Equal 'cpu need: a warning above half the cores' 'True' "$(@($script:lines | Where-Object { $_ -cmatch "^  WARN  CPU: the jobs and the sender need about [0-9]+\.[0-9]{2} of this machine's [0-9]+ cores, at what their runs took in the last hour: above half of them" }).Count -gt 0)"
     Test-Equal 'cpu need: counted as a warning' 'True' "$(@($script:lines | Where-Object { $_ -cmatch '^precheck passed with [1-9][0-9]* warning\(s\)$' }).Count -gt 0)"
-    # 1440 runs at 0.01 s, one unmeasured at their average, and 8640 senders
-    # at 0.01 s: about 0.00 of a core.
+    # 1440 runs at 0.01 s, one unmeasured at their average, and 2880 senders
+    # at 0.01 s (one each 30 seconds): about 0.00 of a core.
     & $cpuLog 'heavy' '0.01'
     & $cpuLog 'vigil_sender' '0.01'
     [void](Invoke-Vigil @('precheck'))

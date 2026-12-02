@@ -68,7 +68,9 @@ page() {
 }
 
 # Rewrites links for the site: the specification to its pages, other
-# repository files to GitHub, and drops the document's own title line.
+# repository files to GitHub, and drops the document's own title line. A
+# link into a section of a document at the top (SPECIFICATION.md#710-cron),
+# or to one with no page here (CONTRIBUTING.md), goes to GitHub.
 relink() {
     sed -E \
         -e 's#\]\(SPECIFICATION\.md\)#](/vigil/spec/)#g' \
@@ -78,6 +80,7 @@ relink() {
         -e 's#\]\(README\.md\)#](/vigil/)#g' \
         -e 's#\]\(README\.md(\#[^)]*)\)#](/vigil/\1)#g' \
         -e 's#\]\(packaging/README\.md\)#](/vigil/packages/)#g' \
+        -e 's#\]\(([A-Za-z0-9_-]+\.md(\#[^)]*)?)\)#]('"$blob"'/\1)#g' \
         -e 's#\]\(LICENSE\)#]('"$blob"'/LICENSE)#g' \
         -e 's#\]\(([A-Za-z0-9_.-]+/)([^):]*)\)#]('"$tree"'/\1\2)#g'
 }

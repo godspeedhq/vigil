@@ -59,7 +59,7 @@ function Invoke-Run {
     }
 }
 
-# The webhook's posts: @{ Line; Text }, Line as
+# The webhook's posts: @{ Line; Text; Time }, Line as
 # job|outcome|previous|exit code|run id or -|whether content is text|X-Test.
 function Get-Posts {
     $log = Join-Path $root 'mock\requests.log'

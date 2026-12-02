@@ -489,8 +489,8 @@ function Get-VigilScheduleDecision {
 # 16.4); $Now as for Get-VigilScheduleDecision. Returns @{ Count; At; Runs }:
 # At is that minute's local time as HH:MM, the earliest of equals; Count is 0
 # when nothing is scheduled; Runs is each enabled job's number of runs in
-# those 24 hours. A job counts once per minute. Local slots are taken
-# at the current UTC offset. run_every slots are stepped through inline: one
+# those 24 hours. A job counts once per minute in the busiest minute. Local
+# slots are taken at the current UTC offset. run_every slots are stepped through inline: one
 # every minute is 1440 of them, too many for a function call each.
 function Get-VigilScheduleBusiest {
     param([Parameter(Mandatory = $true)]$Index, [Parameter(Mandatory = $true)][string]$Now)

@@ -65,8 +65,9 @@ function Invoke-Run {
 }
 
 # The feed read as Atom: @{ Bad; Id; Title; Entries }, each entry
-# @{ Id; Title; Updated; Category; First } (the content's first line). Bad
-# says why when it is not well-formed or misses what RFC 4287 requires.
+# @{ Id; Title; Category; First } (the content's first line, a | and its
+# type). Bad says why when it is not well-formed or misses what RFC 4287
+# requires.
 function Get-Atom {
     $r = @{ Bad = ''; Id = ''; Title = ''; Entries = @() }
     $x = New-Object System.Xml.XmlDocument

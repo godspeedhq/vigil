@@ -31,7 +31,8 @@
 #     resolved and thrown away: only their references are printed.
 #
 # Requires config.sh, validate.sh, effective.sh, command.sh, secrets.sh,
-# stores.sh, worker.sh, fetch.sh, format.sh, schedule.sh and selfupdate.sh.
+# stores.sh, worker.sh, fetch.sh, format.sh, schedule.sh, selfupdate.sh and
+# doctor.sh.
 
 # One record: ERROR, INVALID or WARN, its line, message and code.
 _vigil_pc_record() {

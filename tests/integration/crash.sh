@@ -26,7 +26,7 @@
 
 set -u
 # A sender at every tick with anything in the spool, as these tests expect
-# (22.4.8); precheck refuses it, so it is left out of precheck.
+# (22.4.8). Precheck would refuse it, and none runs here.
 export VIGIL_TEST_SENDER_BATCH=0
 
 here=$(cd "$(dirname "$0")" && pwd)

@@ -17,13 +17,16 @@
 # recorded, events for a backend type not implemented yet counted as
 # dropped, a second supervisor refused, and the faults of 22.4 tests 1, 2,
 # 13, 17 and 24 (a corrupt or missing state file, a reboot, a launch from
-# the previous boot), and a queue_one run held across a restart.
+# the previous boot), and a queue_one run held across a restart; then what
+# the core verification found (V-03, V-04, V-07, V-08), a run stopped at
+# its max_runtime when its timeout marker cannot be written, the sender
+# waiting for a batch, and no events and no sender when there is no backend.
 #
 # Exit code: 0 all passed, 1 any failed.
 
 set -u
 # A sender at every tick with anything in the spool, as these tests expect
-# (22.4.8); precheck refuses it, so it is left out of precheck.
+# (22.4.8). Precheck would refuse it, and none runs here.
 export VIGIL_TEST_SENDER_BATCH=0
 
 here=$(cd "$(dirname "$0")" && pwd)

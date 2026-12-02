@@ -26,6 +26,12 @@
 #     _dr_measured with their CPU, summed in _dr_sum, and their time in
 #     _dr_time (seconds); _dr_unreadable, the log files that could not be
 #     read, one per line.
+#   vigil_doctor_cpu_need <job logs dir> <tick seconds>
+#     What the configuration's runs would keep busy (16.4), for precheck:
+#     _dr_need, in cores, and _dr_cores, this machine's. Returns 1 when no
+#     job's run was measured in the last hour.
+#   vigil_doctor_fix
+#     vigil doctor --fix: says there is nothing to fix here. Returns 0.
 #
 # Requires config.sh, worker.sh, command.sh and fetch.sh.
 
