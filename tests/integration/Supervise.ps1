@@ -1061,17 +1061,26 @@ New-VRoot 'six' '1s'
 Set-VScript 'slow.cmd' @('mkdir "%~dp0..\running" 2>nul || echo overlap>> "%~dp0..\marks"', 'echo s>> "%~dp0..\marks"', 'ping -n 9 127.0.0.1 >nul', 'rmdir "%~dp0..\running" 2>nul')
 Add-VConfig "`n[job.slow]`nfile = scripts\slow.cmd`nrun_every = 1h`n"
 [void](Invoke-Once)
-$vruns = @(foreach ($i in 1..6) {
-        Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $root "run.$i.err") -RedirectStandardOutput (Join-Path $root "run.$i.out") -ArgumentList @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'slow')
-    })
-foreach ($p in $vruns) { $p.WaitForExit() }
-$vmarks = @(if (Test-Path -LiteralPath (Join-Path $root 'marks')) { [System.IO.File]::ReadAllLines((Join-Path $root 'marks')) | ForEach-Object { $_.Trim() } })
-$vran = @($vmarks | Where-Object { $_ -ceq 's' }).Count
-Test-Equal 'six vigil run of one job at once: never two runs together' '0' ([string](@($vmarks | Where-Object { $_ -ceq 'overlap' }).Count))
-Test-Equal 'and one of them runs' 'True' ([string]($vran -ge 1))
-$vrefused = @(Get-ChildItem -LiteralPath $root -Filter 'run.*.err' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'not starting' }).Count
-Test-Equal 'the others say so, and start nothing' "$(6 - $vran)" "$vrefused"
+# Three times: on Windows the race needs its timing, and does not show at
+# every attempt.
+$voverlap = 0; $vidle = 0; $vunsaid = 0
+foreach ($round in 1..3) {
+    Remove-Item -LiteralPath (Join-Path $root 'marks') -ErrorAction SilentlyContinue
+    $vruns = @(foreach ($i in 1..6) {
+            Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $root "run.$i.err") -RedirectStandardOutput (Join-Path $root "run.$i.out") -ArgumentList @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'slow')
+        })
+    foreach ($p in $vruns) { $p.WaitForExit() }
+    $vmarks = @(if (Test-Path -LiteralPath (Join-Path $root 'marks')) { [System.IO.File]::ReadAllLines((Join-Path $root 'marks')) | ForEach-Object { $_.Trim() } })
+    $vran = @($vmarks | Where-Object { $_ -ceq 's' }).Count
+    $voverlap += @($vmarks | Where-Object { $_ -ceq 'overlap' }).Count
+    if ($vran -lt 1) { $vidle++ }
+    $vrefused = @(Get-ChildItem -LiteralPath $root -Filter 'run.*.err' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'not starting' }).Count
+    if ($vrefused -ne 6 - $vran) { $vunsaid++ }
+}
+Test-Equal 'six vigil run of one job at once, three times: never two runs together' '0' "$voverlap"
+Test-Equal 'and one of them runs each time' '0' "$vidle"
+Test-Equal 'the others say so, and start nothing' '0' "$vunsaid"
 Test-Equal 'nothing is left behind' '0' ([string](Get-VLocks 'slow.*'))
 # The supervisor looks too. Here a run started by hand is in progress, and
 # beside it lies a launch record that was never claimed. The tick accounts
