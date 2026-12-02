@@ -531,6 +531,12 @@ vigil_webhook_send() {
             [ -n "$run" ] && break
         done < "$f"
     done
+    # A feed's file is written before the outcomes are kept: if it cannot be,
+    # the batch is read again later, and its entries' ids keep them single.
+    if [ -n "${_vb_feed-}" ]; then
+        _vigil_feed_write || return 1
+        vigil_fault feed.after_write
+    fi
     _vigil_webhook_save
     return 0
 }
@@ -546,6 +552,12 @@ $state
 EOF
     [ "$prev" = "$outcome" ] && return 0
     if [ -z "$prev" ] && [ "$outcome" = succeeded ]; then
+        _vigil_webhook_set
+        return 0
+    fi
+    # A feed (vigil_feed_send) writes the change down instead of posting it.
+    if [ -n "${_vb_feed-}" ]; then
+        _vigil_feed_add
         _vigil_webhook_set
         return 0
     fi
@@ -657,4 +669,139 @@ _vigil_webhook_target() {
         _vh_headers[1]="$hname: $VIGIL_SECRET_VALUE"
         VIGIL_SECRET_VALUE=''
     fi
+}
+
+# vigil_feed_send <root> <name> <state dir> <event file>...
+# The feed backend (15.3): the webhook's changes, by the same rules, written
+# as an Atom feed (RFC 4287) at 'path' (default feed/<name>.atom) rather than
+# posted. Atom is the one feed format written: RSS readers open it too. RSS
+# 2.0 is not written. The newest 'entries' (default 50) are kept, newest first, in
+# <state dir>/backends/<name>.feed, and the file is written from them, both
+# atomically. An entry's id comes from the run and its outcome, so a batch
+# read again replaces its entries instead of adding them twice. Sets what
+# vigil_webhook_send sets.
+vigil_feed_send() {
+    local root=$1 name=$2 sdir=$3 rc
+    shift 3
+    _vb_feed=1
+    _vb_feed_new=''
+    _vb_feed_sdir=$sdir
+    vigil_webhook_send "$root" "$name" "$sdir/backends/$name.jobs" "$@"
+    rc=$?
+    _vb_feed=''
+    _vb_feed_new=''
+    return "$rc"
+}
+
+# A UUID (RFC 9562 version 8, the variant for an application's own scheme)
+# from $1: four FNV-1a hashes of its bytes, into _vb_uuid. The same text
+# always gives the same id, on either twin.
+_vigil_feed_uuid() {
+    local LC_ALL=C s=$1 n h i c hex v
+    hex=''
+    for n in 1 2 3 4; do
+        h=2166136261
+        s="$n:$1"
+        for ((i = 0; i < ${#s}; i++)); do
+            printf -v c '%d' "'${s:i:1}"
+            h=$((((h ^ (c & 255)) * 16777619) & 0xFFFFFFFF))
+        done
+        printf -v c '%08x' "$h"
+        hex=$hex$c
+    done
+    printf -v v '%x' $(((0x${hex:16:1} & 3) | 8))
+    _vb_uuid="${hex:0:8}-${hex:8:4}-8${hex:13:3}-$v${hex:17:3}-${hex:20:12}"
+}
+
+# One change, from vigil_webhook_send's variables, added to _vb_feed_new as a
+# line of tab-separated fields: id, epoch, time, job, host, instance,
+# outcome, previous, exit code, run id, title.
+_vigil_feed_add() {
+    local t
+    _vigil_sched_format "$epoch" utc
+    t="$job on $host is now $outcome"
+    [ -n "$code" ] && t="$t (exit code $code)"
+    [ -n "$prev" ] && t="$t, was $prev"
+    _vigil_feed_uuid "$inst $host $job $run $epoch $outcome"
+    _vb_feed_new="$_vb_feed_new$_vb_uuid	$epoch	$_vs_text	$job	$host	$inst	$outcome	$prev	$code	$run	$t$_vigil_backend_nl"
+}
+
+# Merges _vb_feed_new into the kept entries and writes the feed, from
+# vigil_webhook_send's variables. Nothing is written when nothing changed and
+# the feed is there already. Returns 1 with _vb_why set.
+_vigil_feed_write() {
+    local path="feed/$name.atom" keep=50 kfile="$_vb_feed_sdir/backends/$name.feed" i end finst fhost now
+    vigil_config_section "backend.$name"
+    if [ "$VIGIL_CFG_SEC" -ge 0 ]; then
+        i=${VIGIL_CFG_SEC_FIRST[$VIGIL_CFG_SEC]}
+        end=$((i + VIGIL_CFG_SEC_COUNT[VIGIL_CFG_SEC]))
+        while [ "$i" -lt "$end" ]; do
+            case ${VIGIL_CFG_KEY[$i]} in
+                path) path=${VIGIL_CFG_VALUE[$i]} ;;
+                entries) keep=${VIGIL_CFG_VALUE[$i]} ;;
+            esac
+            i=$((i + 1))
+        done
+    fi
+    case $keep in '' | *[!0-9]*) keep=50 ;; esac
+    keep=$((10#$keep))
+    [ "$keep" -ge 1 ] || keep=1
+    [ "$keep" -le 1000 ] || keep=1000
+    case $path in /*) ;; *) path=$root/$path ;; esac
+    [ -z "$_vb_feed_new" ] && [ -f "$path" ] && return 0
+    _vigil_wk_get vigil instance vigil
+    finst=$_vw_value
+    fhost=${_vw_host:-$(hostname 2> /dev/null)}
+    now=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+    _vigil_feed_uuid "feed $finst $fhost $name"
+    if ! mkdir -p "${kfile%/*}" "${path%/*}"; then
+        _vb_why="cannot write $path"
+        return 1
+    fi
+    # The new entries first, so a line read again replaces the one kept; then
+    # newest first, at most keep. Only well-formed lines are kept.
+    {
+        printf '%s' "$_vb_feed_new"
+        [ -f "$kfile" ] && cat "$kfile"
+    } | awk -F '\t' 'NF == 11 && $2 ~ /^[0-9]+$/' | sort -t "$(printf '\t')" -k2,2nr -s |
+        awk -F '\t' -v keep="$keep" '!seen[$1]++ { if (++n <= keep) print }' > "$kfile.tmp.$$" &&
+        awk -F '\t' -v fid="$_vb_uuid" -v inst="$finst" -v host="$fhost" -v now="$now" -v nm="$name" '
+        function esc(s) {
+            gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); gsub(/"/, "\\&quot;", s)
+            return s
+        }
+        NR == 1 { now = $3 }
+        { e[NR] = $0 }
+        END {
+            print "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            print "<feed xmlns=\"http://www.w3.org/2005/Atom\">"
+            print "  <id>urn:uuid:" fid "</id>"
+            print "  <title>Vigil: " esc(inst) " on " esc(host) "</title>"
+            print "  <subtitle>When a job&apos;s run ends differently from its last one (" esc(nm) ")</subtitle>"
+            print "  <updated>" now "</updated>"
+            print "  <author><name>Vigil</name></author>"
+            print "  <generator uri=\"https://github.com/godspeedhq/vigil\">Vigil</generator>"
+            for (i = 1; i <= NR; i++) {
+                split(e[i], f, "\t")
+                print "  <entry>"
+                print "    <id>urn:uuid:" f[1] "</id>"
+                print "    <title>" esc(f[11]) "</title>"
+                print "    <updated>" f[3] "</updated>"
+                print "    <category term=\"" esc(f[7]) "\"/>"
+                # The details as HTML, each on a line, since readers run the
+                # lines of plain text together; one that is empty is left out.
+                # The HTML is escaped once more as the text of the element.
+                c = "job: " esc(f[4]) "<br>\nhost: " esc(f[5]) "<br>\ninstance: " esc(f[6]) "<br>\noutcome: " esc(f[7])
+                if (f[8] != "") c = c "<br>\nprevious: " esc(f[8])
+                if (f[9] != "") c = c "<br>\nexit code: " esc(f[9])
+                if (f[10] != "") c = c "<br>\nrun id: " esc(f[10])
+                print "    <content type=\"html\">" esc(c "<br>\ntime: " f[3]) "</content>"
+                print "  </entry>"
+            }
+            print "</feed>"
+        }' "$kfile.tmp.$$" > "$path.tmp.$$" &&
+        mv -f "$kfile.tmp.$$" "$kfile" && mv -f "$path.tmp.$$" "$path" && return 0
+    rm -f "$kfile.tmp.$$" "$path.tmp.$$"
+    _vb_why="cannot write $path"
+    return 1
 }

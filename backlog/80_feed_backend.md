@@ -14,8 +14,10 @@ a file and sends nothing anywhere; whoever wants to know subscribes to it
   ```ini
   [backend.changes]
   type = feed
-  path = feed/changes.atom      ; the default: feed/<backend name>.atom
-  entries = 50                  ; the newest kept, 1 to 1000
+  ; the default: feed/<backend name>.atom
+  path = feed/changes.atom
+  ; the newest kept, 1 to 1000
+  entries = 50
   ```
 
 - **The same changes as the webhook**, by the same rules: an entry when a

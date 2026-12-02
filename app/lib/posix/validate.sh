@@ -35,7 +35,7 @@
 # configuration naming one Vigil cannot send to yet is still valid, and its
 # events are counted as dropped. Sets are newline-delimited strings, matched
 # with case, since bash 3.2 has no associative arrays.
-VIGIL_BACKEND_TYPES=$'\nfile\ndatadog\notel\nprometheus\nvictoriametrics\ninfluxdb\nsplunk\ngraphite\nstatsd\nelasticsearch\nopensearch\nazuremonitor\ncloudwatch\ngcp\nnewrelic\ndynatrace\nwebhook\n'
+VIGIL_BACKEND_TYPES=$'\nfile\ndatadog\notel\nprometheus\nvictoriametrics\ninfluxdb\nsplunk\ngraphite\nstatsd\nelasticsearch\nopensearch\nazuremonitor\ncloudwatch\ngcp\nnewrelic\ndynatrace\nwebhook\nfeed\n'
 # Tags Vigil sets itself (14.6), so a configured tag can never collide with
 # one of them.
 VIGIL_RESERVED_TAGS=$'\nhost\nos\ninstance\njob\nlabel\nuom\nexit_code\n'
@@ -355,6 +355,12 @@ _vigil_val_check() {
             elif [ "$type" = dur ] && [[ $value =~ $_vigil_val_re_zero_dur ]]; then
                 _vv_code=E_DURATION
                 _vv_msg="'$key' must be greater than zero"
+            fi
+            ;;
+        feed_entries)
+            if ! [[ $value =~ $_vigil_val_re_int ]] || [[ $value =~ $_vigil_val_re_zero ]] || [ "$((10#$value))" -gt 1000 ]; then
+                _vv_code=E_INTEGER
+                _vv_msg="'$key' must be a whole number from 1 to 1000: $value"
             fi
             ;;
         int | int1)
@@ -909,6 +915,8 @@ vigil_config_validate() {
                     # A webhook's endpoint is its URL, or a reference to one, since
                     # a chat tool's webhook URL carries its secret (15.3).
                     [ "$btype" = webhook ] && [ "$key" = endpoint ] && _vv_type=webhook_url
+                    # A feed keeps its newest entries, at most 1000 (15.3).
+                    [ "$btype" = feed ] && [ "$key" = entries ] && _vv_type=feed_entries
                     ;;
             esac
 
