@@ -47,3 +47,13 @@ failing job adds one entry and its recovery one more, that a healthy job adds
 none, that `entries` caps the file, and that a batch read twice adds nothing
 twice. The specification (15.3) and the README say how to set it up, and
 which readers it has been tested with.
+
+## Closed
+
+2026-12-02. Both twins (`Backends.ps1`, `backends.sh`, the senders and
+validation); `tests/integration/feed.sh` and `Feed.ps1` (31 checks each), in
+CI on Linux, macOS and Windows (PowerShell 5.1 and 7); specification 15.3,
+README "Or a feed you subscribe to" (#323). Tested in Thunderbird, as a feed
+account with no email: the entries listed newest first, the details a line
+each, and a new entry picked up when it fetched again. Other readers aren't
+tested yet.
