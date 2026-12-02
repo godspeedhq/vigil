@@ -761,7 +761,7 @@ _vigil_sup_leftover() {
 # or with sources, the one state/config.active names (16.5). Returns 1 when
 # there is no valid configuration at all.
 _vigil_sup_config() {
-    local sum
+    local sum damaged=''
     # Compared by content, not modification time, so a change saved within the
     # same second is still seen.
     sum=$(cksum < "$_su_root/config/vigil.config" 2>/dev/null)
@@ -837,6 +837,7 @@ EOF_REPORT
     if vigil_active_read "$_su_statedir" && vigil_config_parse "$VIGIL_ACT_CONFIG" && vigil_config_validate; then
         _su_waiting=0
         _su_first=0
+        _su_damaged=''
         # A fetched configuration has been in force: the last valid local one
         # is from before it, and is never gone back to (below).
         [ -e "$_su_statedir/config.fetched" ] || : > "$_su_statedir/config.fetched"
@@ -848,6 +849,25 @@ EOF_REPORT
         fi
     else
         VIGIL_ACT_SRC=() VIGIL_ACT_FILE=() VIGIL_ACT_ENTRY=() VIGIL_ACT_SHA=()
+        # A stored configuration that is gone, or is not the one its record
+        # names (a power cut can leave it empty or cut short, 24), is never
+        # loaded: the record is as unusable as a lost one (16.5). It is
+        # looked at again at every tick, so a copy written again, or one
+        # that was only misread, is loaded at the next. The first time, and
+        # again when the local file changes (what follows depends on it), it
+        # is said, below, where the log's directory is known, and a fetch is
+        # made due now, not at a source's next check: the fetcher writes the
+        # copy again. Its revision is logged again when it is loaded.
+        if [ -n "$VIGIL_ACT_WHY" ]; then
+            _su_actsum=-
+            [ "${_su_damaged-}" != "$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY" ] || return 0
+            _su_damaged="$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY"
+            damaged="the stored configuration $VIGIL_ACT_CONFIG is $VIGIL_ACT_WHY: nothing of it runs until a fetch has written it again"
+            rm -f "$_su_statedir/fetch.next"
+            _su_revision=''
+        else
+            _su_damaged=''
+        fi
         # Nothing fetched yet. Where a local configuration was valid and in
         # force before a source was added, it stays in force until the first
         # fetch has brought everything the new one needs: a source that
@@ -863,6 +883,7 @@ EOF_REPORT
             _su_revision=$(printf 'config %s\n' "$(_vigil_fetch_digest < "$_su_valid")" | _vigil_fetch_digest)
             _su_revision=${_su_revision:0:12}
             _vigil_sup_settings
+            [ -z "$damaged" ] || _vigil_sup_log ERROR "$damaged"
             _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources: the last valid configuration stays active until then"
             return 0
         fi
@@ -873,6 +894,7 @@ EOF_REPORT
         vigil_config_parse "$_su_root/config/vigil.config"
         vigil_config_validate
         _vigil_sup_settings
+        [ -z "$damaged" ] || _vigil_sup_log ERROR "$damaged"
         _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources"
     fi
 }

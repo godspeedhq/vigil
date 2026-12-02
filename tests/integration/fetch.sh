@@ -34,6 +34,7 @@ pass=0
 fail=0
 mock_pid=''
 sshd_pid=''
+sup_pid=''
 
 check() {
     if [ "$2" = "$3" ]; then
@@ -52,11 +53,9 @@ vigil() {
     "$BASH" "$vigil_cmd" --root "$root" "$@"
 }
 
-# One supervisor tick, then wait (up to 60s) for the fetcher and sender it
-# may have started.
-tick() {
+# Waits (up to 60s) for a fetcher and a sender to finish.
+settle() {
     local i=0
-    vigil supervise --once > /dev/null 2>&1
     while ls "$root/state/locks" 2>/dev/null | grep '^vigil_\(fetch\|sender\)\.' > /dev/null; do
         i=$((i + 1))
         [ "$i" -ge 120 ] && break
@@ -64,10 +63,24 @@ tick() {
     done
 }
 
+# One supervisor tick, then wait for the fetcher and sender it may have
+# started.
+tick() {
+    vigil supervise --once > /dev/null 2>&1
+    settle
+}
+
 # A fetch now, whatever is due, then a tick that loads what it activated.
 fetch() {
     rm -f "$root/state/fetch.next"
     tick
+    tick
+}
+
+# A fetch now, whatever is due, and no more: for checks that read what the
+# fetcher left, or run a job (vigil run reads the activation record itself).
+fetch_only() {
+    rm -f "$root/state/fetch.next"
     tick
 }
 
@@ -97,6 +110,7 @@ publish() {
 cleanup() {
     [ -n "$mock_pid" ] && kill "$mock_pid" 2>/dev/null
     [ -n "$sshd_pid" ] && kill "$sshd_pid" 2>/dev/null
+    [ -n "$sup_pid" ] && kill "$sup_pid" 2>/dev/null
     rm -rf "$root"
 }
 trap cleanup EXIT
@@ -550,6 +564,82 @@ EOF
     [ "$fail" -gt 0 ] && cat "$s/sshd.log"
     unset VIGIL_TEST_SSH_CONFIG
 fi
+
+# A stored configuration is checked against its name (16.5). The copy the
+# activation record names is emptied, as a power cut can leave a file just
+# written (24): it is not taken for the configuration, and a fetch is made
+# at once, whatever its sources' next check, which writes it again.
+mkdir -p "$root/lib"
+printf 'echo "metric kept 8"\n' > "$root/lib/kept.sh"
+kept_config() {
+    base_config
+    printf '[source.lib]\ntype = local\npath = lib\n\n[job.kept]\nsource    = lib\nfile      = kept.sh\nrun_every = 3650d\n'
+}
+kept_config > "$root/config/vigil.config"
+fetch
+rev5=$(revision)
+csha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
+stored=$root/state/configs/$csha.config
+cp "$stored" "$root/stored.whole"
+fetches() { cat "$root"/logs/jobs/vigil_fetch/*.log 2>/dev/null | grep -c ' run start$'; }
+activated() { sed -n 's/^activated_epoch *= *//p' "$root/state/config.active"; }
+check "stored copy: activated, and its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
+n=$(fetches)
+was=$(activated)
+: > "$stored"
+check "emptied copy: vigil run refuses, as with no configuration" yes "$(vigil run kept 2>&1 | grep -q 'no configuration is active yet' && echo yes || echo no)"
+tick
+check "emptied copy: not taken for the configuration" yes "$(yes_no grep -q '^  waiting for the first fetch$' "$root/logs/supervisor/jobs.log")"
+check "emptied copy: the supervisor says so" yes "$(cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -q 'is damaged (its content does not match its name)' && echo yes || echo no)"
+check "emptied copy: a fetch is made at once" "$((n + 1))" "$(fetches)"
+check "emptied copy: the fetch writes it again" "$csha" "$(sha256_of < "$stored")"
+check "emptied copy: the fetcher says so" yes "$(yes_no grep -rq 'was damaged (its content did not match its name)' "$root/logs/jobs/vigil_fetch")"
+check "emptied copy: the activation record is written again" yes "$([ "$(activated)" != "$was" ] && echo yes || echo no)"
+check "emptied copy: the revision is the same" "$rev5" "$(revision)"
+check "emptied copy: its job runs again" 'kept: succeeded|metric kept 8' "$(run kept)"
+# Removed altogether, and the fetch that writes it again fails further on
+# (its source is gone): the copy and its record are written again all the
+# same, so the configuration the record names can be loaded.
+was=$(activated)
+rm -f "$stored" "$root/state/sources/lib.state"
+mv "$root/lib" "$root/lib.away"
+tick
+check "removed copy: the supervisor says so" yes "$(cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -q 'the stored configuration .* is missing' && echo yes || echo no)"
+check "removed copy: written again with its record, though the fetch then failed" "$csha yes failed" "$({ sha256_of < "$stored"; } 2>/dev/null) $([ "$(activated)" != "$was" ] && echo yes || echo no) $(fetch_status)"
+mv "$root/lib.away" "$root/lib"
+
+# Cut short where its sources and jobs begin, under a supervisor that keeps
+# running, and with no fetcher to write it again (one is made to look under
+# way). It is not taken for the configuration, and it is loaded at the next
+# tick once it is whole again: here put back by hand, as a copy that had
+# only been misread would be.
+# Waits (up to 60s) for jobs.log to hold a line matching $1.
+jobs_log() {
+    local i=0
+    while ! grep -q "$1" "$root/logs/supervisor/jobs.log" 2>/dev/null && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+    yes_no grep -q "$1" "$root/logs/supervisor/jobs.log"
+}
+sed '/^\[source\.lib\]/,$d' "$root/config/vigil.config" > "$stored"
+printf '[launch]\njob           = vigil_fetch\nrun_id        = held\nlaunch_epoch  = %s\n' "$(($(date '+%s') + 3600))" > "$root/state/locks/vigil_fetch.held.launch"
+rm -f "$root/logs/supervisor/jobs.log"
+"$BASH" "$vigil_cmd" --root "$root" supervise > /dev/null 2>&1 &
+sup_pid=$!
+check "cut copy: a running supervisor does not take it for the configuration" yes "$(jobs_log '^  waiting for the first fetch$')"
+cp "$root/stored.whole" "$stored"
+check "cut copy: it is loaded at the next tick once it is whole again" yes "$(jobs_log '^  kept: next ')"
+kill -TERM "$sup_pid" 2>/dev/null
+wait "$sup_pid" 2>/dev/null
+sup_pid=''
+rm -f "$root/state/locks/vigil_fetch.held.launch"
+settle
+
+# A configuration that begins with a byte order mark is kept as it is, byte
+# for byte: its name is the digest of its content.
+{ printf '\357\273\277'; kept_config; } > "$root/config/vigil.config"
+fetch_only
+bsha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
+check "byte order mark: the stored copy is the file, byte for byte" "$(sha256_of < "$root/config/vigil.config")" "$(sha256_of < "$root/state/configs/$bsha.config")"
+check "byte order mark: its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
 
 if [ "$fail" -gt 0 ]; then
     printf '\nfetch log:\n'

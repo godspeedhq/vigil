@@ -27,24 +27,35 @@
         (6.8) or defines a source (6.9).
     Read-VigilActive -Root <dir> -State <dir>
         The activation record as @{ Config; Revision; Origin; Scripts }, each
-        script @{ Source; Entry; Sha; File }, or $null when there is none or
-        its configuration file is missing.
+        script @{ Source; Entry; Sha; File }, or $null when there is none,
+        or when the stored configuration it names is missing or is not the
+        one its name says: the record is then in $Script:VigilActiveDamaged,
+        with Why saying which ('missing', 'damaged ...'). That is $null
+        otherwise.
     Get-VigilActiveScript -Root <dir> -Active <record> -Source <name> -File <file>
         The cached copy of a script the record names, or $null.
 
     Each configuration activated is kept as state\configs\<sha256>.config,
-    so deleting the cache never loses the last valid one. The cache is
-    <root>\cache, with cache\<source>\<entry>\ for each source, where the
-    entry is a git commit, the digest of a local directory's contents, or
-    the digest of a file fetched over https or sftp. Entries are assembled
-    under cache\staging\ and renamed into place, so each is complete or
-    absent.
+    so deleting the cache never loses the last valid one. Its name is the
+    digest of its content, and it is checked against it whenever the record
+    is read: a copy that does not match is never loaded, and the fetcher
+    writes it again.
+
+    The cache is <root>\cache, with cache\<source>\<entry>\ for each source,
+    where the entry is a git commit, the digest of a local directory's
+    contents, or the digest of a file fetched over https or sftp. Entries
+    are assembled under cache\staging\ and renamed into place, so each is
+    complete or absent.
 
     Requires Config.ps1, Validate.ps1, Worker.ps1, Secrets.ps1, Stores.ps1
     and Precheck.ps1.
 #>
 
 $Script:VigilFetchConfigMax = 1048576
+# The record Read-VigilActive last found naming a stored configuration that
+# is missing or is not the one its name says, as VIGIL_ACT_WHY tells it in
+# fetch.sh.
+$Script:VigilActiveDamaged = $null
 
 
 function Test-VigilFetchMode {
@@ -55,16 +66,18 @@ function Test-VigilFetchMode {
 
 function Read-VigilActive {
     param([string]$Root, [string]$State)
+    $Script:VigilActiveDamaged = $null
     $f = Join-Path $State 'config.active'
     if (-not [System.IO.File]::Exists($f)) { return $null }
     $a = @{ Config = ''; Revision = ''; Origin = ''; Scripts = New-Object 'System.Collections.Generic.List[object]' }
+    $sha = ''
     foreach ($l in [System.IO.File]::ReadAllLines($f)) {
         if ($l -cnotmatch '^(\w+) += (.*)$') { continue }
         $v = $Matches[2]
         switch -CaseSensitive ($Matches[1]) {
             'revision' { $a.Revision = $v }
             'origin' { $a.Origin = $v }
-            'config' { $a.Config = Join-Path $State "configs\$v.config" }
+            'config' { $sha = $v; $a.Config = Join-Path $State "configs\$v.config" }
             'script' {
                 # <source> <entry> <sha256> <file>: the file last, since it
                 # may hold spaces. A line with a field missing names no
@@ -74,8 +87,63 @@ function Read-VigilActive {
             }
         }
     }
-    if (-not $a.Config -or -not [System.IO.File]::Exists($a.Config)) { return $null }
+    if (-not $a.Config) { return $null }
+    # The stored configuration is checked against its name, never trusted by
+    # it: a power cut can leave a file just written empty or cut short (24),
+    # and an empty file reads as a configuration with no job in it.
+    $why = ''
+    if (-not [System.IO.File]::Exists($a.Config)) { $why = 'missing' }
+    elseif (-not (Test-VigilStoredConfig -Path $a.Config -Sha $sha)) { $why = 'damaged (its content does not match its name)' }
+    if ($why) {
+        $a.Why = $why
+        $Script:VigilActiveDamaged = $a
+        return $null
+    }
     return $a
+}
+
+<#
+    Whether a stored configuration is the one its name says: its SHA-256 is
+    Sha. One that cannot be read is not. Vigil 1.5.10 and earlier kept a
+    file that began with a UTF-8 byte order mark without the mark, under the
+    digest of the file with it: that copy is whole too.
+#>
+function Test-VigilStoredConfig {
+    param([string]$Path, [string]$Sha)
+    try { $bytes = [System.IO.File]::ReadAllBytes($Path) } catch { return $false }
+    if ((Get-VigilBytesSha $bytes) -ceq $Sha) { return $true }
+    $marked = New-Object byte[] ($bytes.Length + 3)
+    $marked[0] = 0xEF; $marked[1] = 0xBB; $marked[2] = 0xBF
+    [System.Array]::Copy($bytes, 0, $marked, 3, $bytes.Length)
+    return (Get-VigilBytesSha $marked) -ceq $Sha
+}
+
+<#
+    Keeps a configuration as state\configs\<sha256>.config, byte for byte,
+    so its SHA-256 is its name. Written as Write-VigilFileAtomic writes
+    text: through a temporary file, on disk before the rename, and tried
+    again while another process has the file open.
+#>
+function Save-VigilStoredConfig {
+    param([string]$Path, [byte[]]$Bytes)
+    $tmp = "$Path.tmp.$PID"
+    $fs = [System.IO.File]::Open($tmp, 'Create', 'Write', 'None')
+    try {
+        $fs.Write($Bytes, 0, $Bytes.Length)
+        $fs.Flush($true)
+    }
+    finally { $fs.Dispose() }
+    for ($try = 1; ; $try++) {
+        try {
+            if ([System.IO.File]::Exists($Path)) { [System.IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value) }
+            else { [System.IO.File]::Move($tmp, $Path) }
+            return
+        }
+        catch [System.IO.IOException] {
+            if ($try -ge 50) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
 }
 
 function Get-VigilActiveScript {
@@ -89,7 +157,7 @@ function Get-VigilActiveScript {
     return $null
 }
 
-# The SHA-256 of a file or of text, as 64 lower-case hex digits.
+# The SHA-256 of a file, of bytes or of text, as 64 lower-case hex digits.
 function Get-VigilFileSha {
     param([string]$Path)
     $h = [System.Security.Cryptography.SHA256]::Create()
@@ -98,11 +166,16 @@ function Get-VigilFileSha {
     finally { $fs.Dispose(); $h.Dispose() }
 }
 
+function Get-VigilBytesSha {
+    param([byte[]]$Bytes)
+    $h = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($h.ComputeHash($Bytes)) -replace '-', '').ToLowerInvariant() }
+    finally { $h.Dispose() }
+}
+
 function Get-VigilTextSha {
     param([string]$Text)
-    $h = [System.Security.Cryptography.SHA256]::Create()
-    try { return ([System.BitConverter]::ToString($h.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))) -replace '-', '').ToLowerInvariant() }
-    finally { $h.Dispose() }
+    return Get-VigilBytesSha ([System.Text.Encoding]::UTF8.GetBytes($Text))
 }
 
 <#
@@ -554,8 +627,8 @@ function Invoke-VigilFetch {
     # kept when the source's content no longer matches it.
     $keep = {
         param([string]$Src, [string]$File, [string]$Want)
-        if (-not $f.Active) { return $null }
-        foreach ($s in $f.Active.Scripts) {
+        if (-not $f.Record) { return $null }
+        foreach ($s in $f.Record.Scripts) {
             if ($s.Source -ceq $Src -and $s.File -ceq $File -and $s.Sha -ceq $Want -and
                 [System.IO.File]::Exists((Join-Path $cache ("$Src\$($s.Entry)\" + $File.Replace('/', '\'))))) {
                 & $note "WARN source.${Src}: $File no longer matches its sha256; the last verified copy stays in use"
@@ -597,7 +670,10 @@ function Invoke-VigilFetch {
     }
 
     # Event tags come from the active configuration, else the local file.
+    # The record of a stored configuration that is damaged or gone still
+    # names the scripts last verified, and the copy to write again.
     $f.Active = Read-VigilActive -Root $Root -State $state
+    $f.Record = if ($f.Active) { $f.Active } else { $Script:VigilActiveDamaged }
     $f.Tags = if ($f.Active) { & $tagsOf (ConvertFrom-VigilConfig -Path $f.Active.Config) } else { & $tagsOf $Ctx.Parsed }
 
     # The candidate: the configuration from its source (6.8), or the local
@@ -622,10 +698,51 @@ function Invoke-VigilFetch {
 
     $lines = ''
     $body = ''
+    $bytes = $null
     if (-not $f.Failed) {
-        $sha = Get-VigilFileSha $cand
+        # The candidate is read once: its digest and the copy kept under
+        # that name are then of the same bytes, whatever is saved over the
+        # file meanwhile.
+        try { $bytes = [System.IO.File]::ReadAllBytes($cand) } catch { $f.Failed = "cannot read $cand" }
+    }
+    if (-not $f.Failed) {
+        $sha = Get-VigilBytesSha $bytes
         $kept = Join-Path $configs "$sha.config"
-        if (-not [System.IO.File]::Exists($kept)) { Write-VigilFileAtomic -Path $kept -Text ([System.IO.File]::ReadAllText($cand)) }
+        $checked = Join-Path $configs "$sha.checked"
+        # A copy already there is checked against its name, never trusted by
+        # it: a power cut can leave it empty or cut short (24). One that
+        # does not match is written again, and validated again, and so is
+        # one the activation record names that is gone.
+        $there = [System.IO.File]::Exists($kept)
+        $restored = ''
+        if (-not $there) { if ($f.Record -and $f.Record.Config -ceq $kept) { $restored = 'missing' } }
+        elseif (-not (Test-VigilStoredConfig -Path $kept -Sha $sha)) { $restored = 'damaged (its content did not match its name)' }
+        if (-not $there -or $restored) {
+            try { Save-VigilStoredConfig -Path $kept -Bytes $bytes } catch { $f.Failed = "cannot write $kept" }
+            if ($restored -and -not $f.Failed) {
+                try { [System.IO.File]::Delete($checked) } catch { }
+                & $note "WARN the stored configuration $kept was $restored; it is written again"
+                # When the activation record names it, the record is written
+                # again too, with a new time and nothing else changed: a
+                # supervisor reads the record again when it changes, and so
+                # loads the copy now restored, whatever becomes of this
+                # fetch. Never the time it holds: the record must change.
+                if ($f.Record -and $f.Record.Config -ceq $kept) {
+                    try {
+                        $activePath = Join-Path $state 'config.active'
+                        $record = [System.IO.File]::ReadAllLines($activePath)
+                        $epoch = $f.Now
+                        if ($record -ccontains "activated_epoch = $epoch") { $epoch++ }
+                        $old = (@($record | Where-Object { -not $_.StartsWith('activated_epoch') }) -join "`n") + "`n"
+                        Write-VigilFileAtomic -Path $activePath -Text "${old}activated_epoch = $epoch`n"
+                        & $note "the activation record of revision $($f.Record.Revision) is written again, for the supervisor to load the restored configuration"
+                    }
+                    catch { }
+                }
+            }
+        }
+    }
+    if (-not $f.Failed) {
         $parsed = ConvertFrom-VigilConfig -Path $kept
         # Validating takes Windows PowerShell seconds of CPU in a fresh process,
         # and every check is one, though the file is nearly always the one it
@@ -633,7 +750,6 @@ function Invoke-VigilFetch {
         # beside its copy, with the jobs found invalid, and the same file is
         # not validated again by the same Vigil: any change to Vigil's scripts,
         # or to where the file came from, and it is.
-        $checked = Join-Path $configs "$sha.checked"
         $stamp = "validator = $(Get-VigilValidatorStamp) from_source = $([int][bool]$csrc)"
         $records = $null
         try {

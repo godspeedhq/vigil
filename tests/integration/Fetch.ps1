@@ -56,15 +56,20 @@ function Invoke-Vigil {
     return @{ Code = $code; Output = @($out | ForEach-Object { "$_" }) }
 }
 
-# One supervisor tick, then wait (up to 60s) for the fetcher and sender it
-# may have started.
-function Invoke-Tick {
-    [void](Invoke-Vigil @('supervise', '--once'))
+# Waits (up to 60s) for a fetcher and a sender to finish.
+function Wait-Workers {
     $locks = Join-Path $root 'state\locks'
     for ($i = 0; $i -lt 120; $i++) {
         if (-not (Get-ChildItem -LiteralPath $locks -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^vigil_(fetch|sender)\.' })) { return }
         Start-Sleep -Milliseconds 500
     }
+}
+
+# One supervisor tick, then wait for the fetcher and sender it may have
+# started.
+function Invoke-Tick {
+    [void](Invoke-Vigil @('supervise', '--once'))
+    Wait-Workers
 }
 
 # A fetch now, whatever is due, then a tick that loads what it activated.
@@ -74,12 +79,60 @@ function Invoke-Fetch {
     Invoke-Tick
 }
 
+# A fetch now, whatever is due, and no more: for checks that read what the
+# fetcher left, or run a job (vigil run reads the activation record itself).
+function Invoke-FetchOnly {
+    Remove-Item -LiteralPath (Join-Path $root 'state\fetch.next') -ErrorAction SilentlyContinue
+    Invoke-Tick
+}
+
 function Get-Field {
     param([string]$Path, [string]$Key)
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
     foreach ($l in [System.IO.File]::ReadAllLines($Path)) { if ($l -cmatch "^$Key +=( (.*))?$") { return $Matches[2] } }
     return ''
 }
+# A log as it is now, or '' while it is not there or is being replaced.
+function Read-Log {
+    param([string]$Path)
+    try { return [System.IO.File]::ReadAllText($Path) } catch { return '' }
+}
+function Get-JobsLog { Read-Log (Join-Path $root 'logs\supervisor\jobs.log') }
+# Waits (up to 60s) for jobs.log to match; whether it does.
+function Wait-JobsLog {
+    param([string]$Pattern)
+    for ($i = 0; $i -lt 120 -and (Get-JobsLog) -cnotmatch $Pattern; $i++) { Start-Sleep -Milliseconds 500 }
+    return [string]((Get-JobsLog) -cmatch $Pattern)
+}
+function Get-SupervisorLog { (Get-ChildItem -LiteralPath (Join-Path $root 'logs\supervisor') -Filter '*-*.log' -ErrorAction SilentlyContinue | ForEach-Object { Read-Log $_.FullName }) -join '' }
+# How many times the fetcher has run.
+function Get-Fetches {
+    @(Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\vigil_fetch') -Filter '*.log' -ErrorAction SilentlyContinue |
+            ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } | Where-Object { $_.EndsWith(' run start') }).Count
+}
+
+# Stops a supervisor started here. Stop-Process can land between a launch
+# record and its worker's claim: no worker ever holds that record, and Vigil
+# abandons it once it is older than the 30-second grace (11.3). It is aged
+# here rather than waited for, and a tick abandons it (as in Supervise.ps1).
+function Stop-Supervisor {
+    param($Process)
+    if (-not $Process.HasExited) { Stop-Process -Id $Process.Id -Force }
+    $Process.WaitForExit()
+    $locks = Join-Path $root 'state\locks'
+    # A worker that did start claims its record within moments.
+    for ($i = 0; $i -lt 20 -and @(Get-ChildItem -LiteralPath $locks -Filter '*.launch' -File -ErrorAction SilentlyContinue).Count -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+    $orphans = @(Get-ChildItem -LiteralPath $locks -Filter '*.launch' -File -ErrorAction SilentlyContinue)
+    if ($orphans.Count -gt 0) {
+        Write-Host "  note  the stop left an unclaimed launch: $(($orphans | ForEach-Object Name) -join ' '); aged past the grace"
+        foreach ($o in $orphans) {
+            [System.IO.File]::WriteAllText($o.FullName, ([System.IO.File]::ReadAllText($o.FullName) -replace '(?m)^(launch_epoch *= *)\d+', '${1}1'))
+        }
+        Invoke-Tick
+    }
+    Wait-Workers
+}
+
 function Get-Revision { Get-Field (Join-Path $root 'state\config.active') 'revision' }
 function Get-FetchStatus { Get-Field (Join-Path $root 'state\jobs\vigil_fetch.state') 'status' }
 function Get-FetchReason { Get-Field (Join-Path $root 'state\jobs\vigil_fetch.state') 'reason' }
@@ -154,6 +207,7 @@ foreach ($d in @('config', 'mock\www\files', 'work\checks', 'work\hosts', 'share
 $root = (Resolve-Path -LiteralPath $root).ProviderPath
 $mock = $null
 $sshd = $null
+$sup = $null
 
 try {
     $mock = Start-Process -FilePath $python -ArgumentList @("`"$here\mock-files.py`"", "`"$root\mock`"") -PassThru -NoNewWindow -RedirectStandardError "$root\mock\stderr"
@@ -527,6 +581,76 @@ static class Git {
         Remove-Item Env:\VIGIL_TEST_SSH_CONFIG
     }
 
+    # A stored configuration is checked against its name (16.5). The copy the
+    # activation record names is emptied, as a power cut can leave a file
+    # just written (24): it is not taken for the configuration, and a fetch
+    # is made at once, whatever its sources' next check, which writes it
+    # again.
+    [void](New-Item -ItemType Directory -Force -Path "$root\lib")
+    Write-Text "$root\lib\kept.cmd" "@echo off`necho metric kept 8`n"
+    $keptConfig = $base + "[source.lib]`ntype = local`npath = lib`n`n[job.kept]`nsource    = lib`nfile      = kept.cmd`nrun_every = 3650d`n"
+    Write-Text $cfg $keptConfig
+    Invoke-Fetch
+    $rev5 = Get-Revision
+    $csha = Get-Field $activeFile 'config'
+    $stored = "$root\state\configs\$csha.config"
+    $whole = [System.IO.File]::ReadAllBytes($stored)
+    Test-Equal 'stored copy: activated, and its job runs' 'kept: succeeded|metric kept 8' (Invoke-Run 'kept')
+    $n = Get-Fetches
+    $was = Get-Field $activeFile 'activated_epoch'
+    [System.IO.File]::WriteAllText($stored, '')
+    Test-Equal 'emptied copy: vigil run refuses, as with no configuration' 'True' ([string](((Invoke-Vigil @('run', 'kept')).Output -join ' ').Contains('no configuration is active yet')))
+    Invoke-Tick
+    Test-Equal 'emptied copy: not taken for the configuration' 'True' ([string]((Get-JobsLog) -cmatch '(?m)^  waiting for the first fetch\r?$'))
+    Test-Equal 'emptied copy: the supervisor says so' 'True' ([string](Get-SupervisorLog).Contains('is damaged (its content does not match its name)'))
+    Test-Equal 'emptied copy: a fetch is made at once' ([string]($n + 1)) ([string](Get-Fetches))
+    Test-Equal 'emptied copy: the fetch writes it again' $csha (Get-Sha $stored)
+    Test-Equal 'emptied copy: the fetcher says so' 'yes' (Test-InFiles "$root\logs\jobs\vigil_fetch" 'was damaged (its content did not match its name)')
+    Test-Equal 'emptied copy: the activation record is written again' 'True' ([string]((Get-Field $activeFile 'activated_epoch') -cne $was))
+    Test-Equal 'emptied copy: the revision is the same' $rev5 (Get-Revision)
+    Test-Equal 'emptied copy: its job runs again' 'kept: succeeded|metric kept 8' (Invoke-Run 'kept')
+    # Removed altogether, and the fetch that writes it again fails further on
+    # (its source is gone): the copy and its record are written again all the
+    # same, so the configuration the record names can be loaded.
+    $was = Get-Field $activeFile 'activated_epoch'
+    Remove-Item -LiteralPath $stored, "$root\state\sources\lib.state"
+    Rename-Item -LiteralPath "$root\lib" -NewName 'lib.away'
+    Invoke-Tick
+    Test-Equal 'removed copy: the supervisor says so' 'True' ([string]((Get-SupervisorLog) -cmatch 'the stored configuration .* is missing'))
+    Test-Equal 'removed copy: written again with its record, though the fetch then failed' "$csha True failed" "$(if (Test-Path -LiteralPath $stored) { Get-Sha $stored }) $((Get-Field $activeFile 'activated_epoch') -cne $was) $(Get-FetchStatus)"
+    Rename-Item -LiteralPath "$root\lib.away" -NewName 'lib'
+
+    # Cut short where its sources and jobs begin, under a supervisor that
+    # keeps running, and with no fetcher to write it again (one is made to
+    # look under way). It is not taken for the configuration, and it is
+    # loaded at the next tick once it is whole again: here put back by hand,
+    # as a copy that had only been misread would be.
+    Write-Text $stored ($keptConfig.Substring(0, $keptConfig.IndexOf('[source.lib]')))
+    Write-Text "$root\state\locks\vigil_fetch.held.launch" "[launch]`njob           = vigil_fetch`nrun_id        = held`nlaunch_epoch  = $([DateTimeOffset]::Now.ToUnixTimeSeconds() + 3600)`n"
+    Remove-Item -LiteralPath "$root\logs\supervisor\jobs.log" -ErrorAction SilentlyContinue
+    $sup = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise')
+    Test-Equal 'cut copy: a running supervisor does not take it for the configuration' 'True' (Wait-JobsLog '(?m)^  waiting for the first fetch\r?$')
+    # The supervisor may be reading it at this moment.
+    for ($i = 0; $i -lt 20; $i++) { try { [System.IO.File]::WriteAllBytes($stored, $whole); break } catch { Start-Sleep -Milliseconds 200 } }
+    Test-Equal 'cut copy: it is loaded at the next tick once it is whole again' 'True' (Wait-JobsLog '(?m)^  kept: next ')
+    Remove-Item -LiteralPath "$root\state\locks\vigil_fetch.held.launch" -ErrorAction SilentlyContinue
+    Stop-Supervisor $sup
+    $sup = $null
+
+    # A configuration that begins with a byte order mark is kept as it is,
+    # byte for byte: its name is the digest of its content.
+    [System.IO.File]::WriteAllBytes($cfg, [byte[]](@(0xEF, 0xBB, 0xBF) + [System.Text.Encoding]::ASCII.GetBytes($keptConfig)))
+    Invoke-FetchOnly
+    $bsha = Get-Field $activeFile 'config'
+    Test-Equal 'byte order mark: the stored copy is the file, byte for byte' (Get-Sha $cfg) (Get-Sha "$root\state\configs\$bsha.config")
+    Test-Equal 'byte order mark: its job runs' 'kept: succeeded|metric kept 8' (Invoke-Run 'kept')
+    # Vigil 1.5.10 and earlier kept such a file without its mark, under the
+    # digest of the file with it. That copy is whole, and is not taken for a
+    # damaged one. (bash always copied the bytes.)
+    Write-Text "$root\state\configs\$bsha.config" $keptConfig
+    Test-Equal 'byte order mark: a copy an earlier Vigil kept without it is not taken for damaged' 'kept: succeeded|metric kept 8' (Invoke-Run 'kept')
+
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"
         Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' -ErrorAction SilentlyContinue |
@@ -536,7 +660,7 @@ static class Git {
     }
 }
 finally {
-    foreach ($p in @($mock, $sshd)) { if ($p) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } } }
+    foreach ($p in @($mock, $sshd, $sup)) { if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } } }
     Remove-Item Env:\VIGIL_IT_TOKEN -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue

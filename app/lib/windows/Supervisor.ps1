@@ -352,6 +352,7 @@ function Invoke-VigilSupervisor {
         if ($asum -ceq $sv.ActSum) { return $true }
         $sv.ActSum = $asum
         $active = Read-VigilActive -Root $sv.Root -State $sv.State
+        $damaged = $Script:VigilActiveDamaged
         $ok = $false
         if ($active) {
             $p = ConvertFrom-VigilConfig -Path $active.Config
@@ -363,6 +364,7 @@ function Invoke-VigilSupervisor {
             $sv.Active = $active
             $sv.Waiting = $false
             $sv.First = $false
+            $sv.Damaged = ''
             # A fetched configuration has been in force: the last valid local
             # one is from before it, and is never gone back to (below).
             $fetched = Join-Path $sv.State 'config.fetched'
@@ -377,6 +379,27 @@ function Invoke-VigilSupervisor {
         }
         else {
             $sv.Active = $null
+            # A stored configuration that is gone, or is not the one its record
+            # names (a power cut can leave it empty or cut short, 24), is
+            # never loaded: the record is as unusable as a lost one (16.5).
+            # It is looked at again at every tick, so a copy written again,
+            # or one that was only misread, is loaded at the next. The first
+            # time, and again when the local file changes (what follows
+            # depends on it), it is said, below, where the log's directory is
+            # known, and a fetch is made due now, not at a source's next
+            # check: the fetcher writes the copy again. Its revision is
+            # logged again when it is loaded.
+            $said = ''
+            if ($damaged) {
+                $sv.ActSum = '-'
+                $key = "$($sv.Sum) $($damaged.Config) $($damaged.Why)"
+                if ($sv.Damaged -ceq $key) { return $true }
+                $sv.Damaged = $key
+                $said = "the stored configuration $($damaged.Config) is $($damaged.Why): nothing of it runs until a fetch has written it again"
+                try { [System.IO.File]::Delete((Join-Path $sv.State 'fetch.next')) } catch { }
+                $sv.Revision = ''
+            }
+            else { $sv.Damaged = '' }
             # Nothing fetched yet. Where a local configuration was valid and
             # in force before a source was added, it stays in force until the
             # first fetch has brought everything the new one needs: a source
@@ -404,6 +427,7 @@ function Invoke-VigilSupervisor {
                 $sv.ValidSha = $keptSha
                 $sv.Revision = (Get-VigilTextSha "config $keptSha`n").Substring(0, 12)
                 & $apply $kept $keptRecords
+                if ($said) { & $log 'ERROR' $said }
                 & $log 'INFO' 'waiting for the first fetch from the configuration''s sources: the last valid configuration stays active until then'
             }
             else {
@@ -412,6 +436,7 @@ function Invoke-VigilSupervisor {
                 $sv.Waiting = $true
                 $sv.First = $false
                 & $apply $sv.LocalParsed $sv.LocalRecords
+                if ($said) { & $log 'ERROR' $said }
                 & $log 'INFO' 'waiting for the first fetch from the configuration''s sources'
             }
         }
