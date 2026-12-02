@@ -1878,7 +1878,7 @@ A job pinned by `sha256` whose source now holds other content keeps its last ver
 
 **Running jobs.** A run executes the cached copy named when it was launched, recorded in its launch record and state. Activating a new revision never touches a running run or its files.
 
-**Cache.** `cache/` belongs to Vigil, and deleting it is safe: it is refetched, and the jobs whose scripts are missing show as `FILE MISSING` until it returns. The fetcher removes cache entries that are named neither by the active nor the previous activation record and not used by a run in progress; the previous record's entries are kept so a rollback in the source needs no fetch.
+**Cache.** `cache/` belongs to Vigil, and deleting it is safe: it is refetched, and the jobs whose scripts are missing show as `FILE MISSING` until it returns. The fetcher removes cache entries that are named neither by the active nor the previous activation record, and the whole cache of a source the configuration no longer names; the previous record's entries are kept so a rollback in the source needs no fetch. Nothing is removed while any run is in progress, since a run may be using it: what is left then goes at a later fetch.
 
 **Per type:**
 

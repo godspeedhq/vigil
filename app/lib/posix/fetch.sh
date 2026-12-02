@@ -701,14 +701,23 @@ vigil_config_history() {
     { [ -f "$f" ] && tail -n 49 "$f"; printf '%s\n' "$line"; } > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f" || rm -f "$f.tmp.$$"
 }
 
-# Removes cache entries named by neither the active nor the previous record
-# nor a source's current state, unless a run is in progress (16.5).
-_vigil_fetch_gc() {
-    local keep=' ' d e f line value
+# Whether a run is in progress: a token or a launch record other than the
+# fetcher's own and the sender's. Nothing a run may be using is removed
+# meanwhile (16.5).
+_vigil_fetch_running() {
+    local f
     for f in "$_vw_statedir"/locks/*.token "$_vw_statedir"/locks/*.launch; do
         [ -e "$f" ] || continue
         case ${f##*/} in vigil_fetch.* | vigil_sender.*) ;; *) return 0 ;; esac
     done
+    return 1
+}
+
+# Removes cache entries named by neither the active nor the previous record
+# nor a source's current state, unless a run is in progress (16.5).
+_vigil_fetch_gc() {
+    local keep=' ' d e f line value
+    _vigil_fetch_running && return 0
     for f in "$_vw_statedir/config.active" "$_vw_statedir/config.previous"; do
         [ -f "$f" ] || continue
         while IFS= read -r line; do
@@ -933,9 +942,12 @@ EOF_REPORT
             _vigil_wk_log "$_vw_run run configuration revision $revision activated ($origin)"
             _vf_events[${#_vf_events[@]}]="$_vf_now vigil.config.activated 1 count $_vf_tags revision=$revision"
         fi
-        # Sources no longer named are forgotten, with their cache.
+        # Sources no longer named are forgotten, with their cache: not while
+        # a run is in progress, which may be running from it (16.5). A later
+        # fetch forgets them.
         for f in "$_vw_statedir"/sources/*.state; do
             [ -f "$f" ] || continue
+            _vigil_fetch_running && break
             name=${f##*/}
             name=${name%.state}
             [ "$name" = "$csrc" ] && continue

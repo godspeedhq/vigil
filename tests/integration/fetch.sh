@@ -706,6 +706,40 @@ else
     check "linked source: cached as a directory, not a link" yes "$([ -f "$cached/more.txt" ] && [ ! -L "$cached" ] && echo yes || echo no)"
 fi
 
+# Forgetting a source leaves a run in progress its files (16.5): the cache
+# of a source taken out of the configuration stays while any run is in
+# progress, and goes at a later fetch.
+mkdir -p "$root/slow"
+cat > "$root/slow/slow.sh" <<EOF
+i=0
+while [ ! -e "$root/go" ] && [ "\$i" -lt 600 ]; do
+    sleep 0.2
+    i=\$((i + 1))
+done
+cat "\$(dirname "\$0")/data.txt"
+EOF
+printf 'metric beside 9\n' > "$root/slow/data.txt"
+{
+    kept_config
+    printf '\n[source.slow]\ntype = local\npath = slow\n\n[job.slow]\nsource    = slow\nfile      = slow.sh\nrun_every = 3650d\n'
+} > "$root/config/vigil.config"
+fetch_only
+slow_entry=$root/cache/slow/$(sed -n 's/^script *= *slow \([^ ]*\) .*/\1/p' "$root/state/config.active")
+vigil run slow > "$root/slow.out" 2>&1 &
+run_pid=$!
+i=0
+while ! grep -q '^status *= *running' "$root/state/jobs/slow.state" 2>/dev/null && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+kept_config > "$root/config/vigil.config"
+fetch_only
+check "forgotten source: the configuration without it is active" 0 "$(grep -c '^script *= *slow ' "$root/state/config.active")"
+check "forgotten source: its cache stays while a run is in progress" yes "$(yes_no test -f "$slow_entry/data.txt")"
+: > "$root/go"
+wait "$run_pid"
+out=$(cat "$root/slow.out")
+check "forgotten source: the run in progress keeps its files" 'slow: succeeded|metric beside 9' "${out%% in *}|$(grep -h ' out metric ' "$root/logs/jobs/slow/"*.log 2>/dev/null | tail -1 | sed 's/.* out //')"
+fetch_only
+check "forgotten source: forgotten by a later fetch, with its cache" 'no no' "$(yes_no test -e "$root/cache/slow") $(yes_no test -e "$root/state/sources/slow.state")"
+
 if [ "$fail" -gt 0 ]; then
     printf '\nfetch log:\n'
     cat "$root/logs/jobs/vigil_fetch/"*.log 2>/dev/null | tail -40

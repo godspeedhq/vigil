@@ -218,6 +218,7 @@ $root = (Resolve-Path -LiteralPath $root).ProviderPath
 $mock = $null
 $sshd = $null
 $sup = $null
+$run = $null
 
 try {
     $mock = Start-Process -FilePath $python -ArgumentList @("`"$here\mock-files.py`"", "`"$root\mock`"") -PassThru -NoNewWindow -RedirectStandardError "$root\mock\stderr"
@@ -736,6 +737,33 @@ static class Git {
         foreach ($l in @("$root\linked-source", "$root\links\current")) { try { [System.IO.Directory]::Delete($l, $false) } catch { } }
     }
 
+    # Forgetting a source leaves a run in progress its files (16.5): the
+    # cache of a source taken out of the configuration stays while any run
+    # is in progress, and goes at a later fetch.
+    [void](New-Item -ItemType Directory -Force -Path "$root\slow")
+    [System.IO.File]::WriteAllLines("$root\slow\slow.cmd", [string[]]@('@echo off', 'set n=0', ':w', "if exist `"$root\go`" goto g", 'set /a n+=1',
+            'if %n% geq 120 exit /b 1', 'ping -n 2 127.0.0.1 >nul', 'goto w', ':g', 'type "%~dp0data.txt"'))
+    Write-Text "$root\slow\data.txt" "metric beside 9`n"
+    Write-Text $cfg ($keptConfig + "`n[source.slow]`ntype = local`npath = slow`n`n[job.slow]`nsource    = slow`nfile      = slow.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $slowEntry = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($activeFile)) { if ($l -cmatch '^script += slow (\S+) ') { $slowEntry = "$root\cache\slow\$($Matches[1])" } }
+    $run = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\slow.out" -RedirectStandardError "$root\slow.err" -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'slow')
+    for ($i = 0; $i -lt 120 -and (Read-Log "$root\state\jobs\slow.state") -cnotmatch '(?m)^status += running\r?$'; $i++) { Start-Sleep -Milliseconds 500 }
+    Write-Text $cfg $keptConfig
+    Invoke-FetchOnly
+    Test-Equal 'forgotten source: the configuration without it is active' '0' ([string]@([System.IO.File]::ReadAllLines($activeFile) | Where-Object { $_ -cmatch '^script += slow ' }).Count)
+    Test-Equal 'forgotten source: its cache stays while a run is in progress' 'True' ([string](Test-Path -LiteralPath "$slowEntry\data.txt" -PathType Leaf))
+    [System.IO.File]::WriteAllText("$root\go", '')
+    if ($run.WaitForExit(180000)) { $run = $null }
+    $out = (Read-Log "$root\slow.out").Trim()
+    $out = $out.Substring(0, [Math]::Max(0, $out.IndexOf(' in ')))
+    $beside = @(Get-ChildItem -LiteralPath "$root\logs\jobs\slow" -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } | Where-Object { $_ -match ' out metric ' })
+    Test-Equal 'forgotten source: the run in progress keeps its files' 'slow: succeeded|metric beside 9' "$out|$(if ($beside.Count -gt 0) { $beside[-1] -replace '^.* out ', '' })"
+    Invoke-FetchOnly
+    Test-Equal 'forgotten source: forgotten by a later fetch, with its cache' 'False False' "$(Test-Path -LiteralPath "$root\cache\slow") $(Test-Path -LiteralPath "$root\state\sources\slow.state")"
+
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"
         Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' -ErrorAction SilentlyContinue |
@@ -745,7 +773,7 @@ static class Git {
     }
 }
 finally {
-    foreach ($p in @($mock, $sshd, $sup)) { if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } } }
+    foreach ($p in @($mock, $sshd, $sup, $run)) { if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } } }
     Remove-Item Env:\VIGIL_IT_TOKEN -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue

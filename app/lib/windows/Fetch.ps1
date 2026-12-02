@@ -833,8 +833,11 @@ function Invoke-VigilFetch {
             & $note "configuration revision $revision activated ($origin)"
             $f.Events.Add("$($f.Now) vigil.config.activated 1 count $($f.Tags) revision=$revision")
         }
-        # Sources no longer named are forgotten, with their cache.
+        # Sources no longer named are forgotten, with their cache: not while
+        # a run is in progress, which may be running from it (16.5). A later
+        # fetch forgets them.
         foreach ($p in [System.IO.Directory]::GetFiles((Join-Path $state 'sources'), '*.state')) {
+            if (Test-VigilFetchRunning -State $state) { break }
             $name = [System.IO.Path]::GetFileNameWithoutExtension($p)
             if ($name -ceq $csrc -or ($parsed.Sections | Where-Object { $_.Name -ceq "source.$name" })) { continue }
             [System.IO.File]::Delete($p)
@@ -857,17 +860,26 @@ function Invoke-VigilFetch {
     return @{ Ok = $true; Reason = '' }
 }
 
-# Removes cache entries named by neither the active nor the previous record
-# nor a source's current state, unless a run is in progress (16.5).
-function Remove-VigilFetchGarbage {
-    param([string]$Root, [string]$State)
+# Whether a run is in progress: a token or a launch record other than the
+# fetcher's own and the sender's. Nothing a run may be using is removed
+# meanwhile (16.5).
+function Test-VigilFetchRunning {
+    param([string]$State)
     $locks = Join-Path $State 'locks'
     if ([System.IO.Directory]::Exists($locks)) {
         foreach ($l in [System.IO.Directory]::GetFiles($locks)) {
             $n = [System.IO.Path]::GetFileName($l)
-            if ($n -cmatch '\.(token|launch)$' -and $n -cnotmatch '^vigil_(fetch|sender)\.') { return }
+            if ($n -cmatch '\.(token|launch)$' -and $n -cnotmatch '^vigil_(fetch|sender)\.') { return $true }
         }
     }
+    return $false
+}
+
+# Removes cache entries named by neither the active nor the previous record
+# nor a source's current state, unless a run is in progress (16.5).
+function Remove-VigilFetchGarbage {
+    param([string]$Root, [string]$State)
+    if (Test-VigilFetchRunning -State $State) { return }
     $keep = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($p in @((Join-Path $State 'config.active'), (Join-Path $State 'config.previous'))) {
         if (-not [System.IO.File]::Exists($p)) { continue }
