@@ -127,17 +127,18 @@ function Test-VigilLaunchAlone {
 }
 
 # -Fault names the crash point between the temporary file and the rename
-# (22.4.1).
+# (22.4.1). -Bytes are written as they are, in place of -Text: a file kept
+# byte for byte, as a stored configuration is (16.5).
 function Write-VigilFileAtomic {
-    param([string]$Path, [string]$Text, [string]$Fault)
+    param([string]$Path, [string]$Text, [string]$Fault, [byte[]]$Bytes)
     if ($env:VIGIL_TEST_WRITE_FAIL -and (Test-VigilWriteRefused $Path)) {
         throw (New-Object System.IO.IOException "there is not enough space on the disk (VIGIL_TEST_WRITE_FAIL): $Path")
     }
     $tmp = "$Path.tmp.$PID"
-    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Text)
+    if ($null -eq $Bytes) { $Bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Text) }
     $fs = [System.IO.File]::Open($tmp, 'Create', 'Write', 'None')
     try {
-        $fs.Write($bytes, 0, $bytes.Length)
+        $fs.Write($Bytes, 0, $Bytes.Length)
         # To disk before the rename, so a power cut leaves the old file or the new
         # one, never an empty one.
         $fs.Flush($true)

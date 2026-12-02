@@ -118,34 +118,6 @@ function Test-VigilStoredConfig {
     return (Get-VigilBytesSha $marked) -ceq $Sha
 }
 
-<#
-    Keeps a configuration as state\configs\<sha256>.config, byte for byte,
-    so its SHA-256 is its name. Written as Write-VigilFileAtomic writes
-    text: through a temporary file, on disk before the rename, and tried
-    again while another process has the file open.
-#>
-function Save-VigilStoredConfig {
-    param([string]$Path, [byte[]]$Bytes)
-    $tmp = "$Path.tmp.$PID"
-    $fs = [System.IO.File]::Open($tmp, 'Create', 'Write', 'None')
-    try {
-        $fs.Write($Bytes, 0, $Bytes.Length)
-        $fs.Flush($true)
-    }
-    finally { $fs.Dispose() }
-    for ($try = 1; ; $try++) {
-        try {
-            if ([System.IO.File]::Exists($Path)) { [System.IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value) }
-            else { [System.IO.File]::Move($tmp, $Path) }
-            return
-        }
-        catch [System.IO.IOException] {
-            if ($try -ge 50) { throw }
-            Start-Sleep -Milliseconds 100
-        }
-    }
-}
-
 function Get-VigilActiveScript {
     param([string]$Root, $Active, [string]$Source, [string]$File)
     if (-not $Active) { return $null }
@@ -718,7 +690,7 @@ function Invoke-VigilFetch {
         if (-not $there) { if ($f.Record -and $f.Record.Config -ceq $kept) { $restored = 'missing' } }
         elseif (-not (Test-VigilStoredConfig -Path $kept -Sha $sha)) { $restored = 'damaged (its content did not match its name)' }
         if (-not $there -or $restored) {
-            try { Save-VigilStoredConfig -Path $kept -Bytes $bytes } catch { $f.Failed = "cannot write $kept" }
+            try { Write-VigilFileAtomic -Path $kept -Bytes $bytes } catch { $f.Failed = "cannot write $kept" }
             if ($restored -and -not $f.Failed) {
                 try { [System.IO.File]::Delete($checked) } catch { }
                 & $note "WARN the stored configuration $kept was $restored; it is written again"
