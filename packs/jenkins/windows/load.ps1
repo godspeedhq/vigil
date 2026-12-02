@@ -66,7 +66,7 @@
                executors_defined: nodes dropping.
 
     Requires: Windows PowerShell 5.1 or PowerShell 7
-    Exit code: 0 on success, Jenkins up or down; 1 if a setting is wrong, the login is refused, or the address is not Jenkins
+    Exit code: 0 on success, Jenkins up or down; 1 if a setting is wrong, the login is refused, this user may not read a page, or the address is not Jenkins
 #>
 
 $ErrorActionPreference = 'Stop'

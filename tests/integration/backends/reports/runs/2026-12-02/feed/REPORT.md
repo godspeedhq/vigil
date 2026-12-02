@@ -17,7 +17,7 @@
 | The file read by Python's XML parser as Atom | `01-feed-and-webhook.txt` | root `{http://www.w3.org/2005/Atom}feed` |
 | The sender stopped after writing the feed (`VIGIL_FAULT=feed.after_write`) | `01-feed-and-webhook.txt` | written once, read again, still 4 entries, 4 distinct ids |
 | `entries = 2` | `01-feed-and-webhook.txt` | the 2 newest kept, newest first |
-| One job through succeeded, warning, failed, timed_out, unknown and back | `02-outcomes-quiet-published-size.txt` | 5 entries; `unknown` counts as failed (15.3, 14), so it adds one only after a different outcome |
+| One job through succeeded, warning, failed, timed_out, unknown and back | `02-outcomes-quiet-published-size.txt` | 5 entries; `unknown` counts as failed (15.3, 14.2), so it adds one only after a different outcome |
 | Three successful runs on a quiet day | `02-outcomes-quiet-published-size.txt` | the file's modified time unchanged |
 | `path` in a web server's folder | `02-outcomes-quiet-published-size.txt` | `200`, `Content-type: application/atom+xml` |
 | 60 changes with the default `entries` | `02-outcomes-quiet-published-size.txt` | 50 entries, 50 distinct ids, 23,679 bytes |

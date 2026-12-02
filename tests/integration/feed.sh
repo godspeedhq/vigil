@@ -54,7 +54,8 @@ run() {
 
 # The feed at $1, read as Atom: "bad <why>" when it is not well-formed or
 # misses what RFC 4287 requires, else one line for the feed (feed|id|title)
-# and one per entry (entry|id|title|updated|category|content's first line).
+# and one per entry (entry|id|title|updated|category|content's first
+# line|content's type).
 atom() {
     "$python" -c '
 import re, sys, xml.etree.ElementTree as ET

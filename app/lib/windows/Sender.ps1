@@ -262,9 +262,9 @@ function Invoke-VigilSend {
         $type = Get-VigilConfigValue $parsed "backend.$b" 'type' $b
 
         if ($type -ceq 'webhook' -or $type -ceq 'feed') {
-            # A post, or a feed entry, on each job's change of outcome (15.3),
-            # batches of the oldest files, until the queue is empty or a post
-            # or the feed's file fails.
+            # A post, or a feed entry, on each job's change of outcome (15.3):
+            # batches of the oldest files, until the queue is empty, a post or
+            # the feed's file fails, or VigilSendHttpRequests batches were read.
             $feedDir = if ($type -ceq 'feed') { $Ctx.State } else { '' }
             for ($n = 0; $n -lt $Script:VigilSendHttpRequests; $n++) {
                 # Assigned first: piping the call would pass its array as one item.

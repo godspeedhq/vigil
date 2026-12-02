@@ -14,8 +14,8 @@
     Vigil doctor - Windows PowerShell 5.1 compatible.
 .DESCRIPTION
     What vigil doctor prints (SPECIFICATION.md 16.7): how well Vigil runs on
-    this machine. Reads only; changes and fixes nothing. The twin of
-    doctor.sh.
+    this machine. Reads only; changes and fixes nothing, except
+    Invoke-VigilDoctorFix (vigil doctor --fix). The twin of doctor.sh.
 
     Invoke-VigilDoctor -Root <dir>
         Returns @{ Code; Lines }: Code is 1 when any line is WARN, else 0.
@@ -24,11 +24,19 @@
         of everyone may write: @{ Open; Hidden }.
     Test-VigilNativeImages
         Whether Windows PowerShell starts with .NET's native images (NGEN).
-        Returns @{ Ok; Text }. Used by doctor and by precheck.
+        Returns @{ Ok; Text }. Used by doctor, doctor --fix, precheck,
+        vigil status and the supervisor.
     Get-VigilRunsSince -Dir <job log dir> -Since <ISO 8601 UTC>
         The runs a job log records as ended since then: @{ Runs; Measured;
         Cpu; Wall; Unreadable }, Cpu summed over the Measured runs that
         recorded it, Unreadable the log files that could not be read.
+    Get-VigilCpuNeed -Runs <hashtable> -JobLogs <dir> -Tick <seconds>
+        What the configuration's runs would keep busy (16.4), for precheck:
+        @{ Cores; Machine }, or $null when no job's run was measured in
+        the last hour.
+    Invoke-VigilDoctorFix [-Yes]
+        vigil doctor --fix (16.7): builds the native images .NET has queued.
+        Prints as it goes; returns the exit code.
 
     Requires Config.ps1, Effective.ps1, Command.ps1, Worker.ps1 and Fetch.ps1.
 #>
@@ -202,7 +210,7 @@ function Measure-VigilShellStart {
 # can take minutes at full CPU. Printed as it goes, not returned, so a long
 # build shows that it is still going. VIGIL_TEST_NGEN, a program, takes
 # ngen.exe's place for the tests (22.4.9). Returns the exit code: 0 when
-# there was nothing to fix or the build ran, 1 otherwise.
+# there was nothing to fix or every ngen.exe ran and exited 0, 1 otherwise.
 function Invoke-VigilDoctorFix {
     param([switch]$Yes)
     $say = { param([string]$Line) [Console]::Out.WriteLine($Line) }

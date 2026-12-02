@@ -25,13 +25,15 @@
         settings (6.6). Exits 0 when nothing failed, 1 otherwise.
     vigil [-Root <dir>] doctor
         How well Vigil runs here (16.7), changing nothing: what its runs cost,
-        how fast a shell starts and, on Windows, .NET's native images,
-        Defender and PowerShell's logging policies. Exits 1 on any WARN.
+        how fast a shell starts, who besides their owners can change what it
+        runs and, on Windows, .NET's native images, Defender and PowerShell's
+        logging policies. Exits 1 on any WARN.
     vigil [-Root <dir>] doctor --fix [--yes]
         Fixes what doctor knows to be safe to fix (16.7): today, builds the
         native images .NET has queued (ngen.exe executeQueuedItems), from an
-        elevated prompt, after asking. Minutes at full CPU. Exits 0 when there
-        was nothing to fix or it ran, 1 otherwise.
+        elevated prompt, after asking (--yes does not ask). Minutes at full
+        CPU. Exits 0 when there was nothing to fix or every ngen.exe ran and
+        exited 0, 1 otherwise.
     vigil [-Root <dir>] config
         Edits the configuration as crontab -e does (16.6): a copy opens in
         %VISUAL%, %EDITOR% or Notepad, and is saved only when it has no

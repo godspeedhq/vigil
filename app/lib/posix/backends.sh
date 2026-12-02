@@ -9,10 +9,11 @@
 # for any claim, damages or other liability arising from its use. See the
 # LICENSE file for the full terms.
 #
-# Vigil HTTP backends - bash 3.2 compatible.
+# Vigil backends - bash 3.2 compatible.
 #
 # Datadog (Series API v2), OpenTelemetry (OTLP/HTTP, JSON encoding) and Splunk
-# (HTTP Event Collector), SPECIFICATION.md 15.3. Builds one request from a batch of spool event
+# (HTTP Event Collector), SPECIFICATION.md 15.3; and the webhook and feed
+# backends, below them. Builds one request from a batch of spool event
 # files, sends it with the HTTPS client of stores.sh, and says what became
 # of the batch. Must behave exactly as Backends.ps1 - tests/conformance/backend
 # holds the shared cases.
@@ -32,8 +33,13 @@
 #     credential reaches curl on its standard input only. For otel, the
 #     caller keeps _vb_totals_new once the batch is done with, and passes
 #     it back in _vb_totals with the next batch.
+#   vigil_webhook_send <root> <name> <state file> <event file>...
+#     The webhook backend: a JSON POST when a job's run ends differently
+#     from its last one. Returns 1, with _vb_why set, to be tried again.
+#   vigil_feed_send <root> <name> <state dir> <event file>...
+#     The feed backend: the same changes, written to an Atom file.
 #
-# Requires config.sh, secrets.sh, stores.sh and worker.sh.
+# Requires config.sh, schedule.sh, secrets.sh, stores.sh and worker.sh.
 
 # Datadog drops points older than this many seconds without an error.
 VIGIL_DATADOG_MAX_AGE=3600
@@ -454,6 +460,9 @@ vigil_backend_send() {
 # kept in the state file, saved after each post, so a batch sent again never
 # posts the same change twice. Sets _vb_sent, _vb_drops and, on failure,
 # _vb_why; returns 1 when the batch is to be tried again.
+# With _vb_feed set (by vigil_feed_send), it is the feed backend instead:
+# each change is written down rather than posted, and the feed written
+# once, from all of them, before the outcomes are kept.
 vigil_webhook_send() {
     local root=$1 name=$2 sfile=$3 url='' hname='' hvalue='' ca='' timeout=10 i end f stem run line next m kind outcome
     local job host inst code epoch prev prevline t k v text body time state='' resolved=0 wurl='' whost='' wmeta=0
@@ -673,11 +682,11 @@ _vigil_webhook_target() {
 
 # vigil_feed_send <root> <name> <state dir> <event file>...
 # The feed backend (15.3): the webhook's changes, by the same rules, written
-# as an Atom feed (RFC 4287) at 'path' (default feed/<name>.atom) rather than
-# posted. Atom is the one feed format written: RSS readers open it too. RSS
-# 2.0 is not written. The newest 'entries' (default 50) are kept, newest first, in
-# <state dir>/backends/<name>.feed, and the file is written from them, both
-# atomically. An entry's id comes from the run and its outcome, so a batch
+# as an Atom feed (RFC 4287) at 'path' (default feed/<name>.atom) rather
+# than posted. Atom is the one feed format written: RSS readers open it too.
+# RSS 2.0 is not written. The newest 'entries' (default 50) are kept, newest
+# first, in <state dir>/backends/<name>.feed, and the file is written from
+# them, both atomically. An entry's id comes from the run and its outcome, so a batch
 # read again replaces its entries instead of adding them twice. Sets what
 # vigil_webhook_send sets.
 vigil_feed_send() {

@@ -88,7 +88,9 @@ or shown not to be a bug, and the packs changed get a version.
 
 ## Closed
 
-2026-12-01. Items 1 to 29 were fixed in #312, each with a test that failed
-before it, both twins alike, and the packs changed got new versions
-(packs-2026.11.30.2, Vigil 1.5.5). Items 30 and 31, found while fixing
+2026-12-01. In #312, 28 of items 1 to 29 were fixed, both twins alike, each
+with a test that failed before it where that could be shown (1 in WSL, as
+Git Bash cannot make a file unreadable; 18 in CI only). Item 10 was not a
+bug: both twins already exit as the specification says. The packs changed
+got new versions (packs-2026.11.30.2, Vigil 1.5.5). Items 30 and 31, found while fixing
 them, are open as backlog 76.

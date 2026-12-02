@@ -21,11 +21,10 @@
 #     and _vw_root, _vw_statedir, _vw_spooldir, _vw_host and _vw_os set.
 #     Returns 0, or 1 with _vw_reason set when a backend failed.
 #
-# Backend types implemented so far: file, datadog, otel, splunk, webhook and
-# feed. Events for a
-# backend of any other type are not queued; they are counted as dropped
-# with reason=not_implemented, so the spool never fills with events that
-# cannot be sent.
+# Backend types implemented so far: file, datadog, otel, splunk, webhook
+# and feed. Events for a backend of any other type are not queued; they are
+# counted as dropped with reason=not_implemented, so the spool never fills
+# with events that cannot be sent.
 #
 # Requires config.sh, effective.sh, schedule.sh, worker.sh, prom.sh and
 # backends.sh.

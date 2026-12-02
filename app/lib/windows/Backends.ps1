@@ -11,10 +11,11 @@
 
 <#
 .SYNOPSIS
-    Vigil HTTP backends - Windows PowerShell 5.1 compatible.
+    Vigil backends - Windows PowerShell 5.1 compatible.
 .DESCRIPTION
     Datadog (Series API v2), OpenTelemetry (OTLP/HTTP, JSON encoding) and
-    Splunk (HTTP Event Collector), SPECIFICATION.md 15.3. Builds one request from a batch of spool event
+    Splunk (HTTP Event Collector), SPECIFICATION.md 15.3; and the webhook
+    and feed backends, below them. Builds one request from a batch of spool event
     files, sends it with the HTTPS client of Stores.ps1, and says what
     became of the batch. The twin of backends.sh, which documents the rules;
     tests/conformance/backend holds the shared cases.
@@ -30,7 +31,12 @@
     caller keeps TotalsNew once the batch is done with, and passes it back
     with the next batch.
 
-    Requires Secrets.ps1, Stores.ps1 and Worker.ps1.
+    Send-VigilWebhook -Root <dir> -Parsed <config> -Name <name> -Events <file>... -StateFile <file> [-FeedDir <state dir>] [-HostName <host>]
+    returns @{ Ok; Sent; Drops; Why }: the webhook backend, a JSON POST
+    when a job's run ends differently from its last one; or, with
+    -FeedDir, the feed backend, the same changes written to an Atom file.
+
+    Requires Config.ps1, Secrets.ps1, Stores.ps1 and Worker.ps1.
 #>
 
 # Datadog drops points older than this many seconds without an error.
@@ -269,6 +275,10 @@ function Send-VigilBackend {
     return & $fail "HTTP $($r.Status) from $hostPart"
 }
 
+# A run's outcome, by the metric after "<m>.runs" that counts it. An
+# unknown run is counted in <m>.failures (14.2), so it reads as failed.
+$Script:VigilWebhookOutcomes = @{ succeeded = 'succeeded'; warnings = 'warning'; failures = 'failed'; timeouts = 'timed_out'; crashes = 'crashed' }
+
 # The webhook backend (15.3): a JSON POST when a job's run ends differently
 # from its last one. The run's outcome is the line straight after
 # "<m>.runs", where the supervisor reads it too (11.3); in a run's own file
@@ -276,8 +286,6 @@ function Send-VigilBackend {
 # for a job is posted only when it did not succeed. Each job's last outcome
 # is kept in $StateFile, saved after each post, so a batch sent again never
 # posts the same change twice. Returns @{ Ok; Sent; Drops; Why }.
-$Script:VigilWebhookOutcomes = @{ succeeded = 'succeeded'; warnings = 'warning'; failures = 'failed'; timeouts = 'timed_out'; crashes = 'crashed' }
-#
 # With -FeedDir, it is the feed backend instead: each change is written down
 # rather than posted, and the feed written once, from all of them (see
 # Write-VigilFeed), before the outcomes are kept.

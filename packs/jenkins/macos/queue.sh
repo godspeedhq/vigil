@@ -56,7 +56,8 @@
 #
 # Requires: bash, curl and jq
 # Exit code: 0 on success, Jenkins up or down; 1 if curl or jq is missing,
-#   a setting is wrong, the login is refused, or the address is not Jenkins
+#   a setting is wrong, the login is refused, this user may not read a page,
+#   or the address is not Jenkins
 
 set -u
 

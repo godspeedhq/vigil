@@ -20,7 +20,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
-> **Status: 1.5 (1.5.9, released 2026-12-02).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook and an RSS/Atom feed that say when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
+> **Status: 1.5 (1.5.9, released 2026-12-02).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook and an Atom feed (RSS readers open it too) that say when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
 
 ---
 
@@ -104,6 +104,7 @@ Vigil's guiding rules:
 | Backend: `splunk` (HTTP Event Collector) | Done | The suites; real: Splunk Enterprise 10.6, on Linux |
 | Backend: `datadog` (Series API v2) | Done | The suites, against a mock only: never run against Datadog itself |
 | Backend: `webhook` (a JSON post when a job's outcome changes, for chat tools and anything else) | Done | The suites, against a mock |
+| Backend: `feed` (an Atom feed on disk when a job's outcome changes, for a feed reader) | Done | The suites; real: Thunderbird on Windows 11 ([report](tests/integration/backends/reports/runs/2026-12-02/feed/REPORT.md)) |
 | Backends: the rest | Planned, not built | |
 | `vigil precheck`: every configuration problem, pre-flight checks, effective settings | Done | The suites |
 | `vigil doctor`: what Vigil's runs cost here, how fast a shell starts, who besides their owners can change what it runs, and on Windows .NET's native images, Defender and PowerShell's logging policies | Done | The suites; real machines: Fedora 44, Intel macOS 12, Windows 11 |
@@ -206,7 +207,7 @@ It measures a PowerShell start before and after. It runs Microsoft's own tool, t
 & "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\ngen.exe" executeQueuedItems
 ```
 
-Then `vigil doctor` should show `powershell.exe` starting in well under a second. On a Server 2025 test machine, building them took about 12 minutes and brought a PowerShell start from 10.9 s to 0.3 s (6.3 CPU s to 0.5), and the 100% CPU each minute down to about 10 seconds of it.
+Then `vigil doctor` should show `powershell.exe` starting in well under a second. On a Server 2025 test machine, building them with those two commands took about 12 minutes and brought a PowerShell start from 10.9 s to 0.3 s (6.3 CPU s to 0.5), and the 100% CPU each minute down to about 10 seconds of it.
 
 ### Check that it works
 
@@ -770,7 +771,7 @@ Each tick a job reaches exactly one decision:
 | `queue` | on time, a run is active, `overlap = queue_one`, none queued yet | the slot |
 | `skip` | on time and a run is active | the slot |
 
-When several slots are due, only the latest counts: a restart never triggers a backlog of old runs. `vigil status` shows each job's next run from `jobs.log` (`NEXT`), shift included, and `vigil precheck` warns when the jobs need more than half the machine's CPU, at what their runs took in the last hour. The decision is a pure function of its inputs, so it is tested as a table without waiting for real time to pass.
+When several slots are due, only the latest counts: a restart never triggers a backlog of old runs. `vigil status` shows each job's next run from `jobs.log` (under `WAITING`, `<job>: next <time>`), shift included, and `vigil precheck` warns when the jobs need more than half the machine's CPU, at what their runs took in the last hour. The decision is a pure function of its inputs, so it is tested as a table without waiting for real time to pass.
 
 ### The spool and the sender
 
@@ -829,7 +830,7 @@ storage:
     out_of_order_time_window: 6h
 ```
 
-Today `file`, `datadog`, `otel`, `splunk` and `webhook` deliver. Events for an enabled backend of any other type are not queued: they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
+Today `file`, `datadog`, `otel`, `splunk`, `webhook` and `feed` deliver. Events for an enabled backend of any other type are not queued: they are counted in `vigil.spool.dropped` with `reason=not_implemented`, so the spool never fills with events that cannot yet be sent.
 
 ### Being told when a job fails
 
@@ -851,20 +852,20 @@ The body is JSON. `text` and `content` hold one sentence for a person, the field
           "time":"2026-12-01T12:00:03Z"}}
 ```
 
-The outcomes are a run's own: `succeeded`, `warning`, `failed`, `timed_out` and `crashed`. A job's first run is posted only if it didn't succeed, so adding a webhook doesn't announce every healthy job. A chat tool's webhook URL holds its secret, so `endpoint` can be an `env:`, `secret:` or `store:` reference, and it is never shown. `header_name` and `header_value` add a header for a receiver that wants a token. A job's `backends` key chooses which jobs a webhook hears about. A webhook that's down is retried like any backend, and the change is posted once it's back. If it stays down for longer than `[spool] max_age` (`6h` by default), the changes it missed are dropped, counted with `reason=too_old`, and never posted. The next run that differs from what was last posted is still posted, so you learn the current state, late, without the changes in between. Set `max_age` longer, or `0s`, to keep them through a longer outage.
+The outcomes are a run's own: `succeeded`, `warning`, `failed`, `timed_out` and `crashed`. An `unknown` run counts as `failed`. A job's first run is posted only if it didn't succeed, so adding a webhook doesn't announce every healthy job. A chat tool's webhook URL holds its secret, so `endpoint` can be an `env:`, `secret:` or `store:` reference, and it is never shown. `header_name` and `header_value` add a header for a receiver that wants a token. A job's `backends` key chooses which jobs a webhook hears about. A webhook that's down is retried like any backend, and the change is posted once it's back. If it stays down for longer than `[spool] max_age` (`6h` by default), the changes it missed are dropped, counted with `reason=too_old`, and never posted. The next run that differs from what was last posted is still posted, so you learn the current state, late, without the changes in between. Set `max_age` longer, or `0s`, to keep them through a longer outage.
 
 **Which receivers work.** What we have tested, and what we haven't yet:
 
 | Receiver | Status |
 | --- | --- |
-| Any HTTP endpoint that accepts a JSON POST (your own service, an automation tool) | ✅ **Tested and supported.** On Linux, macOS and Windows (PowerShell 5.1 and 7), against a local listener: the body, the header, posting on a change only, retrying while it's down and posting once when it's back, and refusing a bad `endpoint`. Also tested beside a Datadog backend and a second webhook, each taken down in turn. |
+| Any HTTP endpoint that accepts a JSON POST (your own service, an automation tool) | ✅ **Tested and supported.** On Linux, macOS and Windows (PowerShell 5.1 and 7), against a local listener: the body, the header, posting on a change only, retrying while it's down and posting once when it's back, and refusing a bad `endpoint`. Also tested beside a Datadog backend and a second webhook, with the first webhook and Datadog each taken down in turn ([report](tests/integration/backends/reports/runs/2026-12-02/webhook-beside-datadog/REPORT.md)). |
 | Slack, Mattermost, Discord | 🟡 **Expected to work, not yet tested against the real services.** The body carries the field each one reads (`text`, or `content` for Discord). |
 | Google Chat | ❌ **Not supported yet.** Not tested, and Google's APIs usually refuse a body with fields they don't know (`content`, `vigil`). A refused post (HTTP 400) is dropped and counted with `reason=rejected`, so nothing would arrive. |
 | Microsoft Teams | ❌ **Not supported yet.** Teams' old Office 365 connectors are being retired, and its Workflows expect an Adaptive Card, which this body isn't. A Teams workflow with its own HTTP trigger can read `text` from the body, but we haven't tested that. And at work, check with your IT admin first: many organisations block workflows that accept requests from anyone. On the work account we tried, Teams' own "Send webhook alerts to a chat" was created but never ran: *"Suspended: Workflow cannot run because it's blocked by your organisation's data policy."* |
 
 If you try one we haven't, we'd like to hear how it went.
 
-**Or a feed you subscribe to.** Where nothing may post out, or webhooks are blocked, a **`feed`** backend writes the same changes to a file instead: an RSS/Atom feed that a feed reader subscribes to. Vigil sends nothing anywhere and runs no web server; you choose how the file is published (a web server, a file share, or a reader on the same machine).
+**Or a feed you subscribe to.** Where nothing may post out, or webhooks are blocked, a **`feed`** backend writes the same changes to a file instead: an Atom feed that a feed reader subscribes to. Vigil sends nothing anywhere and runs no web server; you choose how the file is published (a web server, a file share, or a reader on the same machine).
 
 ```ini
 [backend.changes]

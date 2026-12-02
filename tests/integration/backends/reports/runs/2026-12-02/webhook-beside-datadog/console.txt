@@ -1,0 +1,82 @@
+$ vigil precheck
+Configuration <root>/config/vigil.config
+  no problems
+
+Checks
+  ok    job.backup_check
+  ok    job.disk_report
+  ok    job.cpu
+  ok    backend.datadog: api_key env:DD_API_KEY
+  ok    backend.alerts: endpoint env:ALERTS_WEBHOOK_URL
+  ok    backend.oncall: endpoint env:ONCALL_WEBHOOK_URL
+  ok    data format: 1
+  ok    state directory: <root>/state
+  ok    log directory: <root>/logs
+  ok    spool directory: <root>/spool
+  note  busiest minute in the next 24 hours: 04:01, 2 jobs start in it
+
+precheck passed
+
+== 1. all three jobs succeed
+  datadog    28 series: backup_check.succeeded, cpu.succeeded, disk_report.succeeded
+  alerts     (nothing)
+  oncall     (nothing)
+
+== 2. all three jobs fail (exit 2)
+  datadog    17 series: backup_check.failures exit_code:2, cpu.failures exit_code:2, disk_report.failures exit_code:2
+  alerts     vigil: backup_check on fedora is now failed (exit code 2), was succeeded
+  alerts     vigil: disk_report on fedora is now failed (exit code 2), was succeeded
+  oncall     vigil: backup_check on fedora is now failed (exit code 2), was succeeded
+
+== 3. they fail again
+  datadog    17 series: backup_check.failures exit_code:2, cpu.failures exit_code:2, disk_report.failures exit_code:2
+  alerts     (nothing)
+  oncall     (nothing)
+
+== 4. alerts is down (answers 500); backup_check recovers
+  datadog    9 series: backup_check.succeeded
+  alerts     vigil: backup_check on fedora is now succeeded, was failed   <- answered 500, not delivered
+  oncall     vigil: backup_check on fedora is now succeeded, was failed
+  queued for datadog   0
+  queued for alerts    3
+  queued for oncall    0
+  sender log: 2026-12-02T03:28:09Z 20261202T032809Z-2227313-1 run end failed (delivery failed: alerts (HTTP 500 from 127.0.0.1:43391)) in 0s, cpu 0.36s
+
+== 5. alerts is back
+  datadog    6 series, Vigil's own
+  alerts     vigil: backup_check on fedora is now succeeded, was failed
+  oncall     (nothing)
+  queued for datadog   0
+  queued for alerts    0
+  queued for oncall    0
+
+== 6. datadog is down (answers 503); disk_report recovers
+  datadog    9 series: disk_report.succeeded   <- answered 503, not delivered
+  alerts     vigil: disk_report on fedora is now succeeded, was failed
+  oncall     (nothing)
+  queued for datadog   3
+  queued for alerts    0
+  queued for oncall    0
+  sender log: 2026-12-02T03:28:17Z 20261202T032816Z-2227707-1 run end failed (delivery failed: datadog (HTTP 503 from 127.0.0.1:40363)) in 0s, cpu 0.34s
+
+== 7. datadog is back
+  datadog    15 series: disk_report.succeeded
+  alerts     (nothing)
+  oncall     (nothing)
+  queued for datadog   0
+  queued for alerts    0
+  queued for oncall    0
+
+== what each webhook remembers
+state/backends/alerts.jobs:
+  backup_check succeeded
+  disk_report succeeded
+state/backends/oncall.jobs:
+  backup_check succeeded
+
+== a misspelt name
+$ vigil precheck
+Configuration <root>/config/vigil.config
+  INVALID  job.disk_report, line 62: no [backend.alrets] section (E_BACKEND_UNKNOWN)
+
+precheck failed: 1 problem(s)

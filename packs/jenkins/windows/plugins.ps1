@@ -69,7 +69,7 @@
                on it does not work (the reason is in Jenkins' log).
 
     Requires: Windows PowerShell 5.1 or PowerShell 7
-    Exit code: 0 on success, Jenkins up or down; 1 if a setting is wrong, the login is refused, the address is not Jenkins, or the update sites cannot be read once the plugins were
+    Exit code: 0 on success, Jenkins up or down; 1 if a setting is wrong, the login is refused, this user may not read a page, the address is not Jenkins, or the update sites cannot be read once the plugins were
 #>
 
 $ErrorActionPreference = 'Stop'
