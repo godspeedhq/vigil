@@ -75,6 +75,8 @@ Set-Content -LiteralPath (Join-Path $scripts 'sourced.txt') -Value @('metric sou
 # Empty lines at the end of the output are the job's too (13.1), ended by LF
 # alone, as most programs other than PowerShell's host end them.
 Set-Content -LiteralPath (Join-Path $scripts 'trailing.ps1') -Value @('[Console]::Out.Write("last`n`n`n")')
+# Of a line's trailing carriage returns only the last is removed (13.1).
+Set-Content -LiteralPath (Join-Path $scripts 'cr.ps1') -Value @('[Console]::Out.Write("cr`r`r`n")')
 
 Set-Content -LiteralPath (Join-Path $root 'config\vigil.config') -Value @"
 [vigil]
@@ -114,6 +116,10 @@ run_every = 5m
 
 [job.trailing]
 file      = scripts\trailing.ps1
+run_every = 5m
+
+[job.cr]
+file      = scripts\cr.ps1
 run_every = 5m
 
 [job.sourced]
@@ -228,6 +234,9 @@ Test-Run 'norunner' 2 'failed' 'not found: C:\nonexistent\vigil-runner.exe'
 Test-Run 'trailing' 0 'succeeded' ''
 $trailingLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\trailing') -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) })
 Test-Equal 'trailing: the empty lines at the end are logged' 'last||' ((@($trailingLog | Where-Object { $_ -cmatch '^\S+ \S+ out( |$)' } | ForEach-Object { $_ -creplace '^\S+ \S+ out ?', '' })) -join '|')
+Test-Run 'cr' 0 'succeeded' ''
+$crLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\cr') -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+Test-Equal 'cr: one of the two carriage returns is kept' '1' "$(([regex]::Matches($crLog, ' out cr\r\r\n')).Count)"
 
 # A run of a job that is in progress is refused.
 $fake = Join-Path $root 'state\locks\ok.20260101T000000Z-1.token'

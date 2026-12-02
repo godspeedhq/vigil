@@ -88,6 +88,8 @@ case $0 in */sourced.txt) echo "metric appended 1" ;; *) echo "metric appended 0
 EOF
 # Empty lines at the end of the output are the job's too (13.1).
 printf 'printf "last\\n\\n\\n"\n' > "$root/scripts/trailing.sh"
+# Of a line's trailing carriage returns only the last is removed (13.1).
+printf 'printf "cr\\r\\r\\n"\n' > "$root/scripts/cr.sh"
 
 cat > "$root/config/vigil.config" <<'EOF'
 [vigil]
@@ -114,6 +116,10 @@ run_every = 5m
 
 [job.trailing]
 file      = scripts/trailing.sh
+run_every = 5m
+
+[job.cr]
+file      = scripts/cr.sh
 run_every = 5m
 
 [runner.dot]
@@ -232,6 +238,8 @@ run norunner 2 failed "not found: /nonexistent/vigil-runner"
 run trailing 0 succeeded ''
 check "trailing: the empty lines at the end are logged" "last||" \
     "$(sed -n 's/^[^ ]* [^ ]* out \{0,1\}//p' "$root/logs/jobs/trailing/"*.log | tr '\n' '|' | sed 's/|$//')"
+run cr 0 succeeded ''
+check "cr: one of the two carriage returns is kept" 1 "$(grep -c " out cr$(printf '\r')\$" "$root/logs/jobs/cr/"*.log)"
 
 # A run of a job that is in progress is refused.
 touch "$root/state/locks/ok.20260101T000000Z-1.token"

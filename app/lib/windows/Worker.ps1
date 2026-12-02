@@ -503,7 +503,7 @@ function Copy-VigilJobText {
 }
 
 # Writes a job's output to its log, one "<prefix> <line>" each, a piece at a
-# time: lines end at LF and a line's trailing CRs are dropped. Every line is
+# time: lines end at LF and one trailing CR of a line is dropped. Every line is
 # kept, empty ones at the end too, as worker.sh keeps them (13.1).
 function Write-VigilJobLines {
     param([string]$Path, $Encoding, [string]$Prefix, $Writer)
@@ -516,11 +516,11 @@ function Write-VigilJobLines {
             $parts = ($carry + [string]::new($buf, 0, $n)).Split("`n")
             $carry = $parts[$parts.Count - 1]
             for ($i = 0; $i -lt $parts.Count - 1; $i++) {
-                $Writer.Write("$Prefix $($parts[$i].TrimEnd("`r"))`r`n")
+                $Writer.Write("$Prefix $($parts[$i] -creplace '\r\z', '')`r`n")
             }
         }
         # A last line with no line end.
-        if ($carry.Length -gt 0) { $Writer.Write("$Prefix $($carry.TrimEnd("`r"))`r`n") }
+        if ($carry.Length -gt 0) { $Writer.Write("$Prefix $($carry -creplace '\r\z', '')`r`n") }
     }
     finally { $reader.Dispose() }
 }
