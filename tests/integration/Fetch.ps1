@@ -999,14 +999,22 @@ finally {
     Start-Sleep -Seconds 1
     # A link a failed check left goes first, itself and not what it points
     # to: Windows PowerShell follows one when it removes a tree. Then the
-    # root, by a \\?\ path where the plain one did not remove it all: what a
-    # link loop leaves in the cache is deeper than Windows PowerShell's 260
-    # characters.
+    # root, by a \\?\ path where the plain one did not remove it all: the
+    # source with a file too deep, and what a link loop leaves in the cache,
+    # are deeper than Windows PowerShell's 260 characters. It stops at the
+    # first such tree, and what it had not come to may be read-only, as the
+    # objects of the repositories are: that attribute is taken off first.
     foreach ($l in @("$root\links\v1\up", "$root\links\dangling", "$root\links\current", "$root\linked-source")) {
         try { [System.IO.Directory]::Delete($l, $false) } catch { }
     }
     Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
-    if ([System.IO.Directory]::Exists($root)) { try { [System.IO.Directory]::Delete("\\?\$root", $true) } catch { } }
+    if ([System.IO.Directory]::Exists($root)) {
+        try {
+            foreach ($e in [System.IO.Directory]::GetFileSystemEntries("\\?\$root", '*', 'AllDirectories')) { [System.IO.File]::SetAttributes($e, 'Normal') }
+            [System.IO.Directory]::Delete("\\?\$root", $true)
+        }
+        catch { }
+    }
 }
 
 Write-Host "$($script:pass) passed, $($script:fail) failed"
