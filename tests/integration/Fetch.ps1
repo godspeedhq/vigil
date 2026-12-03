@@ -1069,6 +1069,46 @@ static class Git {
     Invoke-FetchOnly
     Test-Equal 'forgotten source, the file let go: the next fetch removes its cache, and then its state' 'succeeded False False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\held") $(Test-Path -LiteralPath "$root\state\sources\held.state")"
 
+    # A fetcher that throws (backlog 85). What the fetcher does not expect
+    # ends it with an error, and it then left no fetch.next: the supervisor,
+    # finding none, started a fetch at every tick for as long as the cause
+    # lasted, where a fetch that fails in the ordinary way comes back at
+    # its sources' next check. It leaves fetch.next whatever happens now,
+    # with the time a failed fetch leaves. Here a cached script is open in
+    # another program, so that the fetcher cannot read it to verify it: its
+    # source is checked every seven minutes, and was a moment before. Then
+    # a file is open in cache\staging, which the fetcher empties before
+    # anything else: no source was looked at, and it comes back in five
+    # minutes.
+    [void](New-Item -ItemType Directory -Force -Path "$root\thrown")
+    Write-Text "$root\thrown\thrown.cmd" "@echo off`necho metric thrown 1`n"
+    Write-Text $cfg ($base + "[source.thrown]`ntype = local`npath = thrown`ncheck_every = 7m`n`n[job.thrown]`nsource    = thrown`nfile      = thrown.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $thrownState = "$root\state\sources\thrown.state"
+    $fetchState = "$root\state\jobs\vigil_fetch.state"
+    $fetchNext = "$root\state\fetch.next"
+    $n = Get-Fetches
+    $held = [System.IO.File]::Open("$root\cache\thrown\$(Get-Field $thrownState 'entry')\thrown.cmd", 'Open', 'Read', 'None')
+    try {
+        Invoke-FetchOnly
+        Test-Equal 'a fetcher that throws: the fetch fails, and says what was thrown' 'failed True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^fetch error: .*thrown\.cmd')"
+        Test-Equal 'a fetcher that throws: it leaves fetch.next all the same' 'True' ([string](Test-Path -LiteralPath $fetchNext))
+        Test-Equal 'a fetcher that throws: with the time a failed fetch leaves, its source''s next check' "$([long](Get-Field $thrownState 'checked_epoch') + 420)" (Get-Field $fetchNext 'next_epoch')
+        Test-Equal 'a fetcher that throws: and the local file it read' (Get-Sha $cfg) (Get-Field $fetchNext 'local')
+        Invoke-Tick
+        Invoke-Tick
+        Test-Equal 'a fetcher that throws: the ticks that follow start no fetch before then' "$($n + 1)" "$(Get-Fetches)"
+    }
+    finally { $held.Dispose() }
+    [void](New-Item -ItemType Directory -Force -Path "$root\cache\staging")
+    $held = [System.IO.File]::Open("$root\cache\staging\held.txt", 'Create', 'ReadWrite', 'None')
+    try { Invoke-FetchOnly } finally { $held.Dispose() }
+    $after = { param([string]$Key) [long](Get-Field $fetchState $Key) + 300 }
+    $next = [long]$(if (Test-Path -LiteralPath $fetchNext) { Get-Field $fetchNext 'next_epoch' } else { 0 })
+    Test-Equal 'a fetcher that throws before it looks at a source: fetch.next all the same, five minutes on' 'failed True True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^fetch error: ') $($next -ge (& $after 'started_epoch') -and $next -le (& $after 'ended_epoch'))"
+    Invoke-FetchOnly
+    Test-Equal 'a fetcher that throws: once nothing is held, the next fetch succeeds, with nothing left in staging' 'succeeded False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\staging")"
+
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"
         Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' -ErrorAction SilentlyContinue |

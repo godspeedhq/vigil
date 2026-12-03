@@ -22,6 +22,8 @@
         in the context. Fetches what the candidate configuration needs,
         verifies it, and activates it by writing state\config.active.
         Returns @{ Ok; Reason }; on failure nothing that is active changes.
+        Whatever becomes of it, also when it throws, it leaves
+        state\fetch.next: when the supervisor is to start the next.
     Test-VigilFetchMode -Parsed <parsed>
         Whether the configuration needs the fetcher: it is a pointer file
         (6.8) or defines a source (6.9).
@@ -331,23 +333,58 @@ function Get-VigilValidatorStamp {
     return $Script:VigilValidatorStamp
 }
 
+<#
+    One run of the fetcher (16.5). Invoke-VigilFetchReconcile does the
+    work, and whatever becomes of it, state\fetch.next says when to come
+    back. A fetch that throws left none before, and the supervisor,
+    finding none, started a fetch at every tick for as long as the cause
+    lasted (backlog 85). It now comes back when a fetch that failed
+    would: at the earliest next check of the sources it had looked at by
+    then, or in five minutes when it had looked at none.
+#>
 function Invoke-VigilFetch {
     param($Ctx, [string]$HostName, [string]$Root, [string]$Log, [string]$RunId)
-    $state = $Ctx.State
-    $cache = Join-Path $Root 'cache'
-    $st = Join-Path $cache 'staging'
-    $configs = Join-Path $state 'configs'
+    # What one fetch knows as it goes. Now, Next (the earliest next check
+    # so far) and Local (the digest of the local file) are what fetch.next
+    # holds; NextSaid, that it has been written.
     $f = @{
-        Now = [DateTimeOffset]::Now.ToUnixTimeSeconds(); Next = $null; Failed = ''
+        Now = [DateTimeOffset]::Now.ToUnixTimeSeconds(); Next = $null; Local = ''; NextSaid = $false; Failed = ''
         FailedNames = New-Object 'System.Collections.Generic.HashSet[string]'
         Events = New-Object 'System.Collections.Generic.List[string]'
         Synced = @{}; Tags = ''
     }
+    try { return Invoke-VigilFetchReconcile -F $f -Ctx $Ctx -HostName $HostName -Root $Root -Log $Log -RunId $RunId }
+    finally {
+        # Only where the fetch did not come to it. What was thrown is what
+        # the worker reports: an error made here would take its place.
+        if (-not $f.NextSaid) { try { Write-VigilFetchNext -State $Ctx.State -F $f } catch { } }
+    }
+}
+
+# Writes state\fetch.next (16.5): when the fetcher is next due, the earliest
+# next check of any source it looked at, or in five minutes when it looked
+# at none; and the digest of the local file it read.
+function Write-VigilFetchNext {
+    param([string]$State, $F)
+    if ($null -eq $F.Next) { $F.Next = $F.Now + 300 }
+    Write-VigilFileAtomic -Path (Join-Path $State 'fetch.next') -Text "next_epoch = $($F.Next)`nlocal = $($F.Local)`n"
+    $F.NextSaid = $true
+}
+
+# The fetching itself, for Invoke-VigilFetch: $F is what that made.
+function Invoke-VigilFetchReconcile {
+    param($F, $Ctx, [string]$HostName, [string]$Root, [string]$Log, [string]$RunId)
+    $state = $Ctx.State
+    $cache = Join-Path $Root 'cache'
+    $st = Join-Path $cache 'staging'
+    $configs = Join-Path $state 'configs'
+    # The local file's digest before anything else: fetch.next holds it,
+    # whatever follows.
+    $localPath = Join-Path $Root 'config\vigil.config'
+    $f.Local = Get-VigilFileSha $localPath
     # What a fetch that was stopped left in staging goes first, however deep.
     Remove-VigilTree $st
     [void](New-Item -ItemType Directory -Force -Path $st, $configs, (Join-Path $state 'sources'))
-    $localPath = Join-Path $Root 'config\vigil.config'
-    $local = Get-VigilFileSha $localPath
 
     $note = {
         param([string]$Text)
@@ -908,8 +945,7 @@ function Invoke-VigilFetch {
     }
 
     # When to come back: the earliest next check of any source used.
-    if ($null -eq $f.Next) { $f.Next = $f.Now + 300 }
-    Write-VigilFileAtomic -Path (Join-Path $state 'fetch.next') -Text "next_epoch = $($f.Next)`nlocal = $local`n"
+    Write-VigilFetchNext -State $state -F $f
     if ($f.Events.Count -gt 0) {
         $in = Join-Path $Ctx.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $in)
