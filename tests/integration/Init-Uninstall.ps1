@@ -183,6 +183,20 @@ Test-Equal 'uninstall with a file of such a tree held open succeeds, and says th
 for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'the root is gone once the file is let go, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
 
+# And with --keep-config, where the cleanup is told of each thing left, not
+# of the root: the tree goes, and what is kept stays.
+$r = Join-Path $work 'heldkeep'
+New-Root $r
+[void](New-Item -ItemType Directory -Force -Path (Join-Path $r 'scripts'))
+[void](Invoke-Vigil $r @('init', '--no-pack'))
+$deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
+[void][System.IO.Directory]::CreateDirectory("\\?\$deep")
+$held = [System.IO.File]::Open("\\?\${deep}far.txt", 'Create', 'ReadWrite', 'None')
+try { $code = Invoke-Vigil $r @('uninstall', '--yes', '--keep-config') } finally { $held.Dispose() }
+Test-Equal 'uninstall --keep-config with a file of such a tree held open succeeds' '0' "$code"
+for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath (Join-Path $r 'cache')); $i++) { Start-Sleep -Milliseconds 500 }
+Test-Equal 'that tree is gone once the file is let go, and config, scripts and packs are kept' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
+
 $nr = Join-Path $work 'notroot'
 [void](New-Item -ItemType Directory -Force -Path $nr)
 $out = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'app\vigil.ps1') -Root $nr uninstall --yes 2>&1
