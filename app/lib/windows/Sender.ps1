@@ -352,7 +352,7 @@ function Invoke-VigilSend {
     }
     $events.Add("$epoch vigil.spool.bytes $size gauge $tags")
     foreach ($k in $drops.Keys) { $events.Add("$epoch vigil.spool.dropped $($drops[$k]) count $tags $k") }
-    Write-VigilFileAtomic -Path (Join-Path $in "$epoch-vigil_sender.events") -Text (($events | ForEach-Object { "$_`n" }) -join '')
+    Write-VigilFileAtomic -Path (Get-VigilOwnEventsPath -Dir $in -Epoch $epoch -Name 'vigil_sender') -Text (($events | ForEach-Object { "$_`n" }) -join '')
 
     if ($failed.Count -gt 0) { return @{ Ok = $false; Reason = "delivery failed: $($failed -join ', ')" } }
     return @{ Ok = $true; Reason = '' }

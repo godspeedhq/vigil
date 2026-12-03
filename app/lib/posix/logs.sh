@@ -919,7 +919,8 @@ EOF
         _vl_events[${#_vl_events[@]}]="$_vl_now vigil.logs.bytes_sent $_vl_sent_bytes count $_vf_tags"
     fi
     _vl_events[${#_vl_events[@]}]="$_vl_now vigil.logs.pending_bytes $pending gauge $_vf_tags"
-    f="$_vw_spooldir/incoming/$_vl_now-vigil_logs.events"
+    _vigil_wk_own "$_vw_spooldir/incoming" "$_vl_now" vigil_logs
+    f=$_vw_own
     printf '%s\n' "${_vl_events[@]}" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
     {
         printf '[forwarder]\n'

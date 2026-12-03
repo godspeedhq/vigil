@@ -46,7 +46,8 @@
     contents, or the digest of a file fetched over https or sftp. Entries
     are assembled under cache\staging\ and renamed into place, so each is
     complete or absent. Staging is removed when a fetch starts and when it
-    ends, however deep what a failed copy left in it (Remove-VigilTree).
+    ends, however deep what a failed copy left in it, and whatever in it is
+    read-only (Remove-VigilTree).
 
     Requires Config.ps1, Validate.ps1, Worker.ps1, Secrets.ps1, Stores.ps1
     and Precheck.ps1.
@@ -213,12 +214,16 @@ function Invoke-VigilFetchProcess {
     return @{ Code = $p.ExitCode; Out = $outTask.Result; Err = $errTask.Result; TimedOut = $false }
 }
 
-# The first line of a program's error output, for a failure reason.
+# The first line of a program's error output, for a failure reason: 200
+# characters of it at most. With -Ends, those of a longer line are its first
+# 80 and its last 115, for a line that says the most last: robocopy's
+# begins with the date and the error's number and ends with the path it
+# stopped at, where a link that loops or points nowhere is named.
 function Get-VigilFirstLine {
-    param([string]$Text)
+    param([string]$Text, [switch]$Ends)
     $l = @($Text.Split("`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ })[0]
     if (-not $l) { return '' }
-    if ($l.Length -gt 200) { $l = $l.Substring(0, 200) }
+    if ($l.Length -gt 200) { $l = if ($Ends) { $l.Substring(0, 80) + ' ... ' + $l.Substring($l.Length - 115) } else { $l.Substring(0, 200) } }
     return $l
 }
 
@@ -231,25 +236,52 @@ function Find-VigilProgram {
 }
 
 <#
+    A path as \\?\, the form in which Windows takes one of any length.
+    Windows PowerShell takes a path of more than 260 characters only in
+    this form (PowerShell 7 takes either), and a tree in the cache can be
+    deeper than that: the copy of a local source is as deep as the source,
+    under the cache's own path. Windows takes such a path as it is written,
+    so it is made absolute first.
+#>
+function ConvertTo-VigilLongPath {
+    param([string]$Path)
+    $full = [System.IO.Path]::GetFullPath($Path)
+    if ($full.StartsWith('\\?\', [System.StringComparison]::Ordinal)) { return $full }
+    # \\server\share\... is \\?\UNC\server\share\...
+    if ($full.StartsWith('\\', [System.StringComparison]::Ordinal)) { return '\\?\UNC\' + $full.Substring(2) }
+    return '\\?\' + $full
+}
+
+<#
     Removes a directory and everything in it, whatever the length of its
-    paths. Windows PowerShell takes a path of more than 260 characters only
-    when it is given as \\?\ (PowerShell 7 takes either), and a tree in the
-    cache can be deeper than that: the copy of a local source with a link
-    that loops is 64 directories deep before Windows refuses the path. Left
-    where it was, cache\staging stopped every later fetch (backlog 83). So a
-    tree the plain path could not remove is removed by its \\?\ one. No link
-    is followed: a copy holds what links point to, never a link.
+    paths and whatever in it is read-only. The copy of a local source with
+    a link that loops is 64 directories deep before Windows refuses the
+    path; robocopy copies a file's attributes with it; and the objects of a
+    git mirror are read-only files. By a plain path Windows PowerShell
+    removes nothing past 260 characters, and Windows deletes nothing that
+    is read-only. Left where it was, cache\staging stopped every later
+    fetch (backlogs 83 and 84). So in a tree the plain path could not
+    remove, whatever is read-only has the attribute taken off, and the tree
+    is removed by its \\?\ path. No link is followed: a copy holds what
+    links point to, never a link.
 #>
 function Remove-VigilTree {
     param([string]$Path)
     if (-not [System.IO.Directory]::Exists($Path)) { return }
     try { [System.IO.Directory]::Delete($Path, $true) }
     catch {
-        $long = [System.IO.Path]::GetFullPath($Path)
-        if ($long.StartsWith('\\?\', [System.StringComparison]::Ordinal)) { throw }
-        # \\server\share\... is \\?\UNC\server\share\...
-        $long = if ($long.StartsWith('\\', [System.StringComparison]::Ordinal)) { '\\?\UNC\' + $long.Substring(2) } else { '\\?\' + $long }
-        if ([System.IO.Directory]::Exists($long)) { [System.IO.Directory]::Delete($long, $true) }
+        $long = ConvertTo-VigilLongPath $Path
+        if (-not [System.IO.Directory]::Exists($long)) { return }
+        $todo = New-Object 'System.Collections.Generic.Stack[string]'
+        $todo.Push($long)
+        while ($todo.Count -gt 0) {
+            $p = $todo.Pop()
+            $a = [System.IO.File]::GetAttributes($p)
+            if ($a -band [System.IO.FileAttributes]::ReparsePoint) { continue }
+            if ($a -band [System.IO.FileAttributes]::ReadOnly) { [System.IO.File]::SetAttributes($p, 'Normal') }
+            if ($a -band [System.IO.FileAttributes]::Directory) { foreach ($e in [System.IO.Directory]::GetFileSystemEntries($p)) { $todo.Push($e) } }
+        }
+        [System.IO.Directory]::Delete($long, $true)
     }
 }
 
@@ -452,7 +484,9 @@ function Invoke-VigilFetch {
     # own tree is followed until Windows refuses to resolve the path, 64
     # directories down, and fails it too: robocopy finds no loop itself.
     # What it had copied by then stays in staging, which is removed however
-    # deep it is (Remove-VigilTree).
+    # deep it is (Remove-VigilTree). Either way the reason names the link,
+    # however long the path to it: it keeps both ends of robocopy's line,
+    # which ends with the path it stopped at (backlog 84).
     $syncLocal = {
         param($S)
         $dir = $S.Path.Replace('/', '\')
@@ -461,15 +495,21 @@ function Invoke-VigilFetch {
         $tree = Join-Path $st 'tree'
         $r = Invoke-VigilFetchProcess (Join-Path $env:SystemRoot 'System32\robocopy.exe') @($dir, $tree, '/E', '/R:0', '/W:0', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') $S.Secs
         if ($r.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
-        if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out)" } }
+        if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out -Ends)" } }
         [void](New-Item -ItemType Directory -Force -Path $tree)
+        # Every file of the copy is in the digest, so the copy is listed and
+        # read by its \\?\ path. By a plain one, Windows PowerShell leaves
+        # out the files of a directory past 260 characters, and says
+        # nothing, so that a change to one alone was no new entry; and it
+        # cannot open a file whose own name takes it past them (backlog 84).
+        $long = ConvertTo-VigilLongPath $tree
         $lines = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($file in [System.IO.Directory]::GetFiles($tree, '*', 'AllDirectories')) {
-            $lines.Add('./' + $file.Substring($tree.Length + 1).Replace('\', '/'))
+        foreach ($file in [System.IO.Directory]::GetFiles($long, '*', 'AllDirectories')) {
+            $lines.Add('./' + $file.Substring($long.Length + 1).Replace('\', '/'))
         }
         $lines.Sort([System.StringComparer]::Ordinal)
         $sb = New-Object System.Text.StringBuilder
-        foreach ($l in $lines) { [void]$sb.Append("$(Get-VigilFileSha (Join-Path $tree $l.Substring(2))) $l`n") }
+        foreach ($l in $lines) { [void]$sb.Append("$(Get-VigilFileSha ($long + '\' + $l.Substring(2).Replace('/', '\'))) $l`n") }
         $digest = Get-VigilTextSha $sb.ToString()
         & $place $tree $S.Name $digest
         return @{ Entry = $digest; Kind = '' }
@@ -855,7 +895,7 @@ function Invoke-VigilFetch {
     if ($f.Events.Count -gt 0) {
         $in = Join-Path $Ctx.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $in)
-        Write-VigilFileAtomic -Path (Join-Path $in "$($f.Now)-vigil_fetch.events") -Text (($f.Events | ForEach-Object { "$_`n" }) -join '')
+        Write-VigilFileAtomic -Path (Get-VigilOwnEventsPath -Dir $in -Epoch $f.Now -Name 'vigil_fetch') -Text (($f.Events | ForEach-Object { "$_`n" }) -join '')
     }
     Remove-VigilTree $st
     if ($f.Failed) { return @{ Ok = $false; Reason = $f.Failed } }

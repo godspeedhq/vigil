@@ -171,12 +171,38 @@ _vigil_fetch_exec() {
     wait "$pid"
 }
 
-# The first line of file $1, for a failure reason. Result in _vf_line.
+# The first line of file $1, for a failure reason: 200 characters of it at
+# most. With "ends" as $2, those of a longer line are its first 80 and its
+# last 115, for a line that says the most last: cp's names the path it
+# stopped at, where a link that loops or points nowhere is, and then says
+# why (backlog 84). Result in _vf_line.
 _vigil_fetch_first() {
     _vf_line=''
     IFS= read -r _vf_line < "$1" 2>/dev/null
     _vf_line=${_vf_line%$'\r'}
-    _vf_line=${_vf_line:0:200}
+    [ "${#_vf_line}" -gt 200 ] || return 0
+    if [ "${2-}" = ends ]; then
+        _vf_line="${_vf_line:0:80} ... ${_vf_line:$((${#_vf_line} - 115))}"
+    else
+        _vf_line=${_vf_line:0:200}
+    fi
+}
+
+# Removes directory $1 and everything in it, whatever in it its owner may
+# not write to. cp copies a directory's mode with it, and nothing can be
+# taken out of a directory that cannot be written to, so rm -rf alone left
+# the copy of a local source that holds one: in staging, where the next copy
+# went into it, and in the cache, for good (backlog 84). Where rm -rf could
+# not remove the tree, its owner is given the right to write to all of it,
+# and it is removed then. No link is followed: a copy holds what links point
+# to, never a link, and where $1 is itself a link that could not be removed
+# (vigil uninstall, of a root that is one), what it points to is left as it
+# is: chmod -R follows a link it is given. Returns 1 when something of it is
+# left.
+_vigil_fetch_rmtree() {
+    rm -rf "$1" 2>/dev/null && return 0
+    [ -L "$1" ] || chmod -R u+w "$1" 2>/dev/null
+    rm -rf "$1"
 }
 
 # Source $1's settings from the parsed configuration, as _vfs_<key>.
@@ -373,7 +399,8 @@ _vigil_fetch_git() {
         _vf_why="'$_vf_link' at $_vfs_ref is a symbolic link pointing outside the repository"
         return 1
     fi
-    rm -rf "$tree" "$_vf_st/tree.tar"
+    _vigil_fetch_rmtree "$tree"
+    rm -f "$_vf_st/tree.tar"
     mkdir -p "$tree"
     _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" git --git-dir="$mirror" -c core.autocrlf=false archive --format=tar -o "$_vf_st/tree.tar" "$commit"
     rc=$?
@@ -405,17 +432,22 @@ _vigil_fetch_local() {
         _vf_why="not a directory: $dir"
         return 1
     fi
-    rm -rf "$tree"
+    _vigil_fetch_rmtree "$tree"
     _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" cp -RL "$dir" "$tree"
     rc=$?
     if [ "$rc" -eq 124 ]; then
         _vf_why="timed out after $_vfs_timeout"
         return 1
     elif [ "$rc" -ne 0 ]; then
-        _vigil_fetch_first "$_vf_st/err"
+        _vigil_fetch_first "$_vf_st/err" ends
         _vf_why="cannot copy $dir: $_vf_line"
         return 1
     fi
+    # The copy has its source's mode, and a directory its owner may not
+    # write to cannot be moved to another place: the copy of a source that
+    # is one (chmod -R a-w) was never put in the cache, and its scripts were
+    # "not found" (backlog 84). The copy's own directory is the fetcher's.
+    chmod u+w "$tree" 2>/dev/null
     digest=$(
         cd "$tree" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
             printf '%s %s\n' "$(_vigil_fetch_digest < "$f")" "$f"
@@ -423,7 +455,7 @@ _vigil_fetch_local() {
     )
     _vf_entry=$digest
     if [ -d "$_vw_root/cache/$1/$digest" ]; then
-        rm -rf "$tree"
+        _vigil_fetch_rmtree "$tree"
         return 0
     fi
     mkdir -p "$_vw_root/cache/$1"
@@ -749,7 +781,7 @@ _vigil_fetch_gc() {
         e=${e#"$_vw_statedir"/}
         case $e in staging/* | */repo.git) continue ;; esac
         case $keep in *" $e "*) continue ;; esac
-        rm -rf "$d"
+        _vigil_fetch_rmtree "$d"
     done
 }
 
@@ -759,7 +791,7 @@ vigil_fetch() {
     local -a rsrc rfile rwant
     _vf_now=$(date '+%s')
     _vf_st="$_vw_root/cache/staging"
-    rm -rf "$_vf_st"
+    _vigil_fetch_rmtree "$_vf_st"
     mkdir -p "$_vf_st" "$_vw_statedir/configs" || { _vw_reason="cannot write $_vf_st"; return 1; }
     _vf_events=() _vf_sn=() _vf_se=() _vf_sw=()
     _vf_failed='' _vf_failed_names='' _vf_next=''
@@ -954,7 +986,7 @@ EOF_REPORT
             vigil_config_section "source.$name"
             [ "$VIGIL_CFG_SEC" -ge 0 ] && continue
             rm -f "$f"
-            rm -rf "${_vw_root:?}/cache/$name"
+            _vigil_fetch_rmtree "${_vw_root:?}/cache/$name"
         done
         _vigil_fetch_gc
     fi
@@ -965,10 +997,11 @@ EOF_REPORT
         mv -f "$_vw_statedir/fetch.next.tmp.$$" "$_vw_statedir/fetch.next"
     if [ "${#_vf_events[@]}" -gt 0 ]; then
         mkdir -p "$_vw_spooldir/incoming"
-        f="$_vw_spooldir/incoming/$_vf_now-vigil_fetch.events"
+        _vigil_wk_own "$_vw_spooldir/incoming" "$_vf_now" vigil_fetch
+        f=$_vw_own
         printf '%s\n' "${_vf_events[@]}" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
     fi
-    rm -rf "$_vf_st"
+    _vigil_fetch_rmtree "$_vf_st"
     if [ -n "$_vf_failed" ]; then
         _vw_reason=$_vf_failed
         return 1

@@ -581,18 +581,26 @@ function Invoke-VigilUninstall {
 
     # Everything but what is kept; files still held (a process just ended,
     # or this command itself) are retried, then left to a detached cleanup.
+    # A tree in the cache can be deeper than a plain path reaches (16.5):
+    # Windows PowerShell's Remove-Item removes nothing past 260 characters,
+    # and what it leaves of a directory goes by Remove-VigilTree.
     $targets = @(Get-ChildItem -LiteralPath $Root -Force | Where-Object { -not ($Keep -and ($_.Name -ieq 'config' -or $_.Name -ieq 'scripts' -or $_.Name -ieq 'packs')) })
     $left = $targets
     for ($i = 0; $i -lt 10 -and $left.Count -gt 0; $i++) {
-        foreach ($t in $left) { Remove-Item -LiteralPath $t.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        foreach ($t in $left) {
+            Remove-Item -LiteralPath $t.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            try { Remove-VigilTree $t.FullName } catch { }
+        }
         $left = @($targets | Where-Object { Test-Path -LiteralPath $_.FullName })
         if ($left.Count -gt 0) { Start-Sleep -Milliseconds 500 }
     }
     if (-not $Keep -and $left.Count -eq 0) { Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue }
     if ((-not $Keep -and (Test-Path -LiteralPath $Root)) -or $left.Count -gt 0) {
         # This command runs from app\, so app\ may only go once it exits: a
-        # short-lived detached cmd.exe finishes the job.
-        $what = if ($Keep) { ($left | ForEach-Object { "rmdir /s /q `"$($_.FullName)`" 2>nul & del /f /q `"$($_.FullName)`" 2>nul" }) -join ' & ' } else { "rmdir /s /q `"$Root`"" }
+        # short-lived detached cmd.exe finishes the job. It is given \\?\
+        # paths: by a plain one rmdir gives up on a tree as deep as a link
+        # that loops leaves in the cache.
+        $what = if ($Keep) { ($left | ForEach-Object { $p = ConvertTo-VigilLongPath $_.FullName; "rmdir /s /q `"$p`" 2>nul & del /f /q `"$p`" 2>nul" }) -join ' & ' } else { "rmdir /s /q `"$(ConvertTo-VigilLongPath $Root)`"" }
         $cl = "cmd.exe /d /c ping -n 4 127.0.0.1 >nul & $what"
         Start-VigilDetached -CommandLine $cl -Directory $env:SystemRoot
         Write-Output 'removed Vigil; the last files go in a few seconds, once this command exits'

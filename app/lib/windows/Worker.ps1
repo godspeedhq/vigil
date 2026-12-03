@@ -165,6 +165,37 @@ function Write-VigilFileAtomic {
     }
 }
 
+# The path for a file of events of Vigil's own (4.5): -Name says whose
+# (vigil_supervisor, vigil_fetch, vigil_logs, vigil_sender), -Epoch is the
+# second they are of, -Dir the spool's incoming directory. Such a file is
+# never written over. A supervisor that stops and one that starts can tick
+# in the same second, and each can start a fetcher in it; the first one's
+# file may still be there, with counts and with the zeros that lower a
+# gauge, which are sent once. The name is then the first second after it
+# that is free. A name is taken wherever a file of it is in the spool: in
+# incoming\, or further on, in fanout\ or a backend's queue, where a sender
+# puts a file under the name it had and would put the next one over it.
+# They are looked at in the order a file moves, so one that moves meanwhile
+# is still seen. One process writes a given name at a time, the supervisor
+# under its lock and a worker under its token, so a name found free stays
+# free until it is written (backlog 84).
+function Get-VigilOwnEventsPath {
+    param([string]$Dir, [long]$Epoch, [string]$Name)
+    $spool = Split-Path -Parent $Dir
+    $backends = Join-Path $spool 'backends'
+    for ($e = $Epoch; ; $e++) {
+        $file = "$e-$Name.events"
+        if ([System.IO.File]::Exists((Join-Path $Dir $file)) -or [System.IO.File]::Exists((Join-Path $spool "fanout\$file"))) { continue }
+        $queued = $false
+        if ([System.IO.Directory]::Exists($backends)) {
+            foreach ($d in [System.IO.Directory]::GetDirectories($backends)) {
+                if ([System.IO.File]::Exists((Join-Path $d $file))) { $queued = $true; break }
+            }
+        }
+        if (-not $queued) { return (Join-Path $Dir $file) }
+    }
+}
+
 # Seconds in a validated duration (30s, 5m, 2h, 7d).
 function ConvertTo-VigilSeconds {
     param([string]$Duration)
@@ -398,6 +429,11 @@ function Get-VigilProcessInfo {
 # A child is opened too before it is believed: it counts only if, once
 # open, it is still that parent's and started after it, so a reused pid
 # can never draw an unrelated process in.
+# The tree is read again once it has been ended, until a reading finds
+# nothing new: a program started while it was being read is in no list
+# made before, and with the root gone nothing could be proven to be the
+# run's any more, so it would live on, holding the run's token and its
+# output (backlog 84).
 # taskkill /T ends the children first, so a cmd.exe parent could run its
 # script's next line in between; it is also refused where WMI is (an SSH
 # session, a task without a stored password). So it only follows, on the
@@ -445,29 +481,65 @@ function Stop-VigilProcessTree {
         }
         try {
             Initialize-VigilNative
-            $all = [VigilNative]::Processes()
-            for ($i = 0; $i -lt $tree.Count; $i++) {
-                $parent = $tree[$i]
-                foreach ($p in $all) {
-                    if ($p[1] -ne $parent.Id -or $p[0] -eq $parent.Id) { continue }
-                    # Another account's process cannot be opened, nor ended here.
-                    $c = $null
-                    try {
-                        $c = Get-Process -Id $p[0] -ErrorAction Stop
-                        [void]$c.Handle
-                        if ($c.StartTime -ge $parent.StartTime -and [VigilNative]::Parent($c.Id) -eq $parent.Id) { $tree.Add($c); $c = $null }
+            # A script that starts one program after another starts the next
+            # within milliseconds, so one reading of the tree is not enough:
+            # what was started while it was read is found by the reading
+            # after, when its parent can start nothing more. Those already
+            # ended are still held open here, so their pids are still
+            # theirs, and each one's start time is kept from when it was
+            # opened. What was found last may itself have started something:
+            # read until a reading finds nothing, eight times at most. Ending
+            # a process returns before it has stopped, and one that was in
+            # the middle of starting a program finishes that first: so each
+            # reading waits, two seconds at most, for those just ended to be
+            # gone, or it could come before what they started last.
+            $starts = New-Object 'System.Collections.Generic.List[DateTime]'
+            $starts.Add($root.StartTime)
+            $known = New-Object 'System.Collections.Generic.HashSet[int]'
+            [void]$known.Add($root.Id)
+            $ended = 0
+            $settled = $false
+            for ($pass = 1; $pass -le 8; $pass++) {
+                $all = [VigilNative]::Processes()
+                for ($i = 0; $i -lt $tree.Count; $i++) {
+                    $parent = $tree[$i]
+                    foreach ($p in $all) {
+                        if ($p[1] -ne $parent.Id -or $known.Contains($p[0])) { continue }
+                        # Another account's process cannot be opened, nor ended here.
+                        $c = $null
+                        try {
+                            $c = Get-Process -Id $p[0] -ErrorAction Stop
+                            [void]$c.Handle
+                            $cs = $c.StartTime
+                            if ($cs -ge $starts[$i] -and [VigilNative]::Parent($c.Id) -eq $parent.Id) {
+                                $tree.Add($c)
+                                $starts.Add($cs)
+                                [void]$known.Add($c.Id)
+                                $c = $null
+                            }
+                        }
+                        catch { }
+                        if ($c) { $c.Dispose() }
                     }
-                    catch { }
-                    if ($c) { $c.Dispose() }
                 }
+                if ($tree.Count -eq $ended) { $settled = $true; break }
+                # From the root down: a parent ended after its children could carry on
+                # in between, as cmd.exe runs its script's next line once ping ends.
+                # The tree is already known, so the children are still found.
+                for ($i = $ended; $i -lt $tree.Count; $i++) {
+                    try { $tree[$i].Kill() }
+                    catch { if (-not $why) { $why = "pid $($tree[$i].Id): $($_.Exception.Message)" } }
+                }
+                $until = [DateTime]::UtcNow.AddSeconds(2)
+                for ($i = $ended; $i -lt $tree.Count; $i++) {
+                    $ms = [int]($until - [DateTime]::UtcNow).TotalMilliseconds
+                    try { [void]$tree[$i].WaitForExit([Math]::Max(0, $ms)) } catch { }
+                }
+                $ended = $tree.Count
             }
-            # From the root down: a parent ended after its children could carry on
-            # in between, as cmd.exe runs its script's next line once ping ends.
-            # The tree is already known, so the children are still found.
-            for ($i = 0; $i -lt $tree.Count; $i++) {
-                try { $tree[$i].Kill() }
-                catch { if (-not $why) { $why = "pid $($tree[$i].Id): $($_.Exception.Message)" } }
-            }
+            # Eight readings, and the last one still found something: what
+            # that started is not known to be ended, and that is said.
+            if (-not $settled) { $Script:VigilKillReport = 'its tree was still growing after eight readings; what it started last may be left' }
             if ($root.WaitForExit(2000)) { return }
             if (-not $why) { $why = 'still running 2 seconds after its kill' }
         }
