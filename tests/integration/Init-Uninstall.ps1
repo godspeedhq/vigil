@@ -154,6 +154,35 @@ for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath (Join-Path $r 'app')); $i++)
 Test-Equal 'keeps config, scripts and packs' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 Test-Equal 'keeps the configuration itself' 'True' "$(Test-Path -LiteralPath (Join-Path $r 'config\vigil.config'))"
 
+# A tree too deep for a plain path, as a fetch that is killed while it copies
+# a link that loops leaves one in cache\staging (16.5; backlog 84). Windows
+# PowerShell's Remove-Item removes nothing past 260 characters, and cmd's
+# rmdir, which finishes the job once this command has exited, gives up on a
+# tree this deep whichever PowerShell started it: the root stayed, after
+# uninstall had said it was removed. Both go by the \\?\ path, which takes a
+# tree of any depth.
+$r = Join-Path $work 'deep'
+New-Root $r
+$deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
+[void][System.IO.Directory]::CreateDirectory("\\?\$deep")
+[System.IO.File]::WriteAllText("\\?\${deep}far.txt", 'x')
+Test-Equal 'uninstall of a root with a tree too deep for a plain path succeeds' '0' "$(Invoke-Vigil $r @('uninstall', '--yes'))"
+for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
+Test-Equal 'the root is gone, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
+
+# The same with a file of that tree open elsewhere while uninstall runs: the
+# tree is left to the cleanup that follows, and the file is let go here
+# before that starts.
+$r = Join-Path $work 'held'
+New-Root $r
+$deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
+[void][System.IO.Directory]::CreateDirectory("\\?\$deep")
+$held = [System.IO.File]::Open("\\?\${deep}far.txt", 'Create', 'ReadWrite', 'None')
+try { $code = Invoke-Vigil $r @('uninstall', '--yes') } finally { $held.Dispose() }
+Test-Equal 'uninstall with a file of such a tree held open succeeds, and says the rest goes later' '0 True' "$code $($script:lastOut.Contains('the last files go in a few seconds'))"
+for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
+Test-Equal 'the root is gone once the file is let go, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
+
 $nr = Join-Path $work 'notroot'
 [void](New-Item -ItemType Directory -Force -Path $nr)
 $out = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'app\vigil.ps1') -Root $nr uninstall --yes 2>&1
@@ -161,6 +190,9 @@ Test-Equal 'a folder without app\vigil.ps1 is refused' '1' "$LASTEXITCODE"
 Test-Equal 'and left alone' 'True' "$(Test-Path -LiteralPath $nr)"
 
 Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+# By a \\?\ path where the plain one did not remove it all: the deep tree of
+# a check that failed.
+if ([System.IO.Directory]::Exists($work)) { try { [System.IO.Directory]::Delete("\\?\$work", $true) } catch { } }
 Write-Host "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
 exit 0
