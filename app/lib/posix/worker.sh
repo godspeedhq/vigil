@@ -324,6 +324,34 @@ _vigil_wk_log() {
     done >> "$_vw_log" 2>/dev/null
 }
 
+# Whether the job's state file names a run other than $1: a later run of
+# the job has taken it. One that is missing or cannot be read names none,
+# and this run's final state repairs it (11.3).
+_vigil_wk_state_taken() {
+    local line rid=''
+    [ -r "$_vw_statedir/jobs/$_vw_job.state" ] || return 1
+    { while IFS= read -r line || [ -n "$line" ]; do
+          line=${line%$'\r'}
+          case $line in 'run_id '*) rid=${line#*= } ;; esac
+      done < "$_vw_statedir/jobs/$_vw_job.state"; } 2> /dev/null
+    [ -n "$rid" ] && [ "$rid" != "$1" ]
+}
+
+# Whether configuration $1, which a launch record names, can be used as it
+# is. A stored copy of a fetched configuration (state/configs/<its
+# SHA-256>.config, 16.5) is checked against its name, as the supervisor
+# checked it when it loaded it: it may have been damaged since. Any other
+# file has no name to be checked against.
+_vigil_wk_stored() {
+    local sha
+    case $1 in */configs/*.config) ;; *) return 0 ;; esac
+    sha=${1##*/}
+    sha=${sha%.config}
+    case $sha in *[!0-9a-f]*) return 0 ;; esac
+    [ ${#sha} -eq 64 ] || return 0
+    _vigil_fetch_stored "$1" "$sha"
+}
+
 # Loads and validates the configuration and resolves the directories.
 # Returns 1, with a message in _vw_error, when the job cannot be run.
 # A run uses the configuration its launch record names (4.3): the last
@@ -369,10 +397,20 @@ _vigil_wk_config() {
     if [ "$fetch" = 1 ]; then
         if [ -z "$cfg" ]; then
             if ! vigil_active_read "$_vw_statedir"; then
-                _vw_error='no configuration is active yet: the supervisor fetches it from its sources'
+                if [ -n "$VIGIL_ACT_WHY" ]; then
+                    _vw_error="the stored configuration $VIGIL_ACT_CONFIG is $VIGIL_ACT_WHY: nothing of it runs until a fetch has written it again"
+                else
+                    _vw_error='no configuration is active yet: the supervisor fetches it from its sources'
+                fi
                 return 1
             fi
             cfg=$VIGIL_ACT_CONFIG
+        elif ! _vigil_wk_stored "$cfg"; then
+            # The supervisor loaded this copy, and it has been damaged since
+            # (16.5): a run is never made from a configuration that is not
+            # the one that was activated.
+            _vw_error="the stored configuration $cfg is damaged (its content does not match its name): nothing of it runs until a fetch has written it again"
+            return 1
         fi
         if ! vigil_config_parse "$cfg" || ! vigil_config_validate; then
             _vw_error="the active configuration $cfg cannot be read"
@@ -512,7 +550,7 @@ vigil_worker() {
     _vw_job=$2
     local rid=$3 launch token code=- outcome=failed reason='' rc mode exit_codes
     local i key value missing='' prog pid started duration out err stem spool maxrt='' deadline grace=30s timeout
-    local required='' secret_error=''
+    local required='' secret_error='' wrote=''
     local -a secrets snames svalues
     secrets=()
     local LC_ALL=C
@@ -634,8 +672,11 @@ vigil_worker() {
     _vigil_wk_set worker_start "$_vw_start"
     # The run goes on when its state cannot be written (a full disk): its
     # token still says it is alive, and its events and log say how it ended.
-    _vigil_wk_write_state "$_vw_statedir/jobs/$_vw_job.state" ||
+    if _vigil_wk_write_state "$_vw_statedir/jobs/$_vw_job.state"; then
+        wrote=1
+    else
         _vigil_wk_log "$rid state not written (a full disk?): the run goes on, held by its token"
+    fi
     _vigil_wk_log "$rid run start"
 
     out="$_vw_logdir/jobs/$_vw_job/$rid.out"
@@ -717,7 +758,7 @@ vigil_worker() {
         _vigil_wk_set job_name "${prog##*/}"
         _vigil_wk_start_time "$pid"
         _vigil_wk_set job_start "$_vw_start"
-        _vigil_wk_write_state "$_vw_statedir/jobs/$_vw_job.state"
+        _vigil_wk_write_state "$_vw_statedir/jobs/$_vw_job.state" && wrote=1
         # The worker waits for the job, not the supervisor, so a supervisor that
         # restarts or reloads never touches a running job.
         wait "$pid"
@@ -791,8 +832,18 @@ vigil_worker() {
     # Said in the job's log when it cannot be written: the state then still
     # says running, and the supervisor takes the outcome from the spool
     # file, under this run's id (11.3).
-    _vigil_wk_write_state "$_vw_statedir/jobs/$_vw_job.state" ||
-        _vigil_wk_log "$rid final state not written (a full disk?): the outcome is in the spool file"
+    if [ -n "$wrote" ] && _vigil_wk_state_taken "$rid"; then
+        # A later run has the state file: this one was taken for uncertain
+        # and replaced (11.4), or concluded by vigil resolve, and its worker
+        # lived on. The file is that run's now, with the deadline it is held
+        # to, and is left alone: this run's outcome is in its events and in
+        # this log. Only a run that has written the file can tell: one whose
+        # every write failed finds the run before it there.
+        _vigil_wk_log "$rid final state not written: the job's state file is a later run's (11.4); the outcome is in the spool file"
+    else
+        _vigil_wk_write_state "$_vw_statedir/jobs/$_vw_job.state" ||
+            _vigil_wk_log "$rid final state not written (a full disk?): the outcome is in the spool file"
+    fi
     vigil_fault worker.after_state
     if [ -n "$reason" ]; then
         _vigil_wk_log "$rid run end $outcome ($reason) in ${duration}s, cpu ${_vw_cpu}s"

@@ -15,7 +15,8 @@
 # and, when sshd is installed, an SFTP server run as this user. Each is
 # fetched, verified and run from the cache; a remote configuration is
 # fetched and followed; and whatever fails, the last valid configuration
-# keeps running.
+# keeps running. A stored configuration that is damaged, when it is loaded
+# or after, is never run from (22.4 test 41).
 #
 # Needs git and python3 (or python); sshd for the sftp part.
 #
@@ -585,13 +586,16 @@ fetches() { cat "$root"/logs/jobs/vigil_fetch/*.log 2>/dev/null | grep -c ' run 
 activated() { sed -n 's/^activated_epoch *= *//p' "$root/state/config.active"; }
 # How many times the supervisor has said a copy is damaged.
 said() { cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -c 'is damaged (its content does not match its name)'; }
+# What jobs.log says while it is.
+waits='^  waiting for a fetch: the stored configuration is damaged (its content does not match its name)$'
 check "stored copy: activated, and its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
 n=$(fetches)
 was=$(activated)
 : > "$stored"
-check "emptied copy: vigil run refuses, as with no configuration" yes "$(vigil run kept 2>&1 | grep -q 'no configuration is active yet' && echo yes || echo no)"
+check "emptied copy: vigil run refuses, and says the copy is damaged" yes "$(vigil run kept 2>&1 | grep -q "the stored configuration $stored is damaged (its content does not match its name)" && echo yes || echo no)"
+check "emptied copy: precheck fails, and says so too" "1 yes" "$(vigil precheck > "$root/pc.out" 2>&1; echo $?) $(yes_no grep -q "FAIL  the stored configuration $stored is damaged (its content does not match its name)" "$root/pc.out")"
 tick
-check "emptied copy: not taken for the configuration" yes "$(yes_no grep -q '^  waiting for the first fetch$' "$root/logs/supervisor/jobs.log")"
+check "emptied copy: not taken for the configuration, and jobs.log says why it waits" yes "$(yes_no grep -q "$waits" "$root/logs/supervisor/jobs.log")"
 check "emptied copy: the supervisor says so" 1 "$(said)"
 check "emptied copy: a fetch is made at once" "$((n + 1))" "$(fetches)"
 check "emptied copy: the fetch writes it again" "$csha" "$(sha256_of < "$stored")"
@@ -626,7 +630,7 @@ printf '[launch]\njob           = vigil_fetch\nrun_id        = held\nlaunch_epoc
 rm -f "$root/logs/supervisor/jobs.log"
 "$BASH" "$vigil_cmd" --root "$root" supervise > /dev/null 2>&1 &
 sup_pid=$!
-check "cut copy: a running supervisor does not take it for the configuration" yes "$(jobs_log '^  waiting for the first fetch$')"
+check "cut copy: a running supervisor does not take it for the configuration" yes "$(jobs_log "$waits")"
 sleep 2
 cp "$root/stored.whole" "$stored"
 check "cut copy: it is loaded at the next tick once it is whole again" yes "$(jobs_log '^  kept: next ')"
@@ -636,6 +640,78 @@ sup_pid=''
 rm -f "$root/state/locks/vigil_fetch.held.launch"
 settle
 check "cut copy: said once, however many ticks it waited" 2 "$(said)"
+
+# A stored configuration damaged after the supervisor has loaded it (16.5,
+# backlog 83). The supervisor has the configuration in memory, and every
+# worker reads the copy its launch record names: so a worker checks the
+# copy against its name before it uses it, and the supervisor looks at it
+# again at every tick. Here the copy loses the lines that give two jobs
+# their argument, and is a valid configuration all the same.
+printf 'echo "ran with [$1]" >> "%s/told.args"\necho "metric told 1"\n' "$root" > "$root/lib/told.sh"
+told_config() {
+    kept_config
+    printf '\n[job.told]\nsource    = lib\nfile      = told.sh\narg       = whole\nrun_every = 3650d\n'
+    printf '\n[job.often]\nsource    = lib\nfile      = told.sh\narg       = often\nrun_every = 2s\n'
+}
+: > "$root/told.args"
+told_config > "$root/config/vigil.config"
+fetch
+tsha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
+tstored=$root/state/configs/$tsha.config
+cp "$tstored" "$root/told.whole"
+tscript=$root/cache/lib/$(sed -n 's/^script *= *lib \([^ ]*\) [^ ]* told\.sh$/\1/p' "$root/state/config.active")/told.sh
+told() { grep -c "ran with \[$1\]" "$root/told.args" 2>/dev/null; }
+# A launch record as the supervisor writes one for a job of the active
+# configuration, and its worker, run here as the supervisor starts it.
+trid=20260101T000000Z-1-told
+worker_told() {
+    printf '[launch]\njob           = told\nrun_id        = %s\nlaunch_epoch  = %s\nconfig        = %s\nscript        = %s\n' \
+        "$trid" "$(date '+%s')" "$tstored" "$tscript" > "$root/state/locks/told.$trid.launch"
+    "$BASH" "$vigil_cmd" --root "$root" worker told --run-id "$trid" --state-dir "$root/state" > "$root/worker.out" 2>&1
+}
+grep -v '^arg ' "$root/told.whole" > "$tstored"
+worker_told
+check "damaged after load: a worker handed it does not start" 4 "$?"
+check "damaged after load: the job is not run without its argument" 0 "$(told '')"
+check "damaged after load: the worker says why" yes "$(yes_no grep -q "the stored configuration $tstored is damaged (its content does not match its name)" "$root/worker.out")"
+check "damaged after load: its launch is left unclaimed" yes "$([ -f "$root/state/locks/told.$trid.launch" ] && echo yes || echo no)"
+cp "$root/told.whole" "$tstored"
+worker_told
+check "whole again: the same worker runs the job, with its argument" "0 1" "$? $(told whole)"
+rm -f "$root/state/locks/told.$trid".*
+
+# Under a supervisor that has loaded it, with a job due every two seconds:
+# the damage is seen at the next tick and said once, nothing is started
+# from the copy meanwhile, and a fetch made at once writes it again.
+rm -f "$root/logs/supervisor/jobs.log"
+"$BASH" "$vigil_cmd" --root "$root" supervise > /dev/null 2>&1 &
+sup_pid=$!
+check "damaged after load: a supervisor has loaded the configuration" yes "$(jobs_log '^  often: next ')"
+i=0; while [ "$(told often)" -lt 1 ] && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+check "damaged after load: and runs its job" yes "$([ "$(told often)" -ge 1 ] && echo yes || echo no)"
+s=$(said)
+n=$(fetches)
+loaded() { cat "$root"/logs/supervisor/*-*.log 2>/dev/null | grep -c 'configuration revision .* loaded'; }
+l=$(loaded)
+grep -v '^arg ' "$root/told.whole" > "$tstored"
+i=0; while [ "$(said)" -le "$s" ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+check "damaged after load: the supervisor says so at its next tick" "$((s + 1))" "$(said)"
+i=0; while [ "$(loaded)" -le "$l" ] && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+check "damaged after load: a fetch is made at once" yes "$([ "$(fetches)" -gt "$n" ] && echo yes || echo no)"
+check "damaged after load: which writes the copy again" "$tsha" "$(sha256_of < "$tstored")"
+check "damaged after load: and the supervisor loads it again" "$((l + 1))" "$(loaded)"
+n=$(told often)
+i=0; while [ "$(told often)" -le "$n" ] && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+check "damaged after load: its job runs again, with its argument" yes "$([ "$(told often)" -gt "$n" ] && echo yes || echo no)"
+kill -TERM "$sup_pid" 2>/dev/null
+wait "$sup_pid" 2>/dev/null
+sup_pid=''
+settle
+i=0; while ls "$root/state/locks" 2>/dev/null | grep -q '^often\.' && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+check "damaged after load: no run was made from the damaged copy" 0 "$(told '')"
+check "damaged after load: said once" "$((s + 1))" "$(said)"
+kept_config > "$root/config/vigil.config"
+fetch
 
 # A configuration that begins with a byte order mark is kept as it is, byte
 # for byte: its name is the digest of its content.

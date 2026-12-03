@@ -742,7 +742,7 @@ What happens next is the job's `on_uncertain` policy:
 ```
 
 - **`wait`** suits most jobs.
-- **`replace`** suits cheap, idempotent checks such as pings, disk usage or HTTP probes.
+- **`replace`** suits cheap, idempotent checks such as pings, disk usage or HTTP probes. The job keeps its schedule beside the uncertain run, which stays listed until its process has gone or you resolve it. Never more than one run is started beside it: if that one becomes uncertain too, the job is held.
 - **`manual`** suits jobs whose half-finished effects someone should inspect first: dumps, loads, transfers.
 
 ### Scheduling: slots and cursors

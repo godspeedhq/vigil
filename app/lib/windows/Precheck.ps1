@@ -225,6 +225,13 @@ function Invoke-VigilPrecheck {
                 & $checkSources $parsed
             }
         }
+        elseif ($Script:VigilActiveDamaged) {
+            # A configuration was activated, and its stored copy cannot be
+            # used (16.5): not the same as one that has not been fetched yet.
+            $d = $Script:VigilActiveDamaged
+            & $fail "the stored configuration $($d.Config) is $($d.Why): nothing of it runs until the supervisor's next fetch has written it again"
+            if ($remote) { $checkJobs = $false }
+        }
         elseif ($remote) {
             & $ok "configuration: not fetched yet; the supervisor fetches it from source.$remote"
             $checkJobs = $false

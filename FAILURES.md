@@ -580,7 +580,7 @@ and `<metric>.uncertain` is posted as `1` every tick while it lasts.
 What happens next is the job's `on_uncertain`:
 
 - **`wait`** (the default): the job is held until the evidence settles, here when the dump ends, and then it's released by itself.
-- **`replace`**: new runs start anyway, each one counted in `<metric>.possible_duplicates`. For cheap checks that are safe to run twice.
+- **`replace`**: new runs start anyway, each one counted in `<metric>.possible_duplicates`. For cheap checks that are safe to run twice. The uncertain run stays listed under `UNCERTAIN`, and the job keeps its schedule, until that run's process has gone or you run `vigil resolve`. Only one run is ever started beside an uncertain one: if that one becomes uncertain too, the job is held, as under `wait`, until the first is over.
 - **`manual`**: held until a person says the run is over, even once the evidence has settled. For dumps, loads and transfers, whose half-finished work someone should look at first.
 
 This dump finished on its own at 17:09:55 (`status = succeeded` in its state file). Under `manual`, the job stayed held:

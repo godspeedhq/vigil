@@ -231,6 +231,7 @@ function Invoke-VigilSupervisor {
         ReloadFailed = 0; Valid = ''; ValidSha = ''; ActiveSha = ''; First = $false; Parsed = $null; Records = $null; Index = $null; Report = @()
         HostName = $env:COMPUTERNAME.ToLowerInvariant(); Boot = Get-VigilBootId
         Raised = New-Object 'System.Collections.Generic.HashSet[string]'; RaisedLast = $null
+        TooSaid = New-Object 'System.Collections.Generic.HashSet[string]'
     }
     $shell = (Get-Process -Id $PID).Path
 
@@ -349,8 +350,19 @@ function Invoke-VigilSupervisor {
         if ($sv.Mode -cne 'fetch') { return $true }
         $asum = ''
         try { $asum = Get-VigilFileSha (Join-Path $sv.State 'config.active') } catch { }
-        if ($asum -ceq $sv.ActSum) { return $true }
+        # The same record as at the last tick. The stored copy it names is
+        # looked at all the same: it can be damaged after it was loaded, and
+        # every worker reads it (16.5, backlog 83). One that is no longer
+        # what was loaded is read again below, where it is checked against
+        # its name.
+        if ($asum -ceq $sv.ActSum) {
+            if (-not $sv.Active -or -not $sv.ActiveSha) { return $true }
+            $now = ''
+            try { $now = Get-VigilFileSha $sv.Active.Config } catch { }
+            if ($now -ceq $sv.ActiveSha) { return $true }
+        }
         $sv.ActSum = $asum
+        $sv.Why = ''
         $active = Read-VigilActive -Root $sv.Root -State $sv.State
         $damaged = $Script:VigilActiveDamaged
         $ok = $false
@@ -392,6 +404,7 @@ function Invoke-VigilSupervisor {
             $said = ''
             if ($damaged) {
                 $sv.ActSum = '-'
+                $sv.Why = $damaged.Why
                 $key = "$($sv.Sum) $($damaged.Config) $($damaged.Why)"
                 if ($sv.Damaged -ceq $key) { return $true }
                 $sv.Damaged = $key
@@ -513,11 +526,14 @@ function Invoke-VigilSupervisor {
     # outcome, an unreadable state file is put back, and the caller keeps
     # the run's token, marker and events, so the next tick finds the same
     # evidence and concludes it again (backlog 82).
+    # With -Apart, the run was set aside (11.4): the state file is a later
+    # run's by now, and is neither written nor quarantined; the rest is
+    # the same.
     $record = {
-        param([string]$Job, [string]$RunId, [string]$Conclusion, $St, $Spool, [string]$Why)
+        param([string]$Job, [string]$RunId, [string]$Conclusion, $St, $Spool, [string]$Why, [switch]$Apart)
         $path = Join-Path $sv.State "jobs\$Job.state"
         $quarantined = ''
-        if ($St.Kind -ceq 'unreadable') {
+        if (-not $Apart -and $St.Kind -ceq 'unreadable') {
             $q = Join-Path $sv.State 'quarantine'
             try {
                 [void](New-Item -ItemType Directory -Force -Path $q)
@@ -549,7 +565,7 @@ function Invoke-VigilSupervisor {
         $fields.ended_epoch = $sv.Epoch
         try {
             [void](New-Item -ItemType Directory -Force -Path (Join-Path $sv.State 'jobs'))
-            Write-VigilStateFile -Path $path -Fields $fields
+            if (-not $Apart) { Write-VigilStateFile -Path $path -Fields $fields }
         }
         catch {
             if ($quarantined) { try { [System.IO.File]::Move($quarantined, $path) } catch { } }
@@ -589,11 +605,74 @@ function Invoke-VigilSupervisor {
 
     # A job's recovery record (11.4). Not written, the hold is still made,
     # from the evidence, at every tick: only what the record keeps between
-    # ticks is lost (first_seen).
+    # ticks is lost (first_seen). Returns whether it was written: under
+    # replace, nothing is started beside a run with no record.
     $recWrite = {
         param([string]$Job, [string]$RunId, [string]$Conclusion, [string]$Reason, [string]$Policy, $Rec)
-        try { Write-VigilRecoveryRecord $sv.State $Job $RunId $Conclusion $Reason $Policy $Rec $sv.Epoch }
+        try { Write-VigilRecoveryRecord $sv.State $Job $RunId $Conclusion $Reason $Policy $Rec $sv.Epoch; return $true }
         catch { & $log 'WARN' "job ${Job}: its recovery record could not be written (a full disk?): $(Join-Path $sv.State "recovery\$Job.recovery")" }
+        return $false
+    }
+
+    # A run was uncertain, and under on_uncertain = replace a run has been
+    # started beside it since (11.4): it is set aside. The job's state file
+    # is the later run's, so nothing of this one is derived again: it stays
+    # uncertain, and is reported at every tick, for as long as its token is
+    # held or a process carries its run id, or either cannot be told. Then
+    # it is over, and is concluded without the state file. vigil resolve
+    # concludes it sooner. Nothing is killed. $Rec is its record and $St the
+    # job's state, as just read. Returns $true while it stays set aside,
+    # $false once it has been concluded.
+    $asideRun = {
+        param([string]$Job, [string]$RunId, $Rec, $St)
+        $token = Join-Path $sv.State "locks\$Job.$RunId.token"
+        $over = ''
+        if ($Rec.ResolvedAt) { $over = 'resolved' }
+        elseif ((Test-VigilFileHeld $token) -ceq 'no' -and (Test-VigilRunProcess $RunId) -ceq 'no') { $over = 'evidence' }
+        # The state file can still be this run's for a moment: the run
+        # started beside it has not written its own yet. Nothing is
+        # concluded then, or the conclusion and that run's first write would
+        # cross in the one file: the next tick finds the later run's state,
+        # or, that run never having started, this one as the job's latest
+        # again.
+        if ($St.Kind -ceq 'running' -and $St.RunId -ceq $RunId) { $over = '' }
+        if (-not $over) {
+            [void](& $recWrite $Job $RunId 'uncertain' $Rec.Reason 'replace' $Rec)
+            $sv.Uncertain.Add("${Job}: $($Rec.Reason)")
+            & $event $Job 'uncertain' '1' 'gauge'
+            [void]$sv.Replacing.Add($Job)
+            return $true
+        }
+        $spool = Find-VigilSpoolOutcome $sv.Spool $Job $RunId
+        $marker = Join-Path $sv.State "locks\$Job.$RunId.timeout"
+        if ($St.Kind -ceq 'final' -and $St.RunId -ceq $RunId) { $how = $St.Status }
+        elseif (-not [System.IO.File]::Exists($token)) {
+            # A worker removes its token as the last thing it does (4.3):
+            # this one ended its run itself, and counted it in its own
+            # events. It did not write its state over the later run's (12.3).
+            $how = 'ended by its worker'
+        }
+        # Its token is still there, so its events are too (4.5).
+        elseif ($spool.Found) { $how = "$($spool.Outcome), by its events" }
+        else {
+            # No outcome anywhere: crashed, or timed out, counted and said
+            # as for any run, and not written.
+            $how = if ([System.IO.File]::Exists($marker)) { 'timed out' } else { 'crashed' }
+            [void](& $record $Job $RunId 'crashed' $St $spool '' -Apart)
+        }
+        # A process still alive holds its token, which cannot be deleted
+        # then: marked concluded instead, as vigil resolve's is, and deleted
+        # with its mark once let go.
+        if ([System.IO.File]::Exists($token)) {
+            try { [System.IO.File]::Delete($token) }
+            catch { try { [System.IO.File]::WriteAllText(($token -replace '\.token$', '.resolved'), '') } catch { } }
+        }
+        foreach ($f in @($marker, (Join-Path $sv.State "recovery\$Job.recovery"), (Join-Path $sv.State "recovery\$Job.resolved"))) {
+            if ([System.IO.File]::Exists($f)) { try { [System.IO.File]::Delete($f) } catch { } }
+        }
+        if ($over -ceq 'resolved') { & $log 'INFO' "job ${Job}: uncertain run $RunId concluded, resolved by $($Rec.ResolvedBy)" }
+        else { & $log 'INFO' "job ${Job}: uncertain run $RunId is over ($how); the job's runs are no longer possible duplicates" }
+        return $false
     }
 
     # Accounts for a job's latest run (11.3). Returns @{ Active; State; Held },
@@ -601,7 +680,14 @@ function Invoke-VigilSupervisor {
     $account = {
         param([string]$Job)
         $locks = Join-Path $sv.State 'locks'
-        $launch = $null; $token = $null
+        $launch = $null; $token = $null; $own = $null
+        # A run that was uncertain under on_uncertain = replace, and beside
+        # which another has been started since, is not the job's latest run
+        # any more: it is set aside (11.4), accounted for apart, and its
+        # token is not the one looked at here.
+        $rec = Read-VigilRecoveryRecord $sv.State $Job
+        $aside = ''
+        if ($rec.Policy -ceq 'replace' -and $rec.Conclusion -ceq 'uncertain') { $aside = $rec.RunId }
         if ([System.IO.Directory]::Exists($locks)) {
             $launch = @([System.IO.Directory]::GetFiles($locks, "$Job.*.launch"))[0]
             foreach ($t in [System.IO.Directory]::GetFiles($locks, "$Job.*.token")) {
@@ -613,10 +699,25 @@ function Invoke-VigilSupervisor {
                     try { [System.IO.File]::Delete($t); [System.IO.File]::Delete($done) } catch { }
                     continue
                 }
+                if ($aside -and [System.IO.Path]::GetFileName($t) -ceq "$Job.$aside.token") { $own = $t; continue }
                 if (-not $token) { $token = $t }
             }
         }
         $st = Read-VigilRunState (Join-Path $sv.State "jobs\$Job.state")
+        if ($aside) {
+            # A later run is there when the job has a launch record or a
+            # token of another run, or its state file names another.
+            if (($launch -and [System.IO.Path]::GetFileName($launch) -cne "$Job.$aside.launch") -or $token -or
+                (($st.Kind -ceq 'running' -or $st.Kind -ceq 'final') -and $st.RunId -cne $aside)) {
+                if (-not (& $asideRun $Job $aside $rec $st)) { $aside = '' }
+            }
+            else {
+                # No run since: it is still the job's latest, and looked at
+                # as one.
+                if ($own) { $token = $own }
+                $aside = ''
+            }
+        }
         $lstate = 'none'; $tstate = 'none'; $boot = 'same'; $proc = '-'; $rid = ''
         if ($launch) {
             $rid = [System.IO.Path]::GetFileName($launch).Substring($Job.Length + 1) -replace '\.launch$', ''
@@ -682,7 +783,21 @@ function Invoke-VigilSupervisor {
         # vigil resolve.
         $recPath = Join-Path $sv.State "recovery\$Job.recovery"
         $rec = Read-VigilRecoveryRecord $sv.State $Job
+        # The record of a run set aside is that run's, not this one's.
+        if ($aside) { $rec = @{ RunId = ''; Conclusion = ''; Reason = ''; First = ''; Policy = ''; ResolvedBy = ''; ResolvedAt = '' } }
         $hold = $false
+        if ($c -ceq 'uncertain' -and $aside) {
+            # One run is started beside an uncertain one, never a third
+            # beside two: this one holds the job, as wait does, until the
+            # run set aside is over or resolved (11.4). The record stays
+            # that run's, so this hold is made from the evidence at every
+            # tick, and said once by each supervisor process.
+            if ($sv.TooSaid.Add("$Job.$rid")) {
+                & $log 'WARN' "job ${Job}: run $rid is uncertain too ($reason), while run $aside, replaced before it, still is: the job is held until that one is over or resolved (on_uncertain = replace starts one run beside an uncertain one, not a third)"
+            }
+            $sv.Uncertain.Add("${Job}: run $rid is uncertain too ($reason); held until run $aside, replaced before it, is over or resolved")
+            return @{ Active = 'running'; State = $st; Held = $true }
+        }
         if ($c -ceq 'uncertain') {
             if ($rec.ResolvedAt -and $rec.RunId -ceq $rid) {
                 # An operator confirmed the run is over. Nothing is killed.
@@ -708,11 +823,14 @@ function Invoke-VigilSupervisor {
             foreach ($row in (Get-VigilEffectiveJob -Index $sv.Index -Id $Job)) { if ($row.Key -ceq 'on_uncertain') { $policy = $row.Value } }
             if ($rec.RunId -cne $rid) { $rec.First = '' }
             if (-not $rec.First) { & $log 'WARN' "job ${Job}: run $rid is uncertain ($reason); holding it, killing nothing (on_uncertain = $policy)" }
-            & $recWrite $Job $rid 'uncertain' $reason $policy $rec
+            $recorded = & $recWrite $Job $rid 'uncertain' $reason $policy $rec
             $sv.Uncertain.Add("${Job}: $reason")
             & $event $Job 'uncertain' '1' 'gauge'
-            if ($policy -ceq 'replace') { [void]$sv.Replacing.Add($Job) } else { $active = 'running' }
-            return @{ Active = $active; State = $st; Held = ($policy -cne 'replace') }
+            # Not recorded, not replaced (21): once a run has been started
+            # beside this one, the record is all that tells the two apart.
+            $replace = $policy -ceq 'replace' -and $recorded
+            if ($replace) { [void]$sv.Replacing.Add($Job) } else { $active = 'running' }
+            return @{ Active = $active; State = $st; Held = (-not $replace) }
         }
         if ($rec.RunId) {
             if ($rec.Policy -ceq 'manual' -and -not $rec.ResolvedAt) {
@@ -776,7 +894,7 @@ function Invoke-VigilSupervisor {
         $held = $false
         if ($hold) {
             if ($c -cne 'alive' -and $c -cne 'launching') {
-                & $recWrite $Job $rec.RunId $c $rec.Reason 'manual' $rec
+                [void](& $recWrite $Job $rec.RunId $c $rec.Reason 'manual' $rec)
                 $held = $true
             }
             $active = 'running'
@@ -1434,7 +1552,10 @@ function Invoke-VigilSupervisor {
             if ($sv.ReloadFailed) { [void]$sb.Append("`r`nCONFIGURATION REJECTED - the last valid configuration is active`r`n") }
             if ($sv.Mode -ceq 'fetch') {
                 [void]$sb.Append("`r`nSOURCES`r`n")
-                if ($sv.Waiting) { [void]$sb.Append("  waiting for the first fetch`r`n") }
+                # A configuration was active, and its stored copy cannot
+                # be used: not a first fetch, and said as what it is.
+                if ($sv.Waiting -and $sv.Why) { [void]$sb.Append("  waiting for a fetch: the stored configuration is $($sv.Why)`r`n") }
+                elseif ($sv.Waiting) { [void]$sb.Append("  waiting for the first fetch`r`n") }
                 elseif ($sv.First) { [void]$sb.Append("  waiting for the first fetch: the last valid configuration stays active`r`n") }
                 else { [void]$sb.Append("  revision $($sv.Revision) ($($sv.Active.Origin))`r`n") }
                 $fst = Join-Path $sv.State 'jobs\vigil_fetch.state'

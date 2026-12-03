@@ -600,6 +600,20 @@ function Write-VigilJobLines {
     finally { $reader.Dispose() }
 }
 
+# Whether a configuration that a launch record names can be used as it is.
+# A stored copy of a fetched configuration (state\configs\<its
+# SHA-256>.config, 16.5) is checked against its name, as the supervisor
+# checked it when it loaded it: it may have been damaged since. Any other
+# file has no name to be checked against.
+function Test-VigilLaunchConfig {
+    param([string]$Path)
+    $name = [System.IO.Path]::GetFileName($Path)
+    if ($name -cnotmatch '^([0-9a-f]{64})\.config$') { return $true }
+    $sha = $Matches[1]
+    if ([System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName($Path)) -cne 'configs') { return $true }
+    return (Test-VigilStoredConfig -Path $Path -Sha $sha)
+}
+
 # Loads the configuration and resolves the directories. Returns @{ Error }
 # or the context the worker needs.
 # A run uses the configuration its launch record names (4.3): the last
@@ -651,9 +665,19 @@ function Get-VigilWorkerContext {
         }
         if ($fetch) {
             $active = Read-VigilActive -Root $Root -State $state
-            if (-not $active) { return @{ Error = 'no configuration is active yet: the supervisor fetches it from its sources' } }
+            if (-not $active) {
+                $d = $Script:VigilActiveDamaged
+                if ($d) { return @{ Error = "the stored configuration $($d.Config) is $($d.Why): nothing of it runs until a fetch has written it again" } }
+                return @{ Error = 'no configuration is active yet: the supervisor fetches it from its sources' }
+            }
             $config = $active.Config
         }
+    }
+    elseif ($fetch -and -not (Test-VigilLaunchConfig -Path $config)) {
+        # The supervisor loaded this copy, and it has been damaged since
+        # (16.5): a run is never made from a configuration that is not the
+        # one that was activated.
+        return @{ Error = "the stored configuration $config is damaged (its content does not match its name): nothing of it runs until a fetch has written it again" }
     }
     if ($config) {
         # The digest is of the bytes parsed, read once: a file replaced
@@ -896,7 +920,8 @@ function Invoke-VigilWorker {
     $logLines = New-Object System.Text.StringBuilder
     # The run goes on when its state cannot be written (a full disk): its
     # token still says it is alive, and its events and log say how it ended.
-    try { Write-VigilStateFile -Path $statePath -Fields $state }
+    $stateWritten = $false
+    try { Write-VigilStateFile -Path $statePath -Fields $state; $stateWritten = $true }
     catch { [void]$logLines.Append("$($now.Iso) $RunId state not written (a full disk?): the run goes on, held by its token`r`n") }
     [void]$logLines.Append("$($now.Iso) $RunId run start`r`n")
     [System.IO.File]::AppendAllText($log, $logLines.ToString())
@@ -975,7 +1000,7 @@ function Invoke-VigilWorker {
             try { $state.job_name = "$($p.ProcessName).exe" } catch { $state.job_name = [System.IO.Path]::GetFileName($cmd.Program) }
             try { $state.job_start = ConvertTo-VigilEpoch $p.StartTime } catch { $state.job_start = '' }
             # Not written, the job is still waited for, as worker.sh waits.
-            try { Write-VigilStateFile -Path $statePath -Fields $state } catch { }
+            try { Write-VigilStateFile -Path $statePath -Fields $state; $stateWritten = $true } catch { }
             $p.WaitForExit()
             try { $jobCpu = $p.TotalProcessorTime.TotalSeconds } catch { }
             try { $outTask.Wait(); $errTask.Wait() }
@@ -1026,7 +1051,23 @@ function Invoke-VigilWorker {
     # says running, and the supervisor takes the outcome from the spool
     # file, under this run's id (11.3).
     $stateLost = $false
-    try { Write-VigilStateFile -Path $statePath -Fields $state } catch { $stateLost = $true }
+    # A later run has the state file: this one was taken for uncertain and
+    # replaced (11.4), or concluded by vigil resolve, and its worker lived
+    # on. The file is that run's now, with the deadline it is held to, and is
+    # left alone: this run's outcome is in its events and in its log. A file
+    # that is missing or cannot be read names no run, and is written. Only a
+    # run that has written the file can tell: one whose every write failed
+    # finds the run before it there.
+    $stateTaken = $false
+    if ($stateWritten) {
+        try {
+            foreach ($l in [System.IO.File]::ReadAllLines($statePath)) {
+                if ($l -cmatch '^run_id += (.*)$') { $stateTaken = $Matches[1].Trim() -cne $RunId -and $Matches[1].Trim() -cne '' }
+            }
+        }
+        catch { $stateTaken = $false }
+    }
+    if (-not $stateTaken) { try { Write-VigilStateFile -Path $statePath -Fields $state } catch { $stateLost = $true } }
     Invoke-VigilFault 'worker.after_state'
     # The job log (13.1): its output, then how it ended.
     $writer = New-Object System.IO.StreamWriter($log, $true, (New-Object System.Text.UTF8Encoding $false))
@@ -1034,6 +1075,7 @@ function Invoke-VigilWorker {
         Write-VigilJobLines -Path $out -Encoding (New-Object System.Text.UTF8Encoding $false) -Prefix "$($now.Iso) $RunId out" -Writer $writer
         Write-VigilJobLines -Path $rawErr -Encoding $errEncoding -Prefix "$($now.Iso) $RunId err" -Writer $writer
         if ($stateLost) { $writer.Write("$($now.Iso) $RunId final state not written (a full disk?): the outcome is in the spool file`r`n") }
+        if ($stateTaken) { $writer.Write("$($now.Iso) $RunId final state not written: the job's state file is a later run's (11.4); the outcome is in the spool file`r`n") }
         $cpu = ", cpu $($state.cpu_seconds)s"
         if ($reason) { $writer.Write("$($now.Iso) $RunId run end $outcome ($reason) in ${duration}s$cpu`r`n") }
         else { $writer.Write("$($now.Iso) $RunId run end $outcome in ${duration}s$cpu`r`n") }

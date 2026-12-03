@@ -26,7 +26,10 @@
 # jobs.log, its events) is that step's alone, and the tick goes on; a run
 # whose outcome cannot be written is not concluded, and keeps its token
 # and its events; two launchers of one job never start two runs; and the
-# spool stays bounded while the configuration waits for its first fetch.
+# spool stays bounded while the configuration waits for its first fetch;
+# then what fixing those found (backlog 83; 22.4 tests 39 and 40): nothing
+# is started beside an uncertain run whose record cannot be written, and a
+# program that reads the supervisor's lock file is not another supervisor.
 #
 # Exit code: 0 all passed, 1 any failed.
 
@@ -961,8 +964,71 @@ printf '' > "$vroot/spool/incoming/$((e - 7400))-vigil_supervisor.events"
 vtick
 check 'max_age = 0s: nothing is too old' 1 "$(ls "$vroot/spool/incoming" | grep -c "^$((e - 7400))-")"
 
+# --- What fixing those found (backlog 83) ----------------------------------
+printf 'A run is not replaced while its record cannot be written (backlog 83)\n'
+# Under on_uncertain = replace a run is started beside an uncertain one, and
+# takes the job's state file: from then on the recovery record is all that
+# tells the uncertain run from the job's latest. So nothing is started
+# beside a run whose record could not be written (21). x's run is alive (a
+# process holds its token) and past its deadline, with a job process that is
+# not provably its own.
+vnew 1s
+printf 'sleep 1\n' > "$vroot/scripts/quick.sh"
+printf '\n[job.x]\nfile = scripts/quick.sh\nrun_every = 2s\non_uncertain = replace\n' >> "$vcfg"
+mkdir -p "$vroot/state/jobs" "$vroot/state/locks"
+vboot=$(. "$repo/app/lib/posix/config.sh"; . "$repo/app/lib/posix/worker.sh"; _vigil_wk_boot_id; printf '%s' "$_vw_boot")
+sleep 300 &
+vunrelated=$!
+xrid=20260101T000000Z-9-x
+: > "$vroot/state/locks/x.$xrid.token"
+( exec 9< "$vroot/state/locks/x.$xrid.token"; exec sleep 300 ) &
+vholder=$!
+printf '[state]\nschema_version = 1\njob = x\nrun_id = %s\nstatus = running\nboot_id = %s\nstarted_epoch = %s\ndeadline_epoch = 1\njob_pid = %s\njob_name = sleep\n' \
+    "$xrid" "$vboot" "$(date '+%s')" "$vunrelated" > "$vroot/state/jobs/x.state"
+vrefuse '*/recovery/x.recovery'
+vtick; sleep 3; vtick; sleep 3; vtick
+check 'a recovery record that cannot be written: it is said' yes "$([ "$(vsaid 'job x: its recovery record could not be written')" -ge 1 ] && echo yes || echo no)"
+check 'and no run is started beside the uncertain one' 0 "$(vstarted x)"
+check 'the job is held, and listed as uncertain' yes "$(grep -q '^  x: past max_runtime' "$vjobs" && echo yes || echo no)"
+vallow
+sleep 3; vtick; sleep 3; vtick
+check 'once it can be written, a run is started beside it' yes "$([ "$(vsaid 'job x: run .* started beside an uncertain run')" -ge 1 ] && echo yes || echo no)"
+check 'and the record names the uncertain run' "$xrid" "$(state_value "$vroot/state/recovery/x.recovery" run_id)"
+kill "$vholder" "$vunrelated" 2> /dev/null
+wait "$vholder" "$vunrelated" 2> /dev/null
+
 unset VIGIL_TEST_WRITE_FAIL
 rm -f "$vfail"
+
+printf 'A reader of the lock file is not another supervisor (backlog 83)\n'
+# A supervisor that starts looks for another process that has
+# state/supervisor.lock open (12.4). A program that reads the file has it
+# open too, for a moment: an indexer, a backup, a virus scanner. Spotlight
+# does when the file is new, and a supervisor starting at that moment took
+# it for another supervisor, and exited. Only a process that has the lock
+# open for writing, as a supervisor does, holds it.
+vnew 1s
+vtick
+( exec 7< "$vroot/state/supervisor.lock"; exec sleep 60 ) &
+vreader=$!
+sleep 1
+check 'the lock file is there, and a process is reading it' yes "$([ -f "$vroot/state/supervisor.lock" ] && kill -0 "$vreader" 2> /dev/null && echo yes || echo no)"
+vv supervise --once > "$vroot/once.err" 2>&1
+check 'a supervisor starts all the same' 0 "$?"
+check 'and does not take the reader for another supervisor' 0 "$(grep -c 'another supervisor owns' "$vroot/once.err")"
+kill "$vreader" 2> /dev/null
+wait "$vreader" 2> /dev/null
+( exec 7>> "$vroot/state/supervisor.lock"; exec sleep 60 ) &
+vwriter=$!
+sleep 1
+vv supervise --once > "$vroot/once.err" 2>&1
+check 'a process that has the lock open for writing is taken for one' 1 "$?"
+check 'and it is said' 1 "$(grep -c 'another supervisor owns' "$vroot/once.err")"
+kill "$vwriter" 2> /dev/null
+wait "$vwriter" 2> /dev/null
+sleep 1
+vv supervise --once > "$vroot/once.err" 2>&1
+check 'once it has gone, a supervisor starts again' 0 "$?"
 
 # Let a sender started by the last tick finish before cleaning up.
 sleep 3
