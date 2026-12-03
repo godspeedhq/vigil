@@ -683,6 +683,7 @@ and `file_missing` goes back to `0`. `vigil precheck` reports a missing file bef
 | A job is removed while it runs | Still holds the run to its `max_runtime` and records how it ended; never starts it again | Nothing |
 | A metrics backend is down | Keeps the events in the spool and retries, backing off; drops events only once the spool reaches `[spool] max_mb`, and counts every drop | Fix the backend |
 | The disk Vigil writes to is full | Says which file it could not write, in the supervisor's log while that can still be written, and keeps ticking: running jobs are still held to their `max_runtime`. A job whose slot it cannot record is not started until it can be. A run whose outcome it cannot record is not recorded wrongly: the job is held under `UNCERTAIN`, with its events kept, until it can be | Free space. Nothing needs repairing afterwards |
+| The stored copy of a fetched configuration is damaged or gone (a power cut can leave a file just written empty) | Loads nothing from it and starts nothing from it. Says which copy in the supervisor's log, shows `waiting for a fetch: the stored configuration is damaged` in `jobs.log`, and `vigil run` and `vigil precheck` say the same. Fetches it again at once | Nothing, if the source can be reached: the fetch writes the copy again. If it can't, that is what to fix |
 
 ---
 

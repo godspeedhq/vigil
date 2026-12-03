@@ -322,9 +322,10 @@ $locks = Join-Path $root 'state\locks'
 $recovery = Join-Path $root 'state\recovery'
 [void](New-Item -ItemType Directory -Force -Path (Join-Path $root 'config'), (Join-Path $root 'scripts'), (Join-Path $root 'state\jobs'), $locks)
 Set-Content -LiteralPath (Join-Path $root 'scripts\quick.cmd') -Value @('@echo off', 'ping -n 2 127.0.0.1 >nul')
-# g's script: its first run takes twelve seconds, and the ones after it one.
+# g's script: its first run takes three quarters of a minute, and the ones
+# after it a second. Long enough for a slow machine to tick while it runs.
 Set-Content -LiteralPath (Join-Path $root 'scripts\first.cmd') -Value @('@echo off', "if exist `"$root\g.first`" (", '  ping -n 2 127.0.0.1 >nul', '  exit /b 0', ')',
-    "echo x>`"$root\g.first`"", 'ping -n 13 127.0.0.1 >nul', 'echo metric first 1')
+    "echo x>`"$root\g.first`"", 'ping -n 46 127.0.0.1 >nul', 'echo metric first 1')
 Set-Content -LiteralPath (Join-Path $root 'config\vigil.config') -Value @"
 [scheduler]
 tick = 1s
@@ -543,7 +544,7 @@ Test-Equal 'l: released after resolve' 'False' "$(Test-Path -LiteralPath (Join-P
 # the deadline that run is held to, so the worker leaves it alone (12.3):
 # its outcome is in its events and its log. Its token going tells the
 # supervisor it ended, and nothing is counted crashed.
-for ($i = 0; $i -lt 120 -and (Test-Path -LiteralPath (Join-Path $locks "g.$g1.token")); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath (Join-Path $locks "g.$g1.token")); $i++) { Start-Sleep -Milliseconds 500 }
 Invoke-TickAlone
 # The job's log may be open for writing by a later run's worker.
 $gLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\g') -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
