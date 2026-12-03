@@ -203,16 +203,25 @@ $spawner = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$(Join-Path 
 $sstart = ConvertTo-VigilEpoch $spawner.StartTime
 # What it started, by its pid, which stays its own while it is held open here.
 $started = { @([VigilNative]::Processes() | Where-Object { $_[1] -eq $spawner.Id } | ForEach-Object { Get-Process -Id $_[0] -ErrorAction SilentlyContinue } | Where-Object { $_.ProcessName -ieq 'PING' }) }
-for ($i = 0; $i -lt 600 -and @([VigilNative]::Processes() | Where-Object { $_[1] -eq $spawner.Id }).Count -lt 60; $i++) { Start-Sleep -Milliseconds 50 }
-Stop-VigilProcessTree $spawner.Id -Started $sstart
-$sreport = $Script:VigilKillReport
-$sgone = $spawner.WaitForExit(5000)
-Start-Sleep -Seconds 2
-$left = & $started
-Test-Equal 'a tree still growing while it is read is ended whole: its root, and all it started' 'True|0|' "$sgone|$($left.Count)|$sreport"
-# Whatever is left is this test's own: started by the process it started.
-foreach ($l in $left) { try { $l.Kill() } catch { } }
-if (-not $sgone) { try { $spawner.Kill() } catch { } }
+$sgone = $false
+$left = @()
+try {
+    for ($i = 0; $i -lt 600 -and @([VigilNative]::Processes() | Where-Object { $_[1] -eq $spawner.Id }).Count -lt 60; $i++) { Start-Sleep -Milliseconds 50 }
+    # Ended while it is at it, or the check shows nothing: not yet all 400.
+    $sbefore = @([VigilNative]::Processes() | Where-Object { $_[1] -eq $spawner.Id }).Count
+    Stop-VigilProcessTree $spawner.Id -Started $sstart
+    $sreport = $Script:VigilKillReport
+    $sgone = $spawner.WaitForExit(5000)
+    Start-Sleep -Seconds 2
+    $left = & $started
+    Test-Equal 'a tree still growing while it is read is ended whole: its root, and all it started' 'True|True|0|' "$($sbefore -ge 60 -and $sbefore -lt 400)|$sgone|$($left.Count)|$sreport"
+}
+catch { Test-Equal 'a tree still growing while it is read is ended whole: its root, and all it started' 'ended' "it threw: $($_.Exception.Message)" }
+finally {
+    # Whatever is left is this test's own: started by the process it started.
+    foreach ($l in @(& $started)) { try { $l.Kill() } catch { } }
+    if (-not $sgone) { try { $spawner.Kill() } catch { } }
+}
 
 Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
 Write-Host "$($script:pass) passed, $($script:fail) failed"

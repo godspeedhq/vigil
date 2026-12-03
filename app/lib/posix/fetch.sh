@@ -195,10 +195,13 @@ _vigil_fetch_first() {
 # went into it, and in the cache, for good (backlog 84). Where rm -rf could
 # not remove the tree, its owner is given the right to write to all of it,
 # and it is removed then. No link is followed: a copy holds what links point
-# to, never a link. Returns 1 when something of it is left.
+# to, never a link, and where $1 is itself a link that could not be removed
+# (vigil uninstall, of a root that is one), what it points to is left as it
+# is: chmod -R follows a link it is given. Returns 1 when something of it is
+# left.
 _vigil_fetch_rmtree() {
     rm -rf "$1" 2>/dev/null && return 0
-    chmod -R u+w "$1" 2>/dev/null
+    [ -L "$1" ] || chmod -R u+w "$1" 2>/dev/null
     rm -rf "$1"
 }
 
@@ -440,6 +443,11 @@ _vigil_fetch_local() {
         _vf_why="cannot copy $dir: $_vf_line"
         return 1
     fi
+    # The copy has its source's mode, and a directory its owner may not
+    # write to cannot be moved to another place: the copy of a source that
+    # is one (chmod -R a-w) was never put in the cache, and its scripts were
+    # "not found" (backlog 84). The copy's own directory is the fetcher's.
+    chmod u+w "$tree" 2>/dev/null
     digest=$(
         cd "$tree" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
             printf '%s %s\n' "$(_vigil_fetch_digest < "$f")" "$f"

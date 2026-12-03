@@ -1237,29 +1237,40 @@ Write-Host 'Two ticks in one second: the events of the first are not written ove
 # so the spool stays as the ticks leave it. The tick starts a fetcher, whose
 # source is not there: its own events, a failure counted, are named by its
 # second in the same way, and that name is taken too.
-New-VRoot 'second' '1s'
-[void](Invoke-Once)
-[System.IO.File]::WriteAllText((Join-Path $root 'state\config.fetched'), '')
-Add-VConfig "`n[source.extra]`ntype = local`npath = $root\nowhere`n`n[job.fromsource]`nsource = extra`nfile = check.cmd`nrun_every = 1h`n"
-$xin = Join-Path $root 'spool\incoming'
-[void](New-Item -ItemType Directory -Force -Path $xin)
-$xe = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-foreach ($s in $xe..($xe + 300)) {
-    foreach ($who in 'vigil_supervisor', 'vigil_fetch') { [System.IO.File]::WriteAllText((Join-Path $xin "$s-$who.events"), "$s vigil.heartbeat 1 gauge instance=v`n") }
-}
-[void](Invoke-Once)
-# The fetcher the tick started has ended.
-Wait-Until { (Get-VLocks 'vigil_fetch.*') -eq 0 } 240
-$xjobs = Join-Path $root 'logs\supervisor\jobs.log'
-Test-Equal 'waiting for the first fetch, and no sender' 'True|False' "$((Test-Path -LiteralPath $xjobs) -and ([System.IO.File]::ReadAllText($xjobs) -match '(?m)^  waiting for the first fetch\r?$'))|$((Get-VLocks 'vigil_sender.*') -gt 0 -or (Test-Path -LiteralPath (Join-Path $root 'state\jobs\vigil_sender.state')))"
-foreach ($who in 'vigil_supervisor', 'vigil_fetch') {
-    $xwhole = @($xe..($xe + 300) | Where-Object { $f = Join-Path $xin "$_-$who.events"; (Test-Path -LiteralPath $f) -and ([System.IO.File]::ReadAllText($f) -ceq "$_ vigil.heartbeat 1 gauge instance=v`n") }).Count
-    Test-Equal "${who}: every file that was there is as it was" '301' "$xwhole"
-    # Its own: the one file of that name that was not there before.
-    $xown = @(Get-ChildItem -LiteralPath $xin -Filter "*-$who.events" | Where-Object { $n = [long]($_.Name -replace '-.*$', ''); $n -lt $xe -or $n -gt ($xe + 300) })
-    Test-Equal "${who}: it wrote a file of its own" '1' "$($xown.Count)"
-    $xstamp = if ($xown.Count -eq 1) { [long](([System.IO.File]::ReadAllLines($xown[0].FullName) | Select-Object -First 1) -replace ' .*$', '') } else { 0 }
-    Test-Equal "${who}: and it was in one of those seconds" 'True' "$($xstamp -ge $xe -and $xstamp -le ($xe + 300))"
+# Twice: with the names taken in incoming\, where a tick leaves its file,
+# and then further on, where a sender has put it and a backend that is down
+# has not taken it yet (the supervisor's in a backend's queue, the fetcher's
+# in fanout\). A file written under such a name would be put over the one
+# queued by the next sender.
+foreach ($place in 'incoming', 'queued') {
+    New-VRoot "second-$place" '1s'
+    [void](Invoke-Once)
+    [System.IO.File]::WriteAllText((Join-Path $root 'state\config.fetched'), '')
+    Add-VConfig "`n[source.extra]`ntype = local`npath = $root\nowhere`n`n[job.fromsource]`nsource = extra`nfile = check.cmd`nrun_every = 1h`n"
+    $xin = Join-Path $root 'spool\incoming'
+    $xwas = @{ vigil_supervisor = $xin; vigil_fetch = $xin }
+    if ($place -ceq 'queued') { $xwas = @{ vigil_supervisor = (Join-Path $root 'spool\backends\gone'); vigil_fetch = (Join-Path $root 'spool\fanout') } }
+    [void](New-Item -ItemType Directory -Force -Path $xin, $xwas.vigil_supervisor, $xwas.vigil_fetch)
+    $xe = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    foreach ($s in $xe..($xe + 300)) {
+        foreach ($who in 'vigil_supervisor', 'vigil_fetch') { [System.IO.File]::WriteAllText((Join-Path $xwas[$who] "$s-$who.events"), "$s vigil.heartbeat 1 gauge instance=v`n") }
+    }
+    [void](Invoke-Once)
+    # The fetcher the tick started has ended.
+    Wait-Until { (Get-VLocks 'vigil_fetch.*') -eq 0 } 240
+    $xjobs = Join-Path $root 'logs\supervisor\jobs.log'
+    Test-Equal "${place}: waiting for the first fetch, and no sender" 'True|False' "$((Test-Path -LiteralPath $xjobs) -and ([System.IO.File]::ReadAllText($xjobs) -match '(?m)^  waiting for the first fetch\r?$'))|$((Get-VLocks 'vigil_sender.*') -gt 0 -or (Test-Path -LiteralPath (Join-Path $root 'state\jobs\vigil_sender.state')))"
+    foreach ($who in 'vigil_supervisor', 'vigil_fetch') {
+        $xdir = $xwas[$who]
+        $xwhole = @($xe..($xe + 300) | Where-Object { $f = Join-Path $xdir "$_-$who.events"; (Test-Path -LiteralPath $f) -and ([System.IO.File]::ReadAllText($f) -ceq "$_ vigil.heartbeat 1 gauge instance=v`n") }).Count
+        Test-Equal "$place, ${who}: every file that was there is as it was" '301' "$xwhole"
+        # Its own: the one file of that name in incoming\ whose second is
+        # none of those taken.
+        $xown = @(Get-ChildItem -LiteralPath $xin -Filter "*-$who.events" | Where-Object { $n = [long]($_.Name -replace '-.*$', ''); $n -lt $xe -or $n -gt ($xe + 300) })
+        Test-Equal "$place, ${who}: it wrote a file of its own, under a name that was free" '1' "$($xown.Count)"
+        $xstamp = if ($xown.Count -eq 1) { [long](([System.IO.File]::ReadAllLines($xown[0].FullName) | Select-Object -First 1) -replace ' .*$', '') } else { 0 }
+        Test-Equal "$place, ${who}: and it was in one of those seconds" 'True' "$($xstamp -ge $xe -and $xstamp -le ($xe + 300))"
+    }
 }
 
 Start-Sleep -Seconds 2

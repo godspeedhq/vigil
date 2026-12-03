@@ -90,12 +90,28 @@ _vigil_wk_put() {
 # in the same second, and each can start a fetcher in it; the first one's
 # file may still be there, with counts and with the zeros that lower a
 # gauge, which are sent once. The name is then the first second after it
-# that is free. One process writes a given name at a time, the supervisor
+# that is free. A name is taken wherever a file of it is in the spool: in
+# incoming/, or further on, in fanout/ or a backend's queue, where a sender
+# puts a file under the name it had and would put the next one over it.
+# They are looked at in the order a file moves, so one that moves meanwhile
+# is still seen. One process writes a given name at a time, the supervisor
 # under its lock and a worker under its token, so a name found free stays
 # free until it is written (backlog 84).
 _vigil_wk_own() {
-    local e=$2
-    while [ -e "$1/$e-$3.events" ]; do
+    local e=$2 spool=${1%/*} d taken
+    while :; do
+        taken=''
+        if [ -e "$1/$e-$3.events" ] || [ -e "$spool/fanout/$e-$3.events" ]; then
+            taken=1
+        else
+            for d in "$spool"/backends/*/; do
+                if [ -e "$d$e-$3.events" ]; then
+                    taken=1
+                    break
+                fi
+            done
+        fi
+        [ -n "$taken" ] || break
         e=$((e + 1))
     done
     _vw_own="$1/$e-$3.events"

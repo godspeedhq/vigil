@@ -172,14 +172,27 @@ function Write-VigilFileAtomic {
 # in the same second, and each can start a fetcher in it; the first one's
 # file may still be there, with counts and with the zeros that lower a
 # gauge, which are sent once. The name is then the first second after it
-# that is free. One process writes a given name at a time, the supervisor
+# that is free. A name is taken wherever a file of it is in the spool: in
+# incoming\, or further on, in fanout\ or a backend's queue, where a sender
+# puts a file under the name it had and would put the next one over it.
+# They are looked at in the order a file moves, so one that moves meanwhile
+# is still seen. One process writes a given name at a time, the supervisor
 # under its lock and a worker under its token, so a name found free stays
 # free until it is written (backlog 84).
 function Get-VigilOwnEventsPath {
     param([string]$Dir, [long]$Epoch, [string]$Name)
+    $spool = Split-Path -Parent $Dir
+    $backends = Join-Path $spool 'backends'
     for ($e = $Epoch; ; $e++) {
-        $path = Join-Path $Dir "$e-$Name.events"
-        if (-not [System.IO.File]::Exists($path)) { return $path }
+        $file = "$e-$Name.events"
+        if ([System.IO.File]::Exists((Join-Path $Dir $file)) -or [System.IO.File]::Exists((Join-Path $spool "fanout\$file"))) { continue }
+        $queued = $false
+        if ([System.IO.Directory]::Exists($backends)) {
+            foreach ($d in [System.IO.Directory]::GetDirectories($backends)) {
+                if ([System.IO.File]::Exists((Join-Path $d $file))) { $queued = $true; break }
+            }
+        }
+        if (-not $queued) { return (Join-Path $Dir $file) }
     }
 }
 
@@ -475,12 +488,17 @@ function Stop-VigilProcessTree {
             # ended are still held open here, so their pids are still
             # theirs, and each one's start time is kept from when it was
             # opened. What was found last may itself have started something:
-            # read until a reading finds nothing, eight times at most.
+            # read until a reading finds nothing, eight times at most. Ending
+            # a process returns before it has stopped, and one that was in
+            # the middle of starting a program finishes that first: so each
+            # reading waits, two seconds at most, for those just ended to be
+            # gone, or it could come before what they started last.
             $starts = New-Object 'System.Collections.Generic.List[DateTime]'
             $starts.Add($root.StartTime)
             $known = New-Object 'System.Collections.Generic.HashSet[int]'
             [void]$known.Add($root.Id)
             $ended = 0
+            $settled = $false
             for ($pass = 1; $pass -le 8; $pass++) {
                 $all = [VigilNative]::Processes()
                 for ($i = 0; $i -lt $tree.Count; $i++) {
@@ -504,7 +522,7 @@ function Stop-VigilProcessTree {
                         if ($c) { $c.Dispose() }
                     }
                 }
-                if ($tree.Count -eq $ended) { break }
+                if ($tree.Count -eq $ended) { $settled = $true; break }
                 # From the root down: a parent ended after its children could carry on
                 # in between, as cmd.exe runs its script's next line once ping ends.
                 # The tree is already known, so the children are still found.
@@ -512,8 +530,16 @@ function Stop-VigilProcessTree {
                     try { $tree[$i].Kill() }
                     catch { if (-not $why) { $why = "pid $($tree[$i].Id): $($_.Exception.Message)" } }
                 }
+                $until = [DateTime]::UtcNow.AddSeconds(2)
+                for ($i = $ended; $i -lt $tree.Count; $i++) {
+                    $ms = [int]($until - [DateTime]::UtcNow).TotalMilliseconds
+                    try { [void]$tree[$i].WaitForExit([Math]::Max(0, $ms)) } catch { }
+                }
                 $ended = $tree.Count
             }
+            # Eight readings, and the last one still found something: what
+            # that started is not known to be ended, and that is said.
+            if (-not $settled) { $Script:VigilKillReport = 'its tree was still growing after eight readings; what it started last may be left' }
             if ($root.WaitForExit(2000)) { return }
             if (-not $why) { $why = 'still running 2 seconds after its kill' }
         }

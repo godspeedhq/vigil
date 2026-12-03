@@ -800,7 +800,8 @@ else
     sleep 1
     fetch_only
     check "dangling link, deep in the source: the fetch fails, and names it all the same" yes "$([ "$(fetch_status)" = failed ] && fetch_reason | grep -q 'source.links: cannot copy .*pppppppp/dangling' && echo yes || echo no)"
-    check "dangling link, deep in the source: the reason keeps what cp said of it too" yes "$(fetch_reason | grep -q 'No such file or directory' && echo yes || echo no)"
+    # What cp says after the name, in whatever language it says it.
+    check "dangling link, deep in the source: the reason goes on to say why" yes "$(fetch_reason | grep -q 'pppppppp/dangling.\{8,\}' && echo yes || echo no)"
     rm -rf "$root/links/$p100"
     # A source that is itself a link to a directory is copied the same way.
     printf 'more\n' > "$root/links/more.txt"
@@ -817,11 +818,16 @@ fi
 # at each check goes when it is the entry the cache holds already, as it is
 # whenever the source has not changed. It stayed in staging, the next copy
 # went into it, and from then on the source's scripts were "not found". And
-# an entry nothing names any more was never removed.
+# an entry nothing names any more was never removed. The source's own
+# directory cannot be written to either, as after chmod -R a-w: a directory
+# like that cannot be moved to another place, so the copy was never put in
+# the cache, and the fetch said its script was "not found".
 mkdir -p "$root/fixed/sub"
 printf 'echo "metric fixed 1"\n' > "$root/fixed/fixed.sh"
 printf 'data 1\n' > "$root/fixed/sub/data.txt"
-chmod 555 "$root/fixed/sub"
+chmod 555 "$root/fixed/sub" "$root/fixed"
+# By its mode: an account that may write anywhere is not told no.
+no_write() { ls -ld "$1" 2>/dev/null | grep -q '^dr-x'; }
 fixed_entry() { sed -n 's|^script *= *fixed \([^ ]*\) .*|\1|p' "$root/state/config.active" | head -n 1; }
 {
     base_config
@@ -831,7 +837,7 @@ fixed_entry() { sed -n 's|^script *= *fixed \([^ ]*\) .*|\1|p' "$root/state/conf
 fetch_only
 f1=$(fixed_entry)
 check "read-only directory: fetched, and its script runs" 'succeeded fixed: succeeded|metric fixed 1' "$(fetch_status) $(run fixed)"
-check "read-only directory: its copy cannot be written to either" yes "$([ -d "$root/cache/fixed/$f1/sub" ] && [ ! -w "$root/cache/fixed/$f1/sub" ] && echo yes || echo no)"
+check "read-only directory: its copy cannot be written to either" yes "$(no_write "$root/cache/fixed/$f1/sub" && echo yes || echo no)"
 sleep 1
 fetch_only
 check "read-only directory: the next check, of a source that has not changed, succeeds" succeeded "$(fetch_status)"
@@ -849,7 +855,7 @@ for n in 2 3; do
     fetch_only
 done
 check "read-only directory: an entry nothing names any more is removed" 'succeeded yes no' "$(fetch_status) $([ "$(fixed_entry)" != "$f1" ] && echo yes || echo no) $([ -e "$root/cache/fixed/$f1" ] && echo yes || echo no)"
-chmod 755 "$root/fixed/sub"
+chmod 755 "$root/fixed" "$root/fixed/sub"
 
 # Forgetting a source leaves a run in progress its files (16.5): the cache
 # of a source taken out of the configuration stays while any run is in
