@@ -891,6 +891,58 @@ check "forgotten source: the run in progress keeps its files" 'slow: succeeded|m
 fetch_only
 check "forgotten source: forgotten by a later fetch, with its cache" 'no no' "$(yes_no test -e "$root/cache/slow") $(yes_no test -e "$root/state/sources/slow.state")"
 
+# A forgotten source whose cache cannot be removed at that moment (backlog
+# 85). The source's state went first, and it is all that still names the
+# source: no later fetch tried again, and the cache stayed. The cache goes
+# first now, and the state only once it has. Here nothing can be taken out
+# of cache/ during one fetch; its staging folder is made beforehand, since
+# that fetch could not make it. An account that may write anywhere is not
+# told no, and has nothing to show.
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$root/stuck"
+    printf 'echo "metric stuck 1"\n' > "$root/stuck/stuck.sh"
+    {
+        kept_config
+        printf '\n[source.stuck]\ntype = local\npath = stuck\n\n[job.stuck]\nsource    = stuck\nfile      = stuck.sh\nrun_every = 3650d\n'
+    } > "$root/config/vigil.config"
+    fetch_only
+    check "forgotten source, cache held: fetched first" 'succeeded yes' "$(fetch_status) $(yes_no test -d "$root/cache/stuck")"
+    kept_config > "$root/config/vigil.config"
+    mkdir -p "$root/cache/staging"
+    chmod 555 "$root/cache"
+    fetch_only
+    chmod 755 "$root/cache"
+    check "forgotten source, cache held: the fetch succeeds, and its cache and its state are both still there" 'succeeded yes yes' "$(fetch_status) $(yes_no test -d "$root/cache/stuck") $(yes_no test -e "$root/state/sources/stuck.state")"
+    check "forgotten source, cache held: the fetcher's log says so" 1 "$(cat "$root/logs/jobs/vigil_fetch/"*.log 2>/dev/null | grep -c 'WARN source.stuck: no longer in the configuration, but its cache could not be removed (.*); the next fetch tries again')"
+    fetch_only
+    check "forgotten source, cache held: the next fetch removes both" 'succeeded no no' "$(fetch_status) $(yes_no test -e "$root/cache/stuck") $(yes_no test -e "$root/state/sources/stuck.state")"
+fi
+
+# A file with a newline in its name, in a local source (backlog 85). The
+# copy was listed a name a line to make the entry's digest: such a name was
+# read as two, neither of them a file, so what the file held was not in the
+# digest, and a change to it was not seen: the entry the cache held already
+# stayed in use. Where the file system does not take such a name, there is
+# nothing to show.
+mkdir -p "$root/odd"
+odd_name=$'two\nlines.txt'
+if printf '1\n' > "$root/odd/$odd_name" 2>/dev/null; then
+    printf 'echo "metric odd $(cat "$(dirname "$0")"/two*)"\n' > "$root/odd/odd.sh"
+    odd_entry() { sed -n 's|^script *= *odd \([^ ]*\) .*|\1|p' "$root/state/config.active" | head -n 1; }
+    {
+        kept_config
+        printf '\n[source.odd]\ntype = local\npath = odd\ncheck_every = 1s\n\n[job.odd]\nsource    = odd\nfile      = odd.sh\nrun_every = 3650d\n'
+    } > "$root/config/vigil.config"
+    fetch_only
+    o1=$(odd_entry)
+    check "newline in a name: fetched, and its script reads the file" 'succeeded odd: succeeded|metric odd 1' "$(fetch_status) $(run odd)"
+    printf '2\n' > "$root/odd/$odd_name"
+    sleep 1
+    fetch_only
+    check "newline in a name: a change to that file is a new entry" 'succeeded yes' "$(fetch_status) $([ -n "$o1" ] && [ "$(odd_entry)" != "$o1" ] && echo yes || echo no)"
+    check "newline in a name: and its script reads what the file holds now" 'odd: succeeded|metric odd 2' "$(run odd)"
+fi
+
 if [ "$fail" -gt 0 ]; then
     printf '\nfetch log:\n'
     cat "$root/logs/jobs/vigil_fetch/"*.log 2>/dev/null | tail -40

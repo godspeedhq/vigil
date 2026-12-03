@@ -159,10 +159,15 @@ r=$work/keep
 make_root "$r"
 mkdir -p "$r/config" "$r/scripts" "$r/state/jobs" "$r/logs"
 echo x > "$r/scripts/a.sh"
+# A script with a newline in its name is one script: it was counted as two
+# (backlog 85). Where the file system does not take such a name, one script
+# is kept, not two.
+kept=1
+if echo x > "$r/scripts/"$'b\nc.sh' 2> /dev/null; then kept=2; fi
 vigil "$r" init --no-pack > /dev/null 2>&1
 vigil "$r" uninstall --yes --keep-config > "$work/out" 2>&1
 check 'uninstall --keep-config succeeds' 0 "$?"
-check 'it says it will keep the packs too' 1 "$(grep -c "^  $r, except config/, scripts/ and packs/ (1 scripts kept)$" "$work/out")"
+check 'it says it will keep the packs too, and counts each script once' 1 "$(grep -c "^  $r, except config/, scripts/ and packs/ ($kept scripts kept)$" "$work/out")"
 check 'and that it kept them' 1 "$(grep -c "^removed Vigil; kept $r/config, $r/scripts and $r/packs$" "$work/out")"
 check 'keeps config, scripts and packs' 'config packs scripts' "$(ls "$r" | tr '\n' ' ' | sed 's/ $//')"
 check 'keeps the configuration itself' yes "$([ -f "$r/config/vigil.config" ] && echo yes)"

@@ -448,8 +448,12 @@ _vigil_fetch_local() {
     # is one (chmod -R a-w) was never put in the cache, and its scripts were
     # "not found" (backlog 84). The copy's own directory is the fetcher's.
     chmod u+w "$tree" 2>/dev/null
+    # Names end at a NUL, not at a newline: a file with a newline in its
+    # name was read as two names, neither of them a file, and what it held
+    # was not in the digest, so a change to it was not seen (backlog 85).
+    # The digest of every other tree is what it was.
     digest=$(
-        cd "$tree" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+        cd "$tree" && find . -type f -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
             printf '%s %s\n' "$(_vigil_fetch_digest < "$f")" "$f"
         done | _vigil_fetch_digest
     )
@@ -976,7 +980,10 @@ EOF_REPORT
         fi
         # Sources no longer named are forgotten, with their cache: not while
         # a run is in progress, which may be running from it (16.5). A later
-        # fetch forgets them.
+        # fetch forgets them. The cache goes first, and the source's state
+        # only once it has: the state is all that still names the source,
+        # so with it gone first, a cache that could not be removed at that
+        # moment was never tried again, and stayed (backlog 85).
         for f in "$_vw_statedir"/sources/*.state; do
             [ -f "$f" ] || continue
             _vigil_fetch_running && break
@@ -985,8 +992,12 @@ EOF_REPORT
             [ "$name" = "$csrc" ] && continue
             vigil_config_section "source.$name"
             [ "$VIGIL_CFG_SEC" -ge 0 ] && continue
-            rm -f "$f"
-            _vigil_fetch_rmtree "${_vw_root:?}/cache/$name"
+            if _vigil_fetch_rmtree "${_vw_root:?}/cache/$name" 2> "$_vf_st/err"; then
+                rm -f "$f"
+            else
+                _vigil_fetch_first "$_vf_st/err"
+                _vigil_wk_log "$_vw_run run WARN source.$name: no longer in the configuration, but its cache could not be removed ($_vf_line); the next fetch tries again"
+            fi
         done
         _vigil_fetch_gc
     fi
@@ -999,7 +1010,7 @@ EOF_REPORT
         mkdir -p "$_vw_spooldir/incoming"
         _vigil_wk_own "$_vw_spooldir/incoming" "$_vf_now" vigil_fetch
         f=$_vw_own
-        printf '%s\n' "${_vf_events[@]}" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
+        printf '%s\n' "${_vf_events[@]}" > "$f.tmp.$$" && _vigil_wk_own_stamp "$f.tmp.$$" "$_vf_now" && mv -f "$f.tmp.$$" "$f"
     fi
     _vigil_fetch_rmtree "$_vf_st"
     if [ -n "$_vf_failed" ]; then

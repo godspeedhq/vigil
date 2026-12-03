@@ -118,6 +118,17 @@ out=$(vigil doctor 2>&1); code=$?
 check 'open: exit code' 1 "$code"
 has 'open: WARN' "$out" '^  WARN  1 of its files and folders can be written by others than their owner, who can then change what Vigil runs: chmod go-w each$'
 has 'open: names it, and who' "$out" "^        $root/packs/x/a.sh: anyone\$"
+# A file with a newline in its name is one file too (backlog 85): it was
+# read as two names, and neither was looked at. It is shown on one line,
+# with a ? for the newline. Where the file system does not take such a
+# name, there is nothing to show.
+odd_name=$'b\nc.sh'
+if printf 'echo x\n' > "$root/packs/x/$odd_name" 2>/dev/null; then
+    chmod 666 "$root/packs/x/$odd_name"
+    out=$(vigil doctor 2>&1)
+    has 'open, a newline in a name: counted, as one file' "$out" '^  WARN  2 of its files and folders can be written by others than their owner, who can then change what Vigil runs: chmod go-w each$'
+    has 'open, a newline in a name: named on one line' "$out" "^        $root/packs/x/b\\?c.sh: anyone\$"
+fi
 rm -rf "$root/packs"
 
 echo '== above half a core'
