@@ -161,6 +161,10 @@ run_every   = 5m
 [job.missing]
 file      = scripts\missing.ps1
 run_every = 5m
+
+[job.leaver]
+file      = scripts\leave.cmd
+run_every = 5m
 "@
 
 function Test-Run {
@@ -247,6 +251,60 @@ Test-Equal 'run refused while a token exists' '4' "$((Invoke-Vigil @('run', 'ok'
 # A worker whose launch record is gone does not run the job.
 Test-Equal 'abandoned launch is not run' '4' "$((Invoke-Vigil @('worker', 'ok', '--run-id', '20260101T000000Z-2')).Code)"
 Test-Equal 'unknown job is not run' '4' "$((Invoke-Vigil @('run', 'nosuchjob')).Code)"
+
+# A job that starts a program and leaves it running (backlog 85): start /b,
+# a service started by hand. The program has the job's output and the run's
+# token, as the job had them. The run is the job's own process all the same,
+# as on Linux and macOS: it is recorded when that ends, not when the program
+# does, with what the job itself printed; the program is left alone; and the
+# job can be run again beside it. It was not so: the worker waited for the
+# output to end, the run stayed "running" for as long as the program lived,
+# and counted its time. vigil run's own output goes to files here: a caller
+# that reads it through a pipe waits for the pipe to end, and the program
+# has that pipe too.
+Set-Content -LiteralPath (Join-Path $scripts 'leave.cmd') -Value @(
+    '@echo off', 'echo metric before 1', 'start "" /b ping -n 300 127.0.0.1', 'echo metric after 1')
+function Invoke-RunAlone {
+    $p = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $root 'run.out') -RedirectStandardError (Join-Path $root 'run.err') `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'leaver')
+    # Its exit code is read from this handle once it has ended.
+    [void]$p.Handle
+    if ($p.WaitForExit(90000)) { return "$($p.ExitCode)" }
+    return 'still running'
+}
+# The programs a run of the job left: started by its job process.
+function Get-Left {
+    param([string]$JobPid)
+    if ($JobPid -cnotmatch '^[0-9]+$') { return @() }
+    return @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $JobPid AND Name = 'PING.EXE'")
+}
+$leaverState = Join-Path $root 'state\jobs\leaver.state'
+$leftBy = @()
+try {
+    $code = Invoke-RunAlone
+    $rid1 = Get-StateValue $leaverState 'run_id'
+    $jp1 = Get-StateValue $leaverState 'job_pid'
+    $leftBy += $jp1
+    $took = Get-StateValue $leaverState 'duration_seconds'
+    Test-Equal "left running: the run is recorded when the job's own process ends" '0|succeeded|True|2' "$code|$(Get-StateValue $leaverState 'status')|$("$took" -cmatch '^[0-9]+$' -and [long]$took -le 10)|$(Get-StateValue $leaverState 'metric_lines')"
+    $leaverEvents = if ($code -ceq '0') { (Get-Events 'leaver') -split "`n" } else { @() }
+    Test-Equal "left running: what the job printed before and after starting it is the run's" '1|1' "$(@($leaverEvents | Where-Object { $_ -clike 'leaver.before 1 gauge *' }).Count)|$(@($leaverEvents | Where-Object { $_ -clike 'leaver.after 1 gauge *' }).Count)"
+    $leaverLog = (Get-ChildItem -LiteralPath "$root\logs\jobs\leaver" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+    Test-Equal "left running: the job's log says that a program holds its output" '1' ([string]([regex]::Matches($leaverLog, ' a program the job left running holds its output: ')).Count)
+    Test-Equal 'left running: the program is left running' '1' "$(@(Get-Left $jp1).Count)"
+    Test-Equal 'left running: the token it holds is marked concluded' 'True|True' "$(Test-Path -LiteralPath "$root\state\locks\leaver.$rid1.token")|$(Test-Path -LiteralPath "$root\state\locks\leaver.$rid1.resolved")"
+    $code = Invoke-RunAlone
+    $rid2 = Get-StateValue $leaverState 'run_id'
+    $leftBy += Get-StateValue $leaverState 'job_pid'
+    Test-Equal 'left running: the job is run again beside it' '0|succeeded|True' "$code|$(Get-StateValue $leaverState 'status')|$([bool]$rid2 -and $rid2 -cne $rid1)"
+    Test-Equal 'left running: and the first program is still running' 'True' "$(@(Get-Left $jp1).Count -ge 1)"
+}
+finally {
+    # What is left is this test's own: started by the job processes above.
+    foreach ($jp in $leftBy) { foreach ($l in @(Get-Left $jp)) { Stop-Process -Id $l.ProcessId -Force -ErrorAction SilentlyContinue } }
+    # A worker that was still waiting for one of them ends its run now.
+    Start-Sleep -Seconds 3
+}
 
 # Events that cannot be written to the spool do not cost the run its
 # outcome: the final state is written, and the job's log says it (V-06).

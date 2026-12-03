@@ -1095,10 +1095,72 @@ for place in incoming queued; do
             if [ "$s" -lt "$e" ] || [ "$s" -gt $((e + 120)) ]; then printf '%s\n' "$f"; fi
         done)
         check "$place, $who: it wrote a file of its own, under a name that was free" 1 "$(printf '%s\n' "$own" | grep -c .)"
-        s=$(sed -n '1s/ .*//p' "$vin/$own" 2> /dev/null)
-        check "$place, $who: and it was in one of those seconds" yes "$([ -n "$s" ] && [ "$s" -ge "$e" ] && [ "$s" -le $((e + 120)) ] && echo yes || echo no)"
+        # Its events carry the second it is named by, as those of every file
+        # in the spool do (backlog 85). They carried the second of the tick,
+        # of which the files before it had spoken already: a store that
+        # keeps one value for a series at one time kept theirs.
+        s=$(cut -d' ' -f1 "$vin/$own" 2> /dev/null | sort -u | tr '\n' ' ')
+        check "$place, $who: and its events carry the second it is named by" yes "$([ -n "$own" ] && [ "$s" = "${own%%-*} " ] && echo yes || echo no)"
     done
 done
+
+# --- What fixing those found once more (backlog 85) --------------------------
+printf "A file of Vigil's own named by a later second: its events carry that second (backlog 85)\n"
+# The stamping by itself (4.5): the events of the second the file was made
+# in are given the second it is named by, and no other line is touched.
+vnew 1s
+mkdir -p "$vroot/spool/incoming"
+: > "$vroot/spool/incoming/100-vigil_logs.events"
+u=$(
+    . "$repo/app/lib/posix/config.sh"
+    . "$repo/app/lib/posix/worker.sh"
+    _vigil_wk_own "$vroot/spool/incoming" 100 vigil_logs
+    printf '100 a 1 gauge x=1\n99 b 2 gauge x=1\n100 c 3 count x=1\n' > "$_vw_own.tmp"
+    _vigil_wk_own_stamp "$_vw_own.tmp" 100 2> /dev/null
+    printf '%s|%s' "${_vw_own##*/}" "$(tr '\n' ';' < "$_vw_own.tmp")"
+    _vigil_wk_own "$vroot/spool/incoming" 100 vigil_fetch
+    printf '100 a 1 gauge x=1\n' > "$_vw_own.tmp"
+    _vigil_wk_own_stamp "$_vw_own.tmp" 100 2> /dev/null
+    printf '|%s|%s' "${_vw_own##*/}" "$(tr '\n' ';' < "$_vw_own.tmp")"
+)
+check "its events of the second it was made in carry the name's, and no other does; a file named by its own second is as it was made" \
+    '101-vigil_logs.events|101 a 1 gauge x=1;99 b 2 gauge x=1;101 c 3 count x=1;|100-vigil_fetch.events|100 a 1 gauge x=1;' "$u"
+
+printf 'A job that leaves a program running keeps neither its run nor its job (backlog 85)\n'
+# A job that starts a program and leaves it running (&, a service started
+# by hand) gives it the job's output and the run's token. The run is the
+# job's own process all the same: it is recorded when that ends, the job is
+# due again beside the program, which is left alone, and nothing is
+# uncertain, though the job has a max_runtime that the program outlives. So
+# it has always been here, where the job's output goes to files and the
+# token is deleted while the program still has it open; on Windows it was
+# not (Supervise.ps1). The job leaves a program the first time it runs, for
+# five minutes, and is due every two seconds.
+vnew 1s
+printf '\n[job.leaver]\nfile        = scripts/leave.sh\nrun_every   = 2s\nmax_runtime = 4s\n' >> "$vcfg"
+cat > "$vroot/scripts/leave.sh" <<'EOF'
+echo "metric ran 1"
+d=$(dirname "$0")
+[ -e "$d/left.once" ] && exit 0
+echo "$VIGIL_RUN_ID" > "$d/left.once"
+sleep 300 &
+echo $! > "$d/left.pid"
+EOF
+vlast() { state_value "$vroot/state/jobs/leaver.state" run_id; }
+i=0; while [ ! -s "$vroot/scripts/left.pid" ] && [ "$i" -lt 40 ]; do vtick; sleep 1; i=$((i + 1)); done
+x1=$(cat "$vroot/scripts/left.once" 2> /dev/null)
+left=$(cat "$vroot/scripts/left.pid" 2> /dev/null)
+i=0; while ! grep -q "$x1 run end " "$vroot"/logs/jobs/leaver/2*.log 2> /dev/null && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+check "left running: the first run is recorded when its own process ends, and the program is still running" '1 0' \
+    "$(cat "$vroot"/logs/jobs/leaver/2*.log 2> /dev/null | grep -c "$x1 run end succeeded in [0-9]s") $(kill -0 "$left" 2> /dev/null; echo $?)"
+# Past the job's max_runtime, with the program still running.
+i=0; while { [ "$(vlast)" = "$x1" ] || [ "$(vstatus leaver)" != succeeded ] || [ "$i" -lt 6 ]; } && [ "$i" -lt 40 ]; do vtick; sleep 1; i=$((i + 1)); done
+check "left running: the job runs again beside it" 'yes succeeded' "$([ -n "$(vlast)" ] && [ "$(vlast)" != "$x1" ] && echo yes || echo no) $(vstatus leaver)"
+check "left running: nothing was uncertain, nothing timed out, and the program was left alone" '0 0 0 0' \
+    "$(vlog | grep -c ' is uncertain ') $(ls "$vroot/state/recovery" 2> /dev/null | grep -c .) $(vlog | grep -c 'passed max_runtime') $(kill -0 "$left" 2> /dev/null; echo $?)"
+check "left running: no lock of the first run is left for as long as the program lives" 0 "$(ls "$vroot/state/locks" 2> /dev/null | grep -c "^leaver\.$x1\.")"
+# The program is this test's own: its pid is the one its job wrote.
+[ -n "$left" ] && kill "$left" 2> /dev/null
 
 # Let a sender started by the last tick finish before cleaning up.
 sleep 3

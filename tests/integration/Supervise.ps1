@@ -1269,9 +1269,88 @@ foreach ($place in 'incoming', 'queued') {
         # none of those taken.
         $xown = @(Get-ChildItem -LiteralPath $xin -Filter "*-$who.events" | Where-Object { $n = [long]($_.Name -replace '-.*$', ''); $n -lt $xe -or $n -gt ($xe + 300) })
         Test-Equal "$place, ${who}: it wrote a file of its own, under a name that was free" '1' "$($xown.Count)"
-        $xstamp = if ($xown.Count -eq 1) { [long](([System.IO.File]::ReadAllLines($xown[0].FullName) | Select-Object -First 1) -replace ' .*$', '') } else { 0 }
-        Test-Equal "$place, ${who}: and it was in one of those seconds" 'True' "$($xstamp -ge $xe -and $xstamp -le ($xe + 300))"
+        # Its events carry the second it is named by, as those of every file
+        # in the spool do (backlog 85). They carried the second of the tick,
+        # of which the files before it had spoken already: a store that
+        # keeps one value for a series at one time kept theirs.
+        $xstamps = if ($xown.Count -eq 1) { @([System.IO.File]::ReadAllLines($xown[0].FullName) | ForEach-Object { $_ -replace ' .*$', '' } | Sort-Object -Unique) -join ' ' } else { 'no file' }
+        Test-Equal "$place, ${who}: and its events carry the second it is named by" "$(if ($xown.Count -eq 1) { $xown[0].Name -replace '-.*$', '' } else { 'one file' })" $xstamps
     }
+}
+
+# --- What fixing those found once more (backlog 85) ------------------------
+Write-Host "A file of Vigil's own named by a later second: its events carry that second (backlog 85)"
+# The stamping by itself (4.5): the events of the second the file was made
+# in are given the second it is named by, and no other line is touched.
+. (Join-Path $repo 'app\lib\windows\Worker.ps1')
+$xunit = "$mainRoot.v-unit\incoming"
+[void](New-Item -ItemType Directory -Force -Path $xunit)
+[System.IO.File]::WriteAllText((Join-Path $xunit '100-vigil_logs.events'), '')
+$xseen = try {
+    $xpath = Get-VigilOwnEventsPath -Dir $xunit -Epoch 100 -Name 'vigil_logs'
+    $xtext = Get-VigilOwnEventsText -Path $xpath -Epoch 100 -Events @('100 a 1 gauge x=1', '99 b 2 gauge x=1', '100 c 3 count x=1')
+    $xsame = Get-VigilOwnEventsPath -Dir $xunit -Epoch 100 -Name 'vigil_fetch'
+    "$([System.IO.Path]::GetFileName($xpath))|$($xtext -replace "`n", ';')|$([System.IO.Path]::GetFileName($xsame))|$((Get-VigilOwnEventsText -Path $xsame -Epoch 100 -Events @('100 a 1 gauge x=1')) -replace "`n", ';')"
+}
+catch { "it threw: $($_.Exception.Message)" }
+Test-Equal "its events of the second it was made in carry the name's, and no other does; a file named by its own second is as it was made" `
+    '101-vigil_logs.events|101 a 1 gauge x=1;99 b 2 gauge x=1;101 c 3 count x=1;|100-vigil_fetch.events|100 a 1 gauge x=1;' $xseen
+
+Write-Host 'A job that leaves a program running keeps neither its run nor its job (backlog 85)'
+# A job that starts a program and leaves it running (start /b, a service
+# started by hand) gives it the job's output and the run's token, and the
+# program has them for as long as it lives. The worker waited for that
+# output to end: the run stayed "running" until the program ended, the job
+# was never due again meanwhile, and past its max_runtime, its own process
+# long gone, nothing could be proven to be the run's any more, so it was
+# held as uncertain. On Linux and macOS the run is recorded when the job's
+# own process ends. Here the job leaves a program running the first time it
+# runs, for five minutes, and is due every two seconds. Its first run is
+# recorded and its events leave the spool; it runs again beside the program,
+# which is left alone; nothing is uncertain; and the token the program
+# holds, marked concluded, goes at the first tick after the program has.
+# The first run waits for left.go before it ends, five minutes at most, so
+# that its state is read here while it is still its own.
+New-VRoot 'left' '1s'
+Add-VConfig "`n[job.leaver]`nfile        = scripts\leave.cmd`nrun_every   = 2s`nmax_runtime = 20s`n"
+Set-VScript 'leave.cmd' @('echo metric ran 1', 'if exist "%~dp0left.once" exit /b 0', 'echo once> "%~dp0left.once"', 'start "" /b ping -n 300 127.0.0.1',
+    'set n=0', ':w', 'if exist "%~dp0left.go" exit /b 0', 'set /a n+=1', 'if %n% geq 300 exit /b 0', 'ping -n 2 127.0.0.1 >nul', 'goto w')
+# The program a run of the job left: started by its job process, for five
+# minutes (the job's own waiting is a ping too, of two seconds).
+function Get-VLeft {
+    param([string]$JobPid)
+    if ($JobPid -cnotmatch '^[0-9]+$') { return @() }
+    return @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $JobPid AND Name = 'PING.EXE'" | Where-Object { "$($_.CommandLine)" -match '-n 300 ' })
+}
+$xstate = Join-Path $root 'state\jobs\leaver.state'
+$xjp = ''
+try {
+    Invoke-TickUntil { Test-Path -LiteralPath (Join-Path $root 'scripts\left.once') } 30
+    # Its worker writes the job's process into the state as soon as it has started it.
+    Wait-Until { "$(Get-StateValue $xstate 'job_pid')" -cmatch '^[0-9]+$' } 20
+    $x1 = Get-StateValue $xstate 'run_id'
+    $xjp = Get-StateValue $xstate 'job_pid'
+    [System.IO.File]::WriteAllText((Join-Path $root 'scripts\left.go'), '')
+    Invoke-TickUntil { @(Read-VLog 'logs\jobs\leaver' | Where-Object { $_ -match "$x1 run end " }).Count -gt 0 -or (Get-VCount ' is uncertain ') -gt 0 } 45
+    Test-Equal 'left running: the first run is recorded when its own process ends, and the program is still running' '1|1' "$(@(Read-VLog 'logs\jobs\leaver' | Where-Object { $_ -match "$x1 run end succeeded " }).Count)|$(@(Get-VLeft $xjp).Count)"
+    Invoke-TickUntil { $r = Get-StateValue $xstate 'run_id'; $r -and $r -cne $x1 -and (Get-VStatus 'leaver') -ceq 'succeeded' } 20
+    $x2 = Get-StateValue $xstate 'run_id'
+    Test-Equal 'left running: the job runs again beside it' 'True|succeeded' "$([bool]$x2 -and $x2 -cne $x1)|$(Get-VStatus 'leaver')"
+    Test-Equal 'left running: nothing was uncertain, and the program was left alone' '0|0|1' "$(Get-VCount ' is uncertain ')|$(@(Get-ChildItem -LiteralPath (Join-Path $root 'state\recovery') -ErrorAction SilentlyContinue).Count)|$(@(Get-VLeft $xjp).Count)"
+    Test-Equal "left running: the first run's token is still held, and marked concluded" '1|1' "$(Get-VLocks "leaver.$x1.token")|$(Get-VLocks "leaver.$x1.resolved")"
+    # No backend here: the supervisor removes a run's events once the run is
+    # concluded, as a sender would take them (4.5).
+    Test-Equal "left running: the first run's events are not kept for as long as the program lives" '0' "$(@(Get-ChildItem -LiteralPath (Join-Path $root 'spool\incoming') -Filter "*-leaver-$x1.events" -ErrorAction SilentlyContinue).Count)"
+    # The program is this test's own: started by the first run's job process.
+    foreach ($l in @(Get-VLeft $xjp)) { Stop-Process -Id $l.ProcessId -Force -ErrorAction SilentlyContinue }
+    Wait-Until { @(Get-VLeft $xjp).Count -eq 0 } 40
+    Invoke-TickUntil { (Get-VLocks "leaver.$x1.*") -eq 0 } 5
+    Test-Equal 'left running: once the program has gone, the token and its mark go at the next tick' '0' "$(Get-VLocks "leaver.$x1.*")"
+}
+finally {
+    [System.IO.File]::WriteAllText((Join-Path $root 'scripts\left.go'), '')
+    foreach ($l in @(Get-VLeft $xjp)) { Stop-Process -Id $l.ProcessId -Force -ErrorAction SilentlyContinue }
+    Stop-VRoot $null
 }
 
 Start-Sleep -Seconds 2

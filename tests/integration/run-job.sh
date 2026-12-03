@@ -173,6 +173,11 @@ run_every   = 5m
 [job.missing]
 file      = scripts/missing.sh
 run_every = 5m
+
+[job.leaver]
+file      = scripts/leave.sh
+runner    = sh
+run_every = 5m
 EOF
 
 # run <job> <expected exit code> <expected status> <expected reason>
@@ -240,6 +245,35 @@ check "trailing: the empty lines at the end are logged" "last||" \
     "$(sed -n 's/^[^ ]* [^ ]* out \{0,1\}//p' "$root/logs/jobs/trailing/"*.log | tr '\n' '|' | sed 's/|$//')"
 run cr 0 succeeded ''
 check "cr: one of the two carriage returns is kept" 1 "$(grep -c " out cr$(printf '\r')\$" "$root/logs/jobs/cr/"*.log)"
+
+# A job that starts a program and leaves it running (backlog 85). The run
+# is the job's own process: it is recorded when that ends, with what the job
+# printed, the program is left alone, and the job can be run again beside
+# it. So it has always been here, where the job's output goes to files and
+# its token can be deleted while the program still has it open; on Windows
+# it was not (Run-Job.ps1).
+cat > "$root/scripts/leave.sh" <<'EOF'
+echo "metric before 1"
+sleep 300 &
+echo $! >> "$(dirname "$0")/left.pids"
+echo "metric after 1"
+EOF
+"$BASH" "$vigil_cmd" --root "$root" run leaver > /dev/null 2>&1
+rc=$?
+st="$root/state/jobs/leaver.state"
+took=$(state_value "$st" duration_seconds)
+check "left running: the run is recorded when the job's own process ends" "0 succeeded yes 2" \
+    "$rc $(state_value "$st" status) $([ -n "$took" ] && [ "$took" -le 10 ] && echo yes || echo no) $(state_value "$st" metric_lines)"
+check "left running: what the job printed before and after starting it is the run's" "1 1" \
+    "$(events leaver | grep -c '^leaver\.before 1 gauge') $(events leaver | grep -c '^leaver\.after 1 gauge')"
+left1=$(sed -n 1p "$root/scripts/left.pids" 2> /dev/null)
+check "left running: the program is left running" 0 "$(kill -0 "$left1" 2> /dev/null; echo $?)"
+check "left running: no lock is left for as long as it lives" "" "$(ls "$root/state/locks" 2>/dev/null | grep '^leaver\.' || true)"
+"$BASH" "$vigil_cmd" --root "$root" run leaver > /dev/null 2>&1
+check "left running: the job is run again beside it" "0 succeeded" "$? $(state_value "$st" status)"
+check "left running: and the first program is still running" 0 "$(kill -0 "$left1" 2> /dev/null; echo $?)"
+# The programs are this test's own: their pids are the ones its job wrote.
+while IFS= read -r p; do kill "$p" 2> /dev/null; done < "$root/scripts/left.pids"
 
 # A run of a job that is in progress is refused.
 touch "$root/state/locks/ok.20260101T000000Z-1.token"

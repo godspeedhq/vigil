@@ -83,7 +83,10 @@ function Test-VigilWriteRefused {
 # it whether or not its final state was written (backlog 82).
 function Test-VigilRunUnconcluded {
     param([string]$StateDir, [string]$Job, [string]$RunId)
-    if ([System.IO.File]::Exists((Join-Path $StateDir "locks\$Job.$RunId.token"))) { return $true }
+    $token = Join-Path $StateDir "locks\$Job.$RunId.token"
+    # A token with its mark beside it is a concluded run's, still held by
+    # what cannot be made to let go of it (Remove-VigilRunToken, 11.4).
+    if ([System.IO.File]::Exists($token) -and -not [System.IO.File]::Exists(($token -replace '\.token$', '.resolved'))) { return $true }
     $rid = ''; $status = ''
     try { $lines = [System.IO.File]::ReadAllLines((Join-Path $StateDir "jobs\$Job.state")) } catch { return $false }
     foreach ($l in $lines) {
@@ -91,6 +94,24 @@ function Test-VigilRunUnconcluded {
         elseif ($l -cmatch '^status += ?(.*)$') { $status = $Matches[1].Trim() }
     }
     return ($status -ceq 'running' -and $rid -ceq $RunId)
+}
+
+# Deletes the token of a run its worker has ended (4.3, step 9), already
+# closed. A program the job started and left running has the token too, as
+# the job had (4.3, step 3), and a file that is held cannot be deleted on
+# Windows: on Linux and macOS it can, and is. So that the run does not look
+# alive for as long as that program lives, the token is then marked
+# concluded, as the token of a run vigil resolve concluded is (11.4): what
+# looks for a run of the job passes over a token with its mark, and the
+# supervisor deletes both once the token is let go. Not where the run's
+# final state could not be written (-Concluded $false): the supervisor has
+# still to conclude that run, from its events (11.3).
+function Remove-VigilRunToken {
+    param([string]$Token, [bool]$Concluded)
+    try { [System.IO.File]::Delete($Token) }
+    catch {
+        if ($Concluded) { try { [System.IO.File]::WriteAllText(($Token -replace '\.token$', '.resolved'), '') } catch { } }
+    }
 }
 
 # Whether a run is the only one of its job with a launch record or a token
@@ -944,13 +965,12 @@ function Invoke-VigilWorker {
         $state.ended_at = $now.Iso
         $state.duration_seconds = $duration
         $state.cpu_seconds = Get-VigilRunCpu
-        try { Write-VigilStateFile -Path $statePath -Fields $state } catch { }
+        $written = $false
+        try { Write-VigilStateFile -Path $statePath -Fields $state; $written = $true } catch { }
         $why = if ($r.Reason) { " ($($r.Reason))" } else { '' }
         [System.IO.File]::AppendAllText($log, "$($now.Iso) $RunId run end $status$why in ${duration}s, cpu $($state.cpu_seconds)s`r`n")
         $tokenStream.Dispose()
-        # A process the job left running may still hold it: then the supervisor
-        # removes it once that process lets go.
-        try { [System.IO.File]::Delete($token) } catch { }
+        Remove-VigilRunToken -Token $token -Concluded $written
         return @{ Code = $(if ($r.Ok) { 0 } else { 2 }); Outcome = $status; Reason = $r.Reason; Duration = $duration }
     }
 
@@ -1022,6 +1042,8 @@ function Invoke-VigilWorker {
     $jobCpu = 0
     $outcome = 'failed'
     $reason = ''
+    $ended = $null
+    $leftOpen = $false
     $rawOut = Join-Path $jobLogs "$RunId.out.raw"
     $rawErr = Join-Path $jobLogs "$RunId.err.raw"
     $outEncoding = $null
@@ -1082,8 +1104,10 @@ function Invoke-VigilWorker {
             # ends, with the encoding the console would have used.
             $outEncoding = $p.StandardOutput.CurrentEncoding
             $errEncoding = $p.StandardError.CurrentEncoding
-            $outFile = [System.IO.File]::Open($rawOut, 'Create', 'Write', 'Read')
-            $errFile = [System.IO.File]::Open($rawErr, 'Create', 'Write', 'Read')
+            # No buffer of their own: closing one has nothing left to write, so
+            # it can be closed while its copy is still going (below).
+            $outFile = New-Object System.IO.FileStream -ArgumentList $rawOut, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write), ([System.IO.FileShare]::Read), 1
+            $errFile = New-Object System.IO.FileStream -ArgumentList $rawErr, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write), ([System.IO.FileShare]::Read), 1
             $outTask = $p.StandardOutput.BaseStream.CopyToAsync($outFile)
             $errTask = $p.StandardError.BaseStream.CopyToAsync($errFile)
             $state.job_pid = $p.Id
@@ -1094,8 +1118,22 @@ function Invoke-VigilWorker {
             # Not written, the job is still waited for, as worker.sh waits.
             try { Write-VigilStateFile -Path $statePath -Fields $state; $stateWritten = $true } catch { }
             $p.WaitForExit()
+            # The run ends when the job's own process does (10.1), as on Linux
+            # and macOS: its time is taken here.
+            $ended = Get-VigilNow
             try { $jobCpu = $p.TotalProcessorTime.TotalSeconds } catch { }
-            try { $outTask.Wait(); $errTask.Wait() }
+            # What the job wrote is in the pipes, or out of them already, and
+            # the copies end when the pipes do: at once, as a rule. A program
+            # the job started and left running (start /b, a service started
+            # by hand) has the pipes too, and holds them open for as long as
+            # it lives. The run is not held for it: the copies are given two
+            # seconds for what the job itself wrote, and what that program
+            # writes after them is not read (backlog 85).
+            try {
+                $leftOpen = -not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($outTask, $errTask), 2000)
+                # A copy that failed is said, as it was when both were waited for.
+                foreach ($t in @($outTask, $errTask)) { if ($t.IsFaulted) { throw $t.Exception.GetBaseException() } }
+            }
             finally { $outFile.Dispose(); $errFile.Dispose() }
             $code = "$($p.ExitCode)"
             $outcome = Get-VigilOutcome -ExitCodes $exitCodes -Code $code
@@ -1106,7 +1144,7 @@ function Invoke-VigilWorker {
         }
     }
 
-    $now = Get-VigilNow
+    $now = if ($ended) { $ended } else { Get-VigilNow }
     $duration = $now.Epoch - $started
 
     # Standard output as UTF-8 text, for the metrics parser and the job log.
@@ -1174,6 +1212,7 @@ function Invoke-VigilWorker {
     try {
         Write-VigilJobLines -Path $out -Encoding (New-Object System.Text.UTF8Encoding $false) -Prefix "$($now.Iso) $RunId out" -Writer $writer
         Write-VigilJobLines -Path $rawErr -Encoding $errEncoding -Prefix "$($now.Iso) $RunId err" -Writer $writer
+        if ($leftOpen) { $writer.Write("$($now.Iso) $RunId a program the job left running holds its output: the run ended with the job's own process, and what that program writes from here on is not read`r`n") }
         if ($stateLost) { $writer.Write("$($now.Iso) $RunId final state not written (a full disk?): the outcome is in the spool file`r`n") }
         if ($stateTaken) { $writer.Write("$($now.Iso) $RunId final state not written: the job's state file is a later run's (11.4); the outcome is in the spool file`r`n") }
         $cpu = ", cpu $($state.cpu_seconds)s"
@@ -1186,9 +1225,7 @@ function Invoke-VigilWorker {
 
     # Release the token: close it, then delete it (4.3, step 9).
     $tokenStream.Dispose()
-    # A process the job left running may still hold it: then the supervisor
-    # removes it once that process lets go.
-    try { [System.IO.File]::Delete($token) } catch { }
+    Remove-VigilRunToken -Token $token -Concluded (-not $stateLost)
 
     $rc = switch ($outcome) { 'succeeded' { 0 } 'warning' { 1 } 'unknown' { 3 } default { 2 } }
     return @{ Code = $rc; Outcome = $outcome; Reason = $reason; Duration = $duration }
