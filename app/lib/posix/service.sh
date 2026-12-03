@@ -692,11 +692,13 @@ vigil_uninstall() {
     if [ "$keep" = 1 ]; then
         for p in "$root"/* "$root"/.[!.]*; do
             [ -e "$p" ] || continue
-            case ${p##*/} in config | scripts | packs) ;; *) rm -rf "$p" ;; esac
+            # The cache can hold a directory that cannot be written to, the copy
+            # of a local source with one (16.5): removed all the same.
+            case ${p##*/} in config | scripts | packs) ;; *) _vigil_fetch_rmtree "$p" ;; esac
         done
         printf 'removed Vigil; kept %s/config, %s/scripts and %s/packs\n' "$root" "$root" "$root"
     else
-        rm -rf "$root" || return 1
+        _vigil_fetch_rmtree "$root" || return 1
         printf 'removed Vigil\n'
     fi
     return 0

@@ -167,11 +167,36 @@ check 'and that it kept them' 1 "$(grep -c "^removed Vigil; kept $r/config, $r/s
 check 'keeps config, scripts and packs' 'config packs scripts' "$(ls "$r" | tr '\n' ' ' | sed 's/ $//')"
 check 'keeps the configuration itself' yes "$([ -f "$r/config/vigil.config" ] && echo yes)"
 
+# A cache that holds a directory its owner may not write to, as the copy
+# of a local source with such a directory does (16.5): rm -rf alone takes
+# nothing out of it, and uninstall failed, the root left as it was (backlog
+# 84).
+r=$work/fixed
+make_root "$r"
+mkdir -p "$r/config" "$r/scripts" "$r/cache/src/entry/sub"
+echo data > "$r/cache/src/entry/sub/data.txt"
+chmod 555 "$r/cache/src/entry/sub"
+vigil "$r" init --no-pack > /dev/null 2>&1
+vigil "$r" uninstall --yes > "$work/out" 2>&1
+check 'uninstall of a root whose cache holds a directory that cannot be written to succeeds' 0 "$?"
+check 'the root is gone, that directory with it' no "$([ -e "$r" ] && echo yes || echo no)"
+r=$work/fixedkeep
+make_root "$r"
+mkdir -p "$r/config" "$r/scripts" "$r/cache/src/entry/sub"
+echo data > "$r/cache/src/entry/sub/data.txt"
+chmod 555 "$r/cache/src/entry/sub"
+vigil "$r" init --no-pack > /dev/null 2>&1
+vigil "$r" uninstall --yes --keep-config > "$work/out" 2>&1
+check 'uninstall --keep-config of such a root succeeds' 0 "$?"
+check 'that directory is gone, and config, scripts and packs are kept' 'config packs scripts' "$(ls "$r" | tr '\n' ' ' | sed 's/ $//')"
+
 mkdir -p "$work/notroot"
 "$BASH" "$repo/app/vigil" --root "$work/notroot" uninstall --yes > /dev/null 2>&1
 check 'a folder without app/vigil is refused' 1 "$?"
 check 'and left alone' yes "$([ -d "$work/notroot" ] && echo yes)"
 
+# Where a check above failed, a directory that cannot be written to is left.
+chmod -R u+w "$work" 2> /dev/null
 rm -rf "$work"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
