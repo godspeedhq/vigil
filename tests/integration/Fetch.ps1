@@ -855,6 +855,53 @@ static class Git {
         foreach ($l in @("$root\linked-source", "$root\links\current")) { try { [System.IO.Directory]::Delete($l, $false) } catch { } }
     }
 
+    # A file too deep for a plain path, in a local source (backlog 84). The
+    # entry is named by the digest of every file in the copy, so a change to
+    # any one of them is a new entry. Windows PowerShell lists a tree by a
+    # plain path without the files of a directory past 260 characters, and
+    # says nothing: robocopy had copied them, nothing covered them, and a
+    # change to one alone was not noticed. A file whose own name takes it
+    # past 260 characters it lists and cannot open: every fetch failed. So
+    # the copy is listed and read by its \\?\ path, which both editions take
+    # whatever its length. The entry's name is rebuilt here from the source,
+    # as fetch.sh makes it too: the SHA-256 of one line for each file,
+    # "<its sha256> ./<its path>", in the order of the paths.
+    $far = (('d' * 50) + '\') * 5
+    [void][System.IO.Directory]::CreateDirectory("\\?\$root\deep\$far")
+    Write-Text "$root\deep\near.cmd" "@echo off`necho metric near 1`n"
+    Write-Text "\\?\$root\deep\${far}far.txt" "far 1`n"
+    $deepDigest = {
+        $top = "\\?\$root\deep"
+        $names = New-Object 'System.Collections.Generic.List[string]'
+        foreach ($p in [System.IO.Directory]::GetFiles($top, '*', 'AllDirectories')) { $names.Add('./' + $p.Substring($top.Length + 1).Replace('\', '/')) }
+        $names.Sort([System.StringComparer]::Ordinal)
+        $text = ''
+        foreach ($n in $names) { $text += "$(& $sha256 ([System.IO.File]::ReadAllBytes("$top\$($n.Substring(2).Replace('/', '\'))"))) $n`n" }
+        & $sha256 ([System.Text.Encoding]::UTF8.GetBytes($text))
+    }
+    # The cache entry the record names for the source, and a file of it.
+    $deepEntry = { foreach ($l in [System.IO.File]::ReadAllLines($activeFile)) { if ($l -cmatch '^script += deep (\S+) ') { return $Matches[1] } }; return '' }
+    $deepRead = { param([string]$File) try { [System.IO.File]::ReadAllText("\\?\$root\cache\deep\$(& $deepEntry)\$File").Trim() } catch { '' } }
+    Write-Text $cfg ($base + "[source.deep]`ntype = local`npath = deep`ncheck_every = 1s`n`n[job.near]`nsource    = deep`nfile      = near.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $e1 = & $deepEntry
+    Test-Equal 'deep file: fetched, and the script beside it runs' 'succeeded near: succeeded|metric near 1' "$(Get-FetchStatus) $(Invoke-Run 'near')"
+    Test-Equal 'deep file: it is in the copy' 'far 1' (& $deepRead "${far}far.txt")
+    Test-Equal 'deep file: the entry is named by every file, that one included' (& $deepDigest) $e1
+    Write-Text "\\?\$root\deep\${far}far.txt" "far 2`n"
+    Start-Sleep -Seconds 1
+    Invoke-FetchOnly
+    Test-Equal 'deep file: a change to it alone is a new entry' 'True' ([string]((& $deepEntry) -cne $e1))
+    Test-Equal 'deep file: and the copy now in use holds the change' 'far 2' (& $deepRead "${far}far.txt")
+    # A file whose own name takes its path past 260 characters, in a
+    # directory that is not.
+    $longName = ('n' * 250) + '.txt'
+    Write-Text "\\?\$root\deep\$longName" "long 1`n"
+    Start-Sleep -Seconds 1
+    Invoke-FetchOnly
+    Test-Equal 'long file name: the fetch succeeds' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'long file name: the entry is named by it too' (& $deepDigest) (& $deepEntry)
+
     # Forgetting a source leaves a run in progress its files (16.5): the
     # cache of a source taken out of the configuration stays while any run
     # is in progress, and goes at a later fetch.

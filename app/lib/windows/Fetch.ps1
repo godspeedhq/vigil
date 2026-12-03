@@ -231,24 +231,37 @@ function Find-VigilProgram {
 }
 
 <#
+    A path as \\?\, the form in which Windows takes one of any length.
+    Windows PowerShell takes a path of more than 260 characters only in
+    this form (PowerShell 7 takes either), and a tree in the cache can be
+    deeper than that: the copy of a local source is as deep as the source,
+    under the cache's own path. Windows takes such a path as it is written,
+    so it is made absolute first.
+#>
+function ConvertTo-VigilLongPath {
+    param([string]$Path)
+    $full = [System.IO.Path]::GetFullPath($Path)
+    if ($full.StartsWith('\\?\', [System.StringComparison]::Ordinal)) { return $full }
+    # \\server\share\... is \\?\UNC\server\share\...
+    if ($full.StartsWith('\\', [System.StringComparison]::Ordinal)) { return '\\?\UNC\' + $full.Substring(2) }
+    return '\\?\' + $full
+}
+
+<#
     Removes a directory and everything in it, whatever the length of its
-    paths. Windows PowerShell takes a path of more than 260 characters only
-    when it is given as \\?\ (PowerShell 7 takes either), and a tree in the
-    cache can be deeper than that: the copy of a local source with a link
-    that loops is 64 directories deep before Windows refuses the path. Left
-    where it was, cache\staging stopped every later fetch (backlog 83). So a
-    tree the plain path could not remove is removed by its \\?\ one. No link
-    is followed: a copy holds what links point to, never a link.
+    paths: the copy of a local source with a link that loops is 64
+    directories deep before Windows refuses the path. Left where it was,
+    cache\staging stopped every later fetch (backlog 83). So a tree the
+    plain path could not remove is removed by its \\?\ one. No link is
+    followed: a copy holds what links point to, never a link.
 #>
 function Remove-VigilTree {
     param([string]$Path)
     if (-not [System.IO.Directory]::Exists($Path)) { return }
     try { [System.IO.Directory]::Delete($Path, $true) }
     catch {
-        $long = [System.IO.Path]::GetFullPath($Path)
-        if ($long.StartsWith('\\?\', [System.StringComparison]::Ordinal)) { throw }
-        # \\server\share\... is \\?\UNC\server\share\...
-        $long = if ($long.StartsWith('\\', [System.StringComparison]::Ordinal)) { '\\?\UNC\' + $long.Substring(2) } else { '\\?\' + $long }
+        $long = ConvertTo-VigilLongPath $Path
+        if ($long -ceq $Path) { throw }
         if ([System.IO.Directory]::Exists($long)) { [System.IO.Directory]::Delete($long, $true) }
     }
 }
@@ -463,13 +476,19 @@ function Invoke-VigilFetch {
         if ($r.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out)" } }
         [void](New-Item -ItemType Directory -Force -Path $tree)
+        # Every file of the copy is in the digest, so the copy is listed and
+        # read by its \\?\ path. By a plain one, Windows PowerShell leaves
+        # out the files of a directory past 260 characters, and says
+        # nothing, so that a change to one alone was no new entry; and it
+        # cannot open a file whose own name takes it past them (backlog 84).
+        $long = ConvertTo-VigilLongPath $tree
         $lines = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($file in [System.IO.Directory]::GetFiles($tree, '*', 'AllDirectories')) {
-            $lines.Add('./' + $file.Substring($tree.Length + 1).Replace('\', '/'))
+        foreach ($file in [System.IO.Directory]::GetFiles($long, '*', 'AllDirectories')) {
+            $lines.Add('./' + $file.Substring($long.Length + 1).Replace('\', '/'))
         }
         $lines.Sort([System.StringComparer]::Ordinal)
         $sb = New-Object System.Text.StringBuilder
-        foreach ($l in $lines) { [void]$sb.Append("$(Get-VigilFileSha (Join-Path $tree $l.Substring(2))) $l`n") }
+        foreach ($l in $lines) { [void]$sb.Append("$(Get-VigilFileSha ($long + '\' + $l.Substring(2).Replace('/', '\'))) $l`n") }
         $digest = Get-VigilTextSha $sb.ToString()
         & $place $tree $S.Name $digest
         return @{ Entry = $digest; Kind = '' }
