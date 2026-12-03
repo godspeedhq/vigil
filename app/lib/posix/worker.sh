@@ -83,6 +83,24 @@ _vigil_wk_put() {
     return 0
 }
 
+# The file for events of Vigil's own (4.5), into _vw_own: $3 says whose
+# (vigil_supervisor, vigil_fetch, vigil_logs, vigil_sender), $2 is the
+# second they are of, $1 the spool's incoming directory. Such a file is
+# never written over. A supervisor that stops and one that starts can tick
+# in the same second, and each can start a fetcher in it; the first one's
+# file may still be there, with counts and with the zeros that lower a
+# gauge, which are sent once. The name is then the first second after it
+# that is free. One process writes a given name at a time, the supervisor
+# under its lock and a worker under its token, so a name found free stays
+# free until it is written (backlog 84).
+_vigil_wk_own() {
+    local e=$2
+    while [ -e "$1/$e-$3.events" ]; do
+        e=$((e + 1))
+    done
+    _vw_own="$1/$e-$3.events"
+}
+
 # Whether run $3 of job $2 is not concluded yet, in state directory $1: its
 # token is there (its worker has not finished, or it died and the supervisor
 # has not concluded the run), or its job's state still says running under

@@ -1532,7 +1532,8 @@ _vigil_sup_tick() {
         done
         # A spool that cannot be written costs this tick's own metrics, and
         # nothing else (VIGIL-009).
-        _vigil_sup_put "the supervisor's own events" "$_su_spooldir/incoming/$_su_epoch-vigil_supervisor.events" "$i"
+        _vigil_wk_own "$_su_spooldir/incoming" "$_su_epoch" vigil_supervisor
+        _vigil_sup_put "the supervisor's own events" "$_vw_own" "$i"
     fi
 
     # The sender (4.5): one at a time, started once a file in the spool has

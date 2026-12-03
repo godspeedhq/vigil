@@ -450,7 +450,8 @@ EOF
         _sd_events[${#_sd_events[@]}]="$_sd_epoch vigil.spool.dropped ${_sd_dnum[$i]} count $_sd_tags ${_sd_dkey[$i]}"
         i=$((i + 1))
     done
-    f="$_sd_in/$_sd_epoch-vigil_sender.events"
+    _vigil_wk_own "$_sd_in" "$_sd_epoch" vigil_sender
+    f=$_vw_own
     i=0
     while [ "$i" -lt "${#_sd_events[@]}" ]; do
         printf '%s\n' "${_sd_events[$i]}"

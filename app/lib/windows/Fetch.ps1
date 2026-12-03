@@ -855,7 +855,7 @@ function Invoke-VigilFetch {
     if ($f.Events.Count -gt 0) {
         $in = Join-Path $Ctx.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $in)
-        Write-VigilFileAtomic -Path (Join-Path $in "$($f.Now)-vigil_fetch.events") -Text (($f.Events | ForEach-Object { "$_`n" }) -join '')
+        Write-VigilFileAtomic -Path (Get-VigilOwnEventsPath -Dir $in -Epoch $f.Now -Name 'vigil_fetch') -Text (($f.Events | ForEach-Object { "$_`n" }) -join '')
     }
     Remove-VigilTree $st
     if ($f.Failed) { return @{ Ok = $false; Reason = $f.Failed } }

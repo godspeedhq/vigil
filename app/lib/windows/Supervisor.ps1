@@ -1441,8 +1441,9 @@ function Invoke-VigilSupervisor {
         # A spool that cannot be written costs this tick's own metrics, and
         # nothing else (VIGIL-009).
         if ($toSend) {
-            try { Write-VigilFileAtomic -Path (Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events") -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
-            catch { & $log 'WARN' "the supervisor's own events could not be written (a full disk?): $(Join-Path $incoming "$($sv.Epoch)-vigil_supervisor.events")" }
+            $own = Get-VigilOwnEventsPath -Dir $incoming -Epoch $sv.Epoch -Name 'vigil_supervisor'
+            try { Write-VigilFileAtomic -Path $own -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
+            catch { & $log 'WARN' "the supervisor's own events could not be written (a full disk?): $own" }
         }
 
         # The sender (4.5): one at a time, started once a file in the spool

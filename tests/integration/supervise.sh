@@ -29,7 +29,10 @@
 # spool stays bounded while the configuration waits for its first fetch;
 # then what fixing those found (backlog 83; 22.4 tests 39 and 40): nothing
 # is started beside an uncertain run whose record cannot be written, and a
-# program that reads the supervisor's lock file is not another supervisor.
+# program that reads the supervisor's lock file is not another supervisor;
+# then what fixing those found in its turn (backlog 84; 22.4 test 43): a
+# file of Vigil's own events is never written over, when two ticks are in
+# one second.
 #
 # Exit code: 0 all passed, 1 any failed.
 
@@ -1029,6 +1032,55 @@ wait "$vwriter" 2> /dev/null
 sleep 1
 vv supervise --once > "$vroot/once.err" 2>&1
 check 'once it has gone, a supervisor starts again' 0 "$?"
+
+# --- What fixing those found in its turn (backlog 84) ----------------------
+printf 'Two ticks in one second: the events of the first are not written over (backlog 84)\n'
+# The supervisor's events for a tick are in a file named by the tick's
+# second (4.5). A supervisor that stops and one that starts can tick in the
+# same second (a restart, a reload after an update, vigil supervise --once
+# twice), and the second wrote its file over the first's where no sender had
+# taken it yet: that tick's counts, and the zeros that lower a gauge, which
+# are sent once, were lost. Here the name of every second of the next two
+# minutes is taken, as a tick in that second leaves it, so the tick below
+# finds its own taken whichever second it is in. The root waits for its
+# first fetch: the supervisor writes its events and starts no sender (16.5),
+# so the spool stays as the ticks leave it. The tick starts a fetcher, whose
+# source is not there: its own events, a failure counted, are named by its
+# second in the same way, and that name is taken too.
+vnew 1s
+vtick
+: > "$vroot/state/config.fetched"
+printf '\n[source.extra]\ntype = local\npath = %s/nowhere\n\n[job.fromsource]\nsource = extra\nfile = check.sh\nrun_every = 1h\n' "$vroot" >> "$vcfg"
+vin=$vroot/spool/incoming
+mkdir -p "$vin"
+e=$(date '+%s')
+s=$e
+while [ "$s" -le $((e + 120)) ]; do
+    printf '%s vigil.heartbeat 1 gauge instance=v\n' "$s" > "$vin/$s-vigil_supervisor.events"
+    printf '%s vigil.heartbeat 1 gauge instance=v\n' "$s" > "$vin/$s-vigil_fetch.events"
+    s=$((s + 1))
+done
+vtick
+# The fetcher the tick started has ended.
+i=0; while ls "$vroot/state/locks" 2> /dev/null | grep -q '^vigil_fetch\.' && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+check 'waiting for the first fetch, and no sender' 'yes no' "$(grep -qx '  waiting for the first fetch' "$vjobs" && echo yes || echo no) $(vsender)"
+for who in vigil_supervisor vigil_fetch; do
+    whole=0
+    s=$e
+    while [ "$s" -le $((e + 120)) ]; do
+        [ "$(cat "$vin/$s-$who.events" 2> /dev/null)" = "$s vigil.heartbeat 1 gauge instance=v" ] && whole=$((whole + 1))
+        s=$((s + 1))
+    done
+    check "$who: every file that was there is as it was" 121 "$whole"
+    # Its own: the one file of that name that was not there before.
+    own=$(ls "$vin" | grep -- "-$who\.events\$" | while IFS= read -r f; do
+        s=${f%%-*}
+        if [ "$s" -lt "$e" ] || [ "$s" -gt $((e + 120)) ]; then printf '%s\n' "$f"; fi
+    done)
+    check "$who: it wrote a file of its own" 1 "$(printf '%s\n' "$own" | grep -c .)"
+    s=$(sed -n '1s/ .*//p' "$vin/$own" 2> /dev/null)
+    check "$who: and it was in one of those seconds" yes "$([ -n "$s" ] && [ "$s" -ge "$e" ] && [ "$s" -le $((e + 120)) ] && echo yes || echo no)"
+done
 
 # Let a sender started by the last tick finish before cleaning up.
 sleep 3

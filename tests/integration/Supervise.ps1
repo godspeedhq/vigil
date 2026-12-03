@@ -33,8 +33,10 @@
     while the configuration waits for its first fetch; then what fixing
     those found (backlog 83; 22.4 tests 39 and 40): nothing is started
     beside an uncertain run whose record cannot be written, and a program
-    that reads the supervisor's lock file is not another supervisor.
-    The twin of supervise.sh.
+    that reads the supervisor's lock file is not another supervisor; then
+    what fixing those found in its turn (backlog 84; 22.4 test 43): a file
+    of Vigil's own events is never written over, when two ticks are in one
+    second. The twin of supervise.sh.
 
     Exit code: 0 all passed, 1 any failed.
 #>
@@ -1207,6 +1209,45 @@ try { Test-Equal 'a supervisor starts while a process reads the lock file' '0' "
 $xopen = [System.IO.File]::Open($xlock, 'Open', 'ReadWrite', 'ReadWrite')
 try { Test-Equal 'a process that has the lock open for writing is taken for one' '1' "$(Invoke-Once)" } finally { $xopen.Dispose() }
 Test-Equal 'once it has gone, a supervisor starts again' '0' "$(Invoke-Once)"
+
+# --- What fixing those found in its turn (backlog 84) ----------------------
+Write-Host 'Two ticks in one second: the events of the first are not written over (backlog 84)'
+# The supervisor's events for a tick are in a file named by the tick's
+# second (4.5). A supervisor that stops and one that starts can tick in the
+# same second (a restart, a reload after an update, vigil supervise --once
+# twice), and the second wrote its file over the first's where no sender had
+# taken it yet: that tick's counts, and the zeros that lower a gauge, which
+# are sent once, were lost. Here the name of every second of the next five
+# minutes is taken, as a tick in that second leaves it, so the tick below
+# finds its own taken whichever second it is in. The root waits for its
+# first fetch: the supervisor writes its events and starts no sender (16.5),
+# so the spool stays as the ticks leave it. The tick starts a fetcher, whose
+# source is not there: its own events, a failure counted, are named by its
+# second in the same way, and that name is taken too.
+New-VRoot 'second' '1s'
+[void](Invoke-Once)
+[System.IO.File]::WriteAllText((Join-Path $root 'state\config.fetched'), '')
+Add-VConfig "`n[source.extra]`ntype = local`npath = $root\nowhere`n`n[job.fromsource]`nsource = extra`nfile = check.cmd`nrun_every = 1h`n"
+$xin = Join-Path $root 'spool\incoming'
+[void](New-Item -ItemType Directory -Force -Path $xin)
+$xe = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+foreach ($s in $xe..($xe + 300)) {
+    foreach ($who in 'vigil_supervisor', 'vigil_fetch') { [System.IO.File]::WriteAllText((Join-Path $xin "$s-$who.events"), "$s vigil.heartbeat 1 gauge instance=v`n") }
+}
+[void](Invoke-Once)
+# The fetcher the tick started has ended.
+Wait-Until { (Get-VLocks 'vigil_fetch.*') -eq 0 } 240
+$xjobs = Join-Path $root 'logs\supervisor\jobs.log'
+Test-Equal 'waiting for the first fetch, and no sender' 'True|False' "$((Test-Path -LiteralPath $xjobs) -and ([System.IO.File]::ReadAllText($xjobs) -match '(?m)^  waiting for the first fetch\r?$'))|$((Get-VLocks 'vigil_sender.*') -gt 0 -or (Test-Path -LiteralPath (Join-Path $root 'state\jobs\vigil_sender.state')))"
+foreach ($who in 'vigil_supervisor', 'vigil_fetch') {
+    $xwhole = @($xe..($xe + 300) | Where-Object { $f = Join-Path $xin "$_-$who.events"; (Test-Path -LiteralPath $f) -and ([System.IO.File]::ReadAllText($f) -ceq "$_ vigil.heartbeat 1 gauge instance=v`n") }).Count
+    Test-Equal "${who}: every file that was there is as it was" '301' "$xwhole"
+    # Its own: the one file of that name that was not there before.
+    $xown = @(Get-ChildItem -LiteralPath $xin -Filter "*-$who.events" | Where-Object { $n = [long]($_.Name -replace '-.*$', ''); $n -lt $xe -or $n -gt ($xe + 300) })
+    Test-Equal "${who}: it wrote a file of its own" '1' "$($xown.Count)"
+    $xstamp = if ($xown.Count -eq 1) { [long](([System.IO.File]::ReadAllLines($xown[0].FullName) | Select-Object -First 1) -replace ' .*$', '') } else { 0 }
+    Test-Equal "${who}: and it was in one of those seconds" 'True' "$($xstamp -ge $xe -and $xstamp -le ($xe + 300))"
+}
 
 Start-Sleep -Seconds 2
 $root = $mainRoot

@@ -181,7 +181,7 @@ The spool is a local outbox: a directory of small text files. There is no broker
 
 Workers never talk to backends. A worker writes its run's metric events to one spool file and exits, so a slow or unreachable backend can never delay a job, cause it to overrun its next run, or lose its metrics.
 
-**Producers.** At the end of a run, the worker writes all of the run's events to `spool/incoming/<epoch>-<job id>-<run id>.events`. The supervisor writes its own events (heartbeat, `.running`, `invalid_config`, …) once per tick to `spool/incoming/<epoch>-vigil_supervisor.events`, and the sender its own (spool size, drops, backend failures) to `<epoch>-vigil_sender.events`; job ids cannot start with `vigil_`, so these names never collide with a job's. Files are written to a temporary name and renamed, so a reader never sees a partial file. A job's events go to the job's `backends` (§6.6); Vigil's own go to every enabled backend.
+**Producers.** At the end of a run, the worker writes all of the run's events to `spool/incoming/<epoch>-<job id>-<run id>.events`. The supervisor writes its own events (heartbeat, `.running`, `invalid_config`, …) once per tick to `spool/incoming/<epoch>-vigil_supervisor.events`, and the sender its own (spool size, drops, backend failures) to `<epoch>-vigil_sender.events`; job ids cannot start with `vigil_`, so these names never collide with a job's. The fetcher and the log forwarder write theirs the same way (`<epoch>-vigil_fetch.events`, `<epoch>-vigil_logs.events`). A file of Vigil's own events is never written over: a supervisor that stops and one that starts can tick in the same second, and where the name of that second is still taken, the file is named by the first second after it that is free. Files are written to a temporary name and renamed, so a reader never sees a partial file. A job's events go to the job's `backends` (§6.6); Vigil's own go to every enabled backend.
 
 **Event file format.** One event per line: a Unix timestamp, the full metric name, the value, its type (`gauge` or `count`), then every tag already applied, in order: `host`, `os`, `instance`, `job`, then `[tags]` and the job's tags (§6.6), then the event's own (a metric line's tags replace same-named ones in place):
 
@@ -2611,6 +2611,10 @@ A stored configuration, after it was loaded (§16.5) — the invariant is *no ru
 
 41. Damage the stored copy under a running supervisor, leaving it a valid configuration: a worker handed that copy does not start, and says why; the supervisor says so at its next tick, once, and starts nothing from it; a fetch is made at once and writes it again; no run is made from the damaged copy. `vigil run` and `vigil precheck` say that the copy is damaged.
 42. Windows: put a link that loops in a `local` source. The fetch fails, the last verified copy stays in use, nothing is left in `cache\staging`, and the next fetch succeeds once the link is gone.
+
+Vigil's own events (§4.5) — the invariant is *no file of events is written over*:
+
+43. Take the name of every second of the next minutes, for the supervisor's events and for the fetcher's, then tick once: every file that was there is as it was, and the tick's events and its fetcher's are each in a file of their own.
 
 ### 22.4.1 Crash Points
 

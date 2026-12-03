@@ -165,6 +165,24 @@ function Write-VigilFileAtomic {
     }
 }
 
+# The path for a file of events of Vigil's own (4.5): -Name says whose
+# (vigil_supervisor, vigil_fetch, vigil_logs, vigil_sender), -Epoch is the
+# second they are of, -Dir the spool's incoming directory. Such a file is
+# never written over. A supervisor that stops and one that starts can tick
+# in the same second, and each can start a fetcher in it; the first one's
+# file may still be there, with counts and with the zeros that lower a
+# gauge, which are sent once. The name is then the first second after it
+# that is free. One process writes a given name at a time, the supervisor
+# under its lock and a worker under its token, so a name found free stays
+# free until it is written (backlog 84).
+function Get-VigilOwnEventsPath {
+    param([string]$Dir, [long]$Epoch, [string]$Name)
+    for ($e = $Epoch; ; $e++) {
+        $path = Join-Path $Dir "$e-$Name.events"
+        if (-not [System.IO.File]::Exists($path)) { return $path }
+    }
+}
+
 # Seconds in a validated duration (30s, 5m, 2h, 7d).
 function ConvertTo-VigilSeconds {
     param([string]$Duration)

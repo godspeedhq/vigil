@@ -965,7 +965,8 @@ EOF_REPORT
         mv -f "$_vw_statedir/fetch.next.tmp.$$" "$_vw_statedir/fetch.next"
     if [ "${#_vf_events[@]}" -gt 0 ]; then
         mkdir -p "$_vw_spooldir/incoming"
-        f="$_vw_spooldir/incoming/$_vf_now-vigil_fetch.events"
+        _vigil_wk_own "$_vw_spooldir/incoming" "$_vf_now" vigil_fetch
+        f=$_vw_own
         printf '%s\n' "${_vf_events[@]}" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
     fi
     rm -rf "$_vf_st"
