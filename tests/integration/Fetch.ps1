@@ -902,6 +902,42 @@ static class Git {
     Test-Equal 'long file name: the fetch succeeds' 'succeeded' (Get-FetchStatus)
     Test-Equal 'long file name: the entry is named by it too' (& $deepDigest) (& $deepEntry)
 
+    # A local source holding a read-only file and a read-only directory
+    # (backlog 84). robocopy copies attributes with the files, and Windows
+    # deletes nothing that is read-only before the attribute is taken off.
+    # The copy made at each check is removed when it is the entry the cache
+    # holds already, as it is whenever the source has not changed: that
+    # failed, at that check and at the start of every fetch after it. And an
+    # entry nothing names any more was never removed.
+    [void](New-Item -ItemType Directory -Force -Path "$root\fixed\sub")
+    Write-Text "$root\fixed\fixed.cmd" "@echo off`necho metric fixed 1`n"
+    Write-Text "$root\fixed\sub\data.txt" "data 1`n"
+    [System.IO.File]::SetAttributes("$root\fixed\fixed.cmd", 'ReadOnly')
+    [System.IO.File]::SetAttributes("$root\fixed\sub", 'ReadOnly, Directory')
+    $fixedEntry = { foreach ($l in [System.IO.File]::ReadAllLines($activeFile)) { if ($l -cmatch '^script += fixed (\S+) ') { return $Matches[1] } }; return '' }
+    $isReadOnly = { param([string]$Path) try { [bool]([System.IO.File]::GetAttributes($Path) -band [System.IO.FileAttributes]::ReadOnly) } catch { $false } }
+    Write-Text $cfg ($base + "[source.fixed]`ntype = local`npath = fixed`ncheck_every = 1s`n`n[job.fixed]`nsource    = fixed`nfile      = fixed.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $f1 = & $fixedEntry
+    Test-Equal 'read-only file: fetched, and it runs' 'succeeded fixed: succeeded|metric fixed 1' "$(Get-FetchStatus) $(Invoke-Run 'fixed')"
+    Test-Equal 'read-only file: its copy is read-only too, and so is the directory''s' 'True True' "$(& $isReadOnly "$root\cache\fixed\$f1\fixed.cmd") $(& $isReadOnly "$root\cache\fixed\$f1\sub")"
+    Start-Sleep -Seconds 1
+    Invoke-FetchOnly
+    Test-Equal 'read-only file: the next check, of a source that has not changed, succeeds' 'succeeded' (Get-FetchStatus)
+    Start-Sleep -Seconds 1
+    Invoke-FetchOnly
+    Test-Equal 'read-only file: and the one after, with nothing left in staging' 'succeeded False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\staging")"
+    # The source changes twice: its first entry is then named by neither the
+    # active record nor the previous one, and goes.
+    foreach ($n in 2, 3) {
+        Write-Text "$root\fixed\sub\data.txt" "data $n`n"
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+    }
+    Test-Equal 'read-only file: an entry nothing names any more is removed' 'succeeded True False' "$(Get-FetchStatus) $((& $fixedEntry) -cne $f1) $(Test-Path -LiteralPath "$root\cache\fixed\$f1")"
+    [System.IO.File]::SetAttributes("$root\fixed\fixed.cmd", 'Normal')
+    [System.IO.File]::SetAttributes("$root\fixed\sub", 'Directory')
+
     # Forgetting a source leaves a run in progress its files (16.5): the
     # cache of a source taken out of the configuration stays while any run
     # is in progress, and goes at a later fetch.
@@ -928,6 +964,26 @@ static class Git {
     Test-Equal 'forgotten source: the run in progress keeps its files' 'slow: succeeded|metric beside 9' "$out|$(if ($beside.Count -gt 0) { $beside[-1] -replace '^.* out ', '' })"
     Invoke-FetchOnly
     Test-Equal 'forgotten source: forgotten by a later fetch, with its cache' 'False False' "$(Test-Path -LiteralPath "$root\cache\slow") $(Test-Path -LiteralPath "$root\state\sources\slow.state")"
+
+    # Forgetting a git source removes its mirror with the rest (backlog 84).
+    # git keeps what it is sent in a pack read-only, and Windows deletes a
+    # read-only file only once the attribute is off: the fetch that forgot
+    # the source failed, after it had activated, and cache\<source>\repo.git
+    # stayed for good, the source's state being gone by then. The
+    # repository is packed first, as one on a server is: over this mock's
+    # plain files git otherwise fetches each object by itself, and those it
+    # leaves writable.
+    [void](Invoke-Git @("--git-dir=$root\mock\www\ops.git", 'repack', '-a', '-d', '-q'))
+    [void](Invoke-Git @("--git-dir=$root\mock\www\ops.git", 'update-server-info'))
+    Write-Text $cfg ($keptConfig + "`n[source.gone]`ntype = git`nurl  = $url/ops.git`nref  = v1`n`n[job.gone]`nsource    = gone`nfile      = checks/hello.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $objects = @(Get-ChildItem -LiteralPath "$root\cache\gone\repo.git\objects" -Recurse -File -Force -ErrorAction SilentlyContinue)
+    Test-Equal 'forgotten git source: fetched first, into a mirror' 'succeeded True' "$(Get-FetchStatus) $($objects.Count -gt 0)"
+    Test-Equal 'forgotten git source: the mirror holds read-only files' 'True' ([string](@($objects | Where-Object { $_.IsReadOnly }).Count -gt 0))
+    Write-Text $cfg $keptConfig
+    Invoke-FetchOnly
+    Test-Equal 'forgotten git source: the fetch that forgets it succeeds' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'forgotten git source: its mirror goes with its cache and its state' 'False False' "$(Test-Path -LiteralPath "$root\cache\gone") $(Test-Path -LiteralPath "$root\state\sources\gone.state")"
 
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"

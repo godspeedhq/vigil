@@ -46,7 +46,8 @@
     contents, or the digest of a file fetched over https or sftp. Entries
     are assembled under cache\staging\ and renamed into place, so each is
     complete or absent. Staging is removed when a fetch starts and when it
-    ends, however deep what a failed copy left in it (Remove-VigilTree).
+    ends, however deep what a failed copy left in it, and whatever in it is
+    read-only (Remove-VigilTree).
 
     Requires Config.ps1, Validate.ps1, Worker.ps1, Secrets.ps1, Stores.ps1
     and Precheck.ps1.
@@ -249,11 +250,16 @@ function ConvertTo-VigilLongPath {
 
 <#
     Removes a directory and everything in it, whatever the length of its
-    paths: the copy of a local source with a link that loops is 64
-    directories deep before Windows refuses the path. Left where it was,
-    cache\staging stopped every later fetch (backlog 83). So a tree the
-    plain path could not remove is removed by its \\?\ one. No link is
-    followed: a copy holds what links point to, never a link.
+    paths and whatever in it is read-only. The copy of a local source with
+    a link that loops is 64 directories deep before Windows refuses the
+    path; robocopy copies a file's attributes with it; and the objects of a
+    git mirror are read-only files. By a plain path Windows PowerShell
+    removes nothing past 260 characters, and Windows deletes nothing that
+    is read-only. Left where it was, cache\staging stopped every later
+    fetch (backlogs 83 and 84). So in a tree the plain path could not
+    remove, whatever is read-only has the attribute taken off, and the tree
+    is removed by its \\?\ path. No link is followed: a copy holds what
+    links point to, never a link.
 #>
 function Remove-VigilTree {
     param([string]$Path)
@@ -261,8 +267,17 @@ function Remove-VigilTree {
     try { [System.IO.Directory]::Delete($Path, $true) }
     catch {
         $long = ConvertTo-VigilLongPath $Path
-        if ($long -ceq $Path) { throw }
-        if ([System.IO.Directory]::Exists($long)) { [System.IO.Directory]::Delete($long, $true) }
+        if (-not [System.IO.Directory]::Exists($long)) { return }
+        $todo = New-Object 'System.Collections.Generic.Stack[string]'
+        $todo.Push($long)
+        while ($todo.Count -gt 0) {
+            $p = $todo.Pop()
+            $a = [System.IO.File]::GetAttributes($p)
+            if ($a -band [System.IO.FileAttributes]::ReparsePoint) { continue }
+            if ($a -band [System.IO.FileAttributes]::ReadOnly) { [System.IO.File]::SetAttributes($p, 'Normal') }
+            if ($a -band [System.IO.FileAttributes]::Directory) { foreach ($e in [System.IO.Directory]::GetFileSystemEntries($p)) { $todo.Push($e) } }
+        }
+        [System.IO.Directory]::Delete($long, $true)
     }
 }
 
