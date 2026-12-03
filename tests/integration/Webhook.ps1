@@ -110,6 +110,10 @@ try {
     $env:VIGIL_IT_WEBHOOK = "http://127.0.0.1:$port/hook"
     $env:VIGIL_IT_HOOK_TOKEN = "hook-it-token-$PID"
     Set-Content -LiteralPath (Join-Path $root 'scripts\rc.cmd') -Encoding ASCII -Value @('@echo off', 'set /p rc=<"%~1"', 'exit /b %rc%')
+    # The jobs are run by hand, never by their schedule: with run_every = 1h
+    # a slot came due when the suite ran across the top of an hour, the tick
+    # ran the job itself, with no exit code to read yet, and its "first
+    # run" was no longer the first.
     [System.IO.File]::WriteAllText((Join-Path $root 'config\vigil.config'), @"
 [vigil]
 instance = wh
@@ -127,12 +131,12 @@ timeout      = 5s
 [job.flaky]
 file      = scripts\rc.cmd
 arg       = $root\rc.flaky
-run_every = 1h
+run_every = 3650d
 
 [job.newbad]
 file      = scripts\rc.cmd
 arg       = $root\rc.newbad
-run_every = 1h
+run_every = 3650d
 "@)
     $token = "hook-it-token-$PID"
 
