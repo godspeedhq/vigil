@@ -689,6 +689,28 @@ function Get-VLocks { param([string]$Filter) @(Get-ChildItem -LiteralPath (Join-
 # Ticks, a second apart, until $Until holds; at most $Tries.
 function Invoke-TickUntil { param([scriptblock]$Until, [int]$Tries = 40) for ($i = 0; $i -lt $Tries; $i++) { if (& $Until) { return }; Invoke-OnceAlone; Start-Sleep -Seconds 1 } }
 function Wait-Until { param([scriptblock]$Until, [int]$Tries = 80) for ($i = 0; $i -lt $Tries; $i++) { if (& $Until) { return }; Start-Sleep -Milliseconds 500 } }
+# What a root holds of a job, for a check that failed and whose reason is
+# only there: the supervisor's log, the job's log, its state, its locks and
+# recovery record, and what still runs under the root.
+function Show-VRoot {
+    param([string]$Job)
+    Write-Host "    the supervisor's log:"
+    Read-VLog 'logs\supervisor' | Select-Object -Last 40 | ForEach-Object { Write-Host "      $_" }
+    Write-Host "    the log of ${Job}:"
+    Read-VLog "logs\jobs\$Job" | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" }
+    Write-Host '    its state, its locks and its recovery record:'
+    $f = Join-Path $root "state\jobs\$Job.state"
+    if (Test-Path -LiteralPath $f) { (Read-Shared $f) -split "`r?`n" | ForEach-Object { Write-Host "      $_" } }
+    foreach ($d in 'state\locks', 'state\recovery') {
+        Get-ChildItem -LiteralPath (Join-Path $root $d) -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "      $d\$($_.Name)" }
+    }
+    Write-Host '    still running under the root:'
+    try {
+        Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { "$($_.CommandLine)" -like "*$root*" } |
+            ForEach-Object { Write-Host "      pid $($_.ProcessId), parent $($_.ParentProcessId), $($_.Name)" }
+    }
+    catch { Write-Host "      (not listed: $($_.Exception.Message))" }
+}
 function Start-VSupervisor {
     Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise')
 }
@@ -790,6 +812,9 @@ try { Invoke-TickUntil { (Get-VStatus 'long') -cne 'running' } 30 }
 finally { [void](& icacls.exe $vlocks /remove:d $me 2>&1) }
 Test-Equal 'marker not writable: it is said' 'True' ([string]((Get-VCount 'job long: run .*: its timeout marker could not be written') -ge 1))
 Test-Equal 'and the run is stopped all the same' 'True' ([string]((Get-VStatus 'long') -cne 'running'))
+# Failed once in the checks of #332, on PowerShell 7, and passed when run
+# again on the same commit, and eight times here: shown, should it recur.
+if ((Get-VStatus 'long') -ceq 'running') { Show-VRoot 'long' }
 Stop-VLoop 'long'
 Stop-VRoot $null
 
