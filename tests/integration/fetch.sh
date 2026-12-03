@@ -16,7 +16,11 @@
 # fetched, verified and run from the cache; a remote configuration is
 # fetched and followed; and whatever fails, the last valid configuration
 # keeps running. A stored configuration that is damaged, when it is loaded
-# or after, is never run from (22.4 test 41).
+# or after, is never run from (22.4 test 41). And what the fetcher made it
+# can remove, and names what stopped it (backlog 84; tests 46 and 48): a
+# local source that holds a directory which cannot be written to is fetched
+# at every check, and a link that points nowhere is named however deep it
+# is.
 #
 # Needs git and python3 (or python); sshd for the sftp part.
 #

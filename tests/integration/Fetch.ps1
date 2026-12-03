@@ -21,8 +21,12 @@
     fetched and followed; and whatever fails, the last valid configuration
     keeps running. A stored configuration that is damaged, when it is
     loaded or after, is never run from (22.4 test 41), and a link that
-    loops in a local source leaves nothing behind (test 42). The twin of
-    fetch.sh.
+    loops in a local source leaves nothing behind (test 42). Every file of
+    a copy counts, and what the fetcher made it can remove (backlog 84;
+    tests 45, 46 and 48): a file too deep for a plain path is in the
+    entry's digest, a local source that holds read-only files is fetched
+    at every check, a forgotten git source's mirror goes, and a link that
+    stops a copy is named however deep it is. The twin of fetch.sh.
 
     Needs git and Python; sshd for the sftp part.
 
