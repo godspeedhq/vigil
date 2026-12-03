@@ -820,6 +820,20 @@ static class Git {
         Test-Equal 'dangling link: the fetch fails, and names it' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*links\\dangling'))
         Test-Equal 'dangling link: revision unchanged' $lrev (Get-Revision)
         [System.IO.Directory]::Delete("$root\links\dangling", $false)
+        # The same link three directories down. robocopy's line ends with
+        # the path it stopped at, after the date, the error's number and
+        # what it was doing, and the reason keeps 200 characters of that
+        # line: its start and its end. Its start alone named a link only
+        # when the path before it left room (backlog 84).
+        $below = (('p' * 45) + '\') * 3
+        [void](New-Item -ItemType Directory -Force -Path "$root\links\$below", "$root\outside\nothing")
+        [void](New-TestLink "$root\links\${below}dangling" "$root\outside\nothing" -Directory)
+        [System.IO.Directory]::Delete("$root\outside\nothing", $false)
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'dangling link, deep in the source: the fetch fails, and names it all the same' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*p\\dangling'))
+        Test-Equal 'dangling link, deep in the source: the reason keeps the error''s number too' 'True' ([string]((Get-FetchReason) -cmatch 'source\.links: cannot copy .*\\links: .*\(0x[0-9A-Fa-f]{8}\)'))
+        [System.IO.Directory]::Delete("$root\links\${below}dangling", $false)
         # A link that leads back into its own tree (v1\up is the source
         # itself, as ln -s .. makes it in fetch.sh). robocopy follows it
         # until Windows refuses to resolve the path, 64 directories down:
@@ -837,6 +851,16 @@ static class Git {
         Test-Equal 'link loop: the last verified copy still runs' 'rel: succeeded|metric release 2' (Invoke-Run 'rel')
         Test-Equal 'link loop: what was copied of it is not left in the cache' 'False' ([string][System.IO.Directory]::Exists("\\?\$root\cache\staging"))
         [System.IO.Directory]::Delete("$root\links\v1\up", $false)
+        # A loop three directories down is named too: the path robocopy
+        # stopped at ends with the link, come round again and again.
+        [void](New-Item -ItemType Directory -Force -Path "$root\links\${below}v9")
+        [void](New-TestLink "$root\links\${below}v9\up" "$root\links\$($below.TrimEnd('\'))" -Directory)
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'link loop, deep in the source: the fetch fails, and names the link' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*\\v9\\up'))
+        Test-Equal 'link loop, deep in the source: what was copied of it is not left in the cache' 'False' ([string][System.IO.Directory]::Exists("\\?\$root\cache\staging"))
+        [System.IO.Directory]::Delete("$root\links\${below}v9\up", $false)
+        Remove-Item -Recurse -Force -LiteralPath "$root\links\$('p' * 45)"
         # The loop gone, the next fetch is like any other.
         Write-Text "$root\links\v2\rel.cmd" "@echo off`necho metric release 3`n"
         Start-Sleep -Seconds 1
@@ -1004,7 +1028,7 @@ finally {
     # are deeper than Windows PowerShell's 260 characters. It stops at the
     # first such tree, and what it had not come to may be read-only, as the
     # objects of the repositories are: that attribute is taken off first.
-    foreach ($l in @("$root\links\v1\up", "$root\links\dangling", "$root\links\current", "$root\linked-source")) {
+    foreach ($l in @("$root\links\v1\up", "$root\links\dangling", "$root\links\${below}v9\up", "$root\links\${below}dangling", "$root\links\current", "$root\linked-source")) {
         try { [System.IO.Directory]::Delete($l, $false) } catch { }
     }
     Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue

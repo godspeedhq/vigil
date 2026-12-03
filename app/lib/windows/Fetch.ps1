@@ -214,12 +214,16 @@ function Invoke-VigilFetchProcess {
     return @{ Code = $p.ExitCode; Out = $outTask.Result; Err = $errTask.Result; TimedOut = $false }
 }
 
-# The first line of a program's error output, for a failure reason.
+# The first line of a program's error output, for a failure reason: 200
+# characters of it at most. With -Ends, those of a longer line are its first
+# 80 and its last 115, for a line that says the most last: robocopy's
+# begins with the date and the error's number and ends with the path it
+# stopped at, where a link that loops or points nowhere is named.
 function Get-VigilFirstLine {
-    param([string]$Text)
+    param([string]$Text, [switch]$Ends)
     $l = @($Text.Split("`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ })[0]
     if (-not $l) { return '' }
-    if ($l.Length -gt 200) { $l = $l.Substring(0, 200) }
+    if ($l.Length -gt 200) { $l = if ($Ends) { $l.Substring(0, 80) + ' ... ' + $l.Substring($l.Length - 115) } else { $l.Substring(0, 200) } }
     return $l
 }
 
@@ -480,7 +484,9 @@ function Invoke-VigilFetch {
     # own tree is followed until Windows refuses to resolve the path, 64
     # directories down, and fails it too: robocopy finds no loop itself.
     # What it had copied by then stays in staging, which is removed however
-    # deep it is (Remove-VigilTree).
+    # deep it is (Remove-VigilTree). Either way the reason names the link,
+    # however long the path to it: it keeps both ends of robocopy's line,
+    # which ends with the path it stopped at (backlog 84).
     $syncLocal = {
         param($S)
         $dir = $S.Path.Replace('/', '\')
@@ -489,7 +495,7 @@ function Invoke-VigilFetch {
         $tree = Join-Path $st 'tree'
         $r = Invoke-VigilFetchProcess (Join-Path $env:SystemRoot 'System32\robocopy.exe') @($dir, $tree, '/E', '/R:0', '/W:0', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') $S.Secs
         if ($r.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
-        if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out)" } }
+        if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out -Ends)" } }
         [void](New-Item -ItemType Directory -Force -Path $tree)
         # Every file of the copy is in the digest, so the copy is listed and
         # read by its \\?\ path. By a plain one, Windows PowerShell leaves
