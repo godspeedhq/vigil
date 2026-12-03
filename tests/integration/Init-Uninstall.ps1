@@ -45,10 +45,18 @@ function New-Root {
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\base\windows') -File | Copy-Item -Destination (Join-Path $Root 'packs\base')
 }
 
-# Runs vigil with stdin redirected, as deployment tooling would.
+# Runs vigil with stdin redirected, as deployment tooling would. -Held is a
+# file a check holds open while uninstall runs: it is let go when uninstall
+# says that the last files go once it has exited, which is when it starts
+# the cleanup that removes them, three seconds on. Let go only once vigil
+# had exited, the file was still open when that cleanup ran wherever
+# PowerShell took longer than those seconds to exit (backlog 85).
 function Invoke-Vigil {
-    param([string]$Root, [string[]]$Arguments)
-    $out = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'app\vigil.ps1') -Root $Root @Arguments 2>&1
+    param([string]$Root, [string[]]$Arguments, $Held)
+    $out = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'app\vigil.ps1') -Root $Root @Arguments 2>&1 | ForEach-Object {
+        if ($Held -and "$_".Contains('the last files go in a few seconds')) { $Held.Dispose() }
+        $_
+    }
     $script:lastOut = ($out | ForEach-Object { "$_" }) -join "`n"
     return $LASTEXITCODE
 }
@@ -187,16 +195,17 @@ for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Mi
 Test-Equal 'the root is gone, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
 
 # The same with a file of that tree open elsewhere while uninstall runs: the
-# tree is left to the cleanup that follows, and the file is let go here
-# before that starts.
+# tree is left to the cleanup that follows, and the file is let go here when
+# uninstall says so, which is before that cleanup removes anything
+# (Invoke-Vigil). The cleanup is then waited for, two minutes at most.
 $r = Join-Path $work 'held'
 New-Root $r
 $deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
 [void][System.IO.Directory]::CreateDirectory("\\?\$deep")
 $held = [System.IO.File]::Open("\\?\${deep}far.txt", 'Create', 'ReadWrite', 'None')
-try { $code = Invoke-Vigil $r @('uninstall', '--yes') } finally { $held.Dispose() }
+try { $code = Invoke-Vigil $r @('uninstall', '--yes') -Held $held } finally { $held.Dispose() }
 Test-Equal 'uninstall with a file of such a tree held open succeeds, and says the rest goes later' '0 True' "$code $($script:lastOut.Contains('the last files go in a few seconds'))"
-for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'the root is gone once the file is let go, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
 
 # And with --keep-config, where the cleanup is told of each thing left, not
@@ -208,9 +217,9 @@ New-Root $r
 $deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
 [void][System.IO.Directory]::CreateDirectory("\\?\$deep")
 $held = [System.IO.File]::Open("\\?\${deep}far.txt", 'Create', 'ReadWrite', 'None')
-try { $code = Invoke-Vigil $r @('uninstall', '--yes', '--keep-config') } finally { $held.Dispose() }
+try { $code = Invoke-Vigil $r @('uninstall', '--yes', '--keep-config') -Held $held } finally { $held.Dispose() }
 Test-Equal 'uninstall --keep-config with a file of such a tree held open succeeds' '0' "$code"
-for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath (Join-Path $r 'cache')); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath (Join-Path $r 'cache')); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'that tree is gone once the file is let go, and config, scripts and packs are kept' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 
 $nr = Join-Path $work 'notroot'
