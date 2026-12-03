@@ -416,6 +416,11 @@ function Get-VigilProcessInfo {
 # A child is opened too before it is believed: it counts only if, once
 # open, it is still that parent's and started after it, so a reused pid
 # can never draw an unrelated process in.
+# The tree is read again once it has been ended, until a reading finds
+# nothing new: a program started while it was being read is in no list
+# made before, and with the root gone nothing could be proven to be the
+# run's any more, so it would live on, holding the run's token and its
+# output (backlog 84).
 # taskkill /T ends the children first, so a cmd.exe parent could run its
 # script's next line in between; it is also refused where WMI is (an SSH
 # session, a task without a stored password). So it only follows, on the
@@ -463,28 +468,51 @@ function Stop-VigilProcessTree {
         }
         try {
             Initialize-VigilNative
-            $all = [VigilNative]::Processes()
-            for ($i = 0; $i -lt $tree.Count; $i++) {
-                $parent = $tree[$i]
-                foreach ($p in $all) {
-                    if ($p[1] -ne $parent.Id -or $p[0] -eq $parent.Id) { continue }
-                    # Another account's process cannot be opened, nor ended here.
-                    $c = $null
-                    try {
-                        $c = Get-Process -Id $p[0] -ErrorAction Stop
-                        [void]$c.Handle
-                        if ($c.StartTime -ge $parent.StartTime -and [VigilNative]::Parent($c.Id) -eq $parent.Id) { $tree.Add($c); $c = $null }
+            # A script that starts one program after another starts the next
+            # within milliseconds, so one reading of the tree is not enough:
+            # what was started while it was read is found by the reading
+            # after, when its parent can start nothing more. Those already
+            # ended are still held open here, so their pids are still
+            # theirs, and each one's start time is kept from when it was
+            # opened. What was found last may itself have started something:
+            # read until a reading finds nothing, eight times at most.
+            $starts = New-Object 'System.Collections.Generic.List[DateTime]'
+            $starts.Add($root.StartTime)
+            $known = New-Object 'System.Collections.Generic.HashSet[int]'
+            [void]$known.Add($root.Id)
+            $ended = 0
+            for ($pass = 1; $pass -le 8; $pass++) {
+                $all = [VigilNative]::Processes()
+                for ($i = 0; $i -lt $tree.Count; $i++) {
+                    $parent = $tree[$i]
+                    foreach ($p in $all) {
+                        if ($p[1] -ne $parent.Id -or $known.Contains($p[0])) { continue }
+                        # Another account's process cannot be opened, nor ended here.
+                        $c = $null
+                        try {
+                            $c = Get-Process -Id $p[0] -ErrorAction Stop
+                            [void]$c.Handle
+                            $cs = $c.StartTime
+                            if ($cs -ge $starts[$i] -and [VigilNative]::Parent($c.Id) -eq $parent.Id) {
+                                $tree.Add($c)
+                                $starts.Add($cs)
+                                [void]$known.Add($c.Id)
+                                $c = $null
+                            }
+                        }
+                        catch { }
+                        if ($c) { $c.Dispose() }
                     }
-                    catch { }
-                    if ($c) { $c.Dispose() }
                 }
-            }
-            # From the root down: a parent ended after its children could carry on
-            # in between, as cmd.exe runs its script's next line once ping ends.
-            # The tree is already known, so the children are still found.
-            for ($i = 0; $i -lt $tree.Count; $i++) {
-                try { $tree[$i].Kill() }
-                catch { if (-not $why) { $why = "pid $($tree[$i].Id): $($_.Exception.Message)" } }
+                if ($tree.Count -eq $ended) { break }
+                # From the root down: a parent ended after its children could carry on
+                # in between, as cmd.exe runs its script's next line once ping ends.
+                # The tree is already known, so the children are still found.
+                for ($i = $ended; $i -lt $tree.Count; $i++) {
+                    try { $tree[$i].Kill() }
+                    catch { if (-not $why) { $why = "pid $($tree[$i].Id): $($_.Exception.Message)" } }
+                }
+                $ended = $tree.Count
             }
             if ($root.WaitForExit(2000)) { return }
             if (-not $why) { $why = 'still running 2 seconds after its kill' }

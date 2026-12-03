@@ -1117,7 +1117,7 @@ Deadlines: `deadline_epoch` is recorded at start and compared with the wall cloc
 
 Used only for `max_runtime` and `vigil uninstall`, after §11.5.
 
-- **Windows:** the ownership-checked job process and every process it started, read from the kernel first and ended from the root down, so a `cmd.exe` parent cannot run its next line between its children's ends; `taskkill /T /F` only where the kernel cannot be asked. Windows has no equivalent of `TERM` for console programs, so the tree is ended at once and `grace` does not apply. The worker is not killed: it records the outcome itself.
+- **Windows:** the ownership-checked job process and every process it started, read from the kernel first and ended from the root down, so a `cmd.exe` parent cannot run its next line between its children's ends. The tree is then read again, and what was started while it was being read is ended too, until a reading finds nothing new: with the root gone, nothing left could be proven to be the run's, and a program left behind would hold the run's token and its output for as long as it lived. `taskkill /T /F` only where the kernel cannot be asked. Windows has no equivalent of `TERM` for console programs, so the tree is ended at once and `grace` does not apply. The worker is not killed: it records the outcome itself.
 - **Linux/macOS:** the worker starts the job in its own process group (`set -m`); termination signals the group: `TERM`, then `KILL` on the first tick at least `grace` later if it is still running. If the job's own process ends on the `TERM` while others in its group live on, its worker, still holding the token, sends the group `KILL` once `grace` has passed, then records the run: while the group has a member its id cannot be reused, so it is still the run's. Ownership is proven by the job process holding the run token, which it inherits from the worker. The worker is not signalled: it records the outcome itself. The sender is its own job process (§4.5), so no worker is left once it has gone: the supervisor sends its group `KILL` itself after `grace`, to the group only, never to its bare process id, which may have been reused.
 
 Processes that deliberately escape their group or tree may survive. This limit is documented (§24).
@@ -2615,6 +2615,10 @@ A stored configuration, after it was loaded (§16.5) — the invariant is *no ru
 Vigil's own events (§4.5) — the invariant is *no file of events is written over*:
 
 43. Take the name of every second of the next minutes, for the supervisor's events and for the fetcher's, then tick once: every file that was there is as it was, and the tick's events and its fetcher's are each in a file of their own.
+
+A process tree that is still growing (§11.6):
+
+44. Windows: end the tree of a script that starts one program after another, while it is at it: its root and everything it started are ended, also what was started while the tree was being read.
 
 ### 22.4.1 Crash Points
 

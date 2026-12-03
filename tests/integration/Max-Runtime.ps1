@@ -16,8 +16,10 @@
 .DESCRIPTION
     A real supervisor stops an overrunning job once its process is proven to
     be the run's, ending its process tree. The run is recorded as timed_out,
-    counted as a timeout, and nothing of it lives on. The twin of
-    max-runtime.sh.
+    counted as a timeout, and nothing of it lives on. Then the ending of a
+    tree on its own: a pid that has changed hands is left alone (R-1), and a
+    tree that is still growing while it is read is ended whole (backlog 84).
+    The twin of max-runtime.sh.
 
     Exit code: 0 all passed, 1 any failed.
 #>
@@ -179,6 +181,38 @@ $vreport = $Script:VigilKillReport
 Test-Equal 'the process proven is ended, and what it started' 'True|True|' "$($victim.WaitForExit(5000))|$(-not @($vping | Where-Object { -not $_.WaitForExit(10000) }).Count)|$vreport"
 Stop-VigilProcessTree $victim.Id -Started $vstart
 Test-Equal 'a process already gone: nothing is ended, nothing is said' '' "$Script:VigilKillReport"
+
+# A program started while the tree is being read is in no list made before
+# (backlog 84). Its parent ended, it lived on, holding the run's token and
+# its output, and nothing was left that could be proven the run's: the run
+# stayed "running", its worker waiting for its output to end. A script that
+# starts one program after another does that within milliseconds. This one
+# starts them as fast as it can, 400 at most, each for five minutes, and is
+# ended while it is at it.
+Set-Content -LiteralPath (Join-Path $root 'scripts\spawn.cmd') -Value @(
+    '@echo off',
+    'set n=0',
+    ':w',
+    'set /a n+=1',
+    'if %n% gtr 400 goto idle',
+    'start "" /b ping -n 300 127.0.0.1 >nul',
+    'goto w',
+    ':idle',
+    'ping -n 300 127.0.0.1 >nul')
+$spawner = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$(Join-Path $root 'scripts\spawn.cmd')`"" -PassThru -WindowStyle Hidden
+$sstart = ConvertTo-VigilEpoch $spawner.StartTime
+# What it started, by its pid, which stays its own while it is held open here.
+$started = { @([VigilNative]::Processes() | Where-Object { $_[1] -eq $spawner.Id } | ForEach-Object { Get-Process -Id $_[0] -ErrorAction SilentlyContinue } | Where-Object { $_.ProcessName -ieq 'PING' }) }
+for ($i = 0; $i -lt 600 -and @([VigilNative]::Processes() | Where-Object { $_[1] -eq $spawner.Id }).Count -lt 60; $i++) { Start-Sleep -Milliseconds 50 }
+Stop-VigilProcessTree $spawner.Id -Started $sstart
+$sreport = $Script:VigilKillReport
+$sgone = $spawner.WaitForExit(5000)
+Start-Sleep -Seconds 2
+$left = & $started
+Test-Equal 'a tree still growing while it is read is ended whole: its root, and all it started' 'True|0|' "$sgone|$($left.Count)|$sreport"
+# Whatever is left is this test's own: started by the process it started.
+foreach ($l in $left) { try { $l.Kill() } catch { } }
+if (-not $sgone) { try { $spawner.Kill() } catch { } }
 
 Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
 Write-Host "$($script:pass) passed, $($script:fail) failed"
