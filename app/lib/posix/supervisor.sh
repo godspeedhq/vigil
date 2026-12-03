@@ -720,8 +720,12 @@ _vigil_sup_unwritten() {
 # over, and is concluded without the state file. vigil resolve concludes it
 # sooner. Nothing is killed. Uses the record and the state just read (_rr_*,
 # _ss*). Returns 0 while it stays set aside, 1 once it has been concluded.
+# The job's on_uncertain is read at every tick, as for any uncertain run: no
+# longer replace, it holds the job while this run is uncertain, and manual
+# keeps it held once the run is over, until vigil resolve.
 _vigil_sup_aside() {
     local job=$1 rid=$2 token="$_su_statedir/locks/$1.$2.token" over='' how
+    _vigil_sup_policy "$job"
     if [ -n "$_rr_resolved_at" ]; then
         over=resolved
     else
@@ -738,10 +742,17 @@ _vigil_sup_aside() {
     # started, this one as the job's latest again.
     if [ "$_ss" = running ] && [ "$_ss_run_id" = "$rid" ]; then over=''; fi
     if [ -z "$over" ]; then
+        # The record keeps saying replace: that is what says this run was
+        # set aside, whatever the job's setting is by now.
         _vigil_sup_rec_write "$job" "$rid" uncertain "$_rr_reason" replace
         _su_uncertain="$_su_uncertain$job: $_rr_reason"$'\n'
         _vigil_sup_event "$job" uncertain 1 gauge
-        _su_replacing="$_su_replacing $job"
+        if [ "$_su_policy" = replace ]; then
+            _su_replacing="$_su_replacing $job"
+        else
+            _su_active=running
+            _su_heldrun=uncertain
+        fi
         return 0
     fi
     _vigil_sup_spool "$job" "$rid"
@@ -763,10 +774,18 @@ _vigil_sup_aside() {
         _su_spool_outcome=''
         _vigil_sup_record "$job" "$rid" crashed '' apart
     fi
-    rm -f "$token" "$_su_statedir/locks/$job.$rid.timeout" "$_su_statedir/recovery/$job.recovery" "$_su_statedir/recovery/$job.resolved"
+    rm -f "$token" "$_su_statedir/locks/$job.$rid.timeout" "$_su_statedir/recovery/$job.resolved"
     if [ "$over" = resolved ]; then
+        rm -f "$_su_statedir/recovery/$job.recovery"
         _vigil_sup_log INFO "job $job: uncertain run $rid concluded, resolved by $_rr_resolved_by"
+    elif [ "$_su_policy" = manual ]; then
+        # The job is manual by now: its record stays, as a manual one, and
+        # holds the job from here until vigil resolve.
+        case $how in crashed | 'timed out') how=crashed ;; *) how=finished ;; esac
+        _vigil_sup_rec_write "$job" "$rid" "$how" "$_rr_reason" manual
+        _vigil_sup_log INFO "job $job: uncertain run $rid is over ($how); the job is held until vigil resolve (on_uncertain = manual)"
     else
+        rm -f "$_su_statedir/recovery/$job.recovery"
         _vigil_sup_log INFO "job $job: uncertain run $rid is over ($how); the job's runs are no longer possible duplicates"
     fi
     return 1
@@ -988,7 +1007,7 @@ EOF_REPORT
     fi
     _su_actsum=$sum
     _su_actck=''
-    _su_why=''
+    _su_copy_why=''
     if vigil_active_read "$_su_statedir" && vigil_config_parse "$VIGIL_ACT_CONFIG" && vigil_config_validate; then
         _su_waiting=0
         _su_first=0
@@ -1016,7 +1035,7 @@ EOF_REPORT
         # copy again. Its revision is logged again when it is loaded.
         if [ -n "$VIGIL_ACT_WHY" ]; then
             _su_actsum=-
-            _su_why=$VIGIL_ACT_WHY
+            _su_copy_why=$VIGIL_ACT_WHY
             [ "${_su_damaged-}" != "$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY" ] || return 0
             _su_damaged="$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY"
             damaged="the stored configuration $VIGIL_ACT_CONFIG is $VIGIL_ACT_WHY: nothing of it runs until a fetch has written it again"
@@ -1051,8 +1070,13 @@ EOF_REPORT
         vigil_config_parse "$_su_root/config/vigil.config"
         vigil_config_validate
         _vigil_sup_settings
-        [ -z "$damaged" ] || _vigil_sup_log ERROR "$damaged"
-        _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources"
+        # A copy that cannot be used is not a first fetch awaited: what is
+        # said of it says what is awaited too.
+        if [ -n "$damaged" ]; then
+            _vigil_sup_log ERROR "$damaged"
+        else
+            _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources"
+        fi
     fi
 }
 
@@ -1688,10 +1712,10 @@ _vigil_sup_status_text() {
         [ "$_su_reload_failed" -eq 1 ] && printf '\nCONFIGURATION REJECTED - the last valid configuration is active\n'
         if [ "$_su_mode" = fetch ]; then
             printf '\nSOURCES\n'
-            if [ "$_su_waiting" = 1 ] && [ -n "${_su_why-}" ]; then
+            if [ "$_su_waiting" = 1 ] && [ -n "${_su_copy_why-}" ]; then
                 # A configuration was active, and its stored copy cannot be
                 # used: not a first fetch, and said as what it is.
-                printf '  waiting for a fetch: the stored configuration is %s\n' "$_su_why"
+                printf '  waiting for a fetch: the stored configuration is %s\n' "$_su_copy_why"
             elif [ "$_su_waiting" = 1 ]; then
                 printf '  waiting for the first fetch\n'
             elif [ "${_su_first-0}" = 1 ]; then

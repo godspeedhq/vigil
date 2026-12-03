@@ -231,6 +231,9 @@ check "unrelated process still never killed" yes "$(kill -0 "$unrelated" 2>/dev/
 # in a root of their own.
 root1=$root
 root=$root1.2
+# A sender at every tick with anything in the spool (22.4.8), so that what a
+# check reads in the file backend is what the last tick left.
+export VIGIL_TEST_SENDER_BATCH=0
 mkdir -p "$root/config" "$root/scripts" "$root/state/jobs" "$root/state/locks"
 printf 'sleep 1\n' > "$root/scripts/quick.sh"
 # g's script: its first run takes twelve seconds, and the ones after it one.
@@ -307,9 +310,10 @@ sed "s/^deadline_epoch .*/deadline_epoch = 1/; s/^job_pid .*/job_pid = $unrelate
     mv -f "$root/g.state.new" "$root/state/jobs/g.state"
 
 # k and o are replaced at each slot from here on: ticked until k has been
-# twice, twenty times at most.
+# twice, and a run beside it has ended and been delivered; twenty times at
+# most.
 i=0
-while { [ "$(beside k)" -lt 2 ] || [ "$(beside o)" -lt 1 ]; } && [ "$i" -lt 20 ]; do sleep 1; tick; i=$((i + 1)); done
+while { [ "$(beside k)" -lt 2 ] || [ "$(beside o)" -lt 1 ] || [ -z "$(prom k_runs_total)" ]; } && [ "$i" -lt 20 ]; do sleep 1; tick; i=$((i + 1)); done
 check "k: runs go on beside the uncertain one" yes "$([ "$(beside k)" -ge 2 ] && echo yes || echo no)"
 check "k: still listed as uncertain" yes "$(section UNCERTAIN | grep '  k: past max_runtime, but its job process cannot be proven' > /dev/null && echo yes || echo no)"
 check "k: its record is kept" 20260101T000000Z-9-k "$(state_value "$root/state/recovery/k.recovery" run_id)"
@@ -340,10 +344,24 @@ check "k: no longer listed as uncertain" no "$(section UNCERTAIN | grep '  k: ' 
 check "k: nor posted as uncertain" 0 "$(prom k_uncertain)"
 check "k: concluded once, not again" 1 "$(logs | grep -c 'job k: run 20260101T000000Z-9-k crashed')"
 
+# The job's on_uncertain is read at every tick, for a run that was replaced
+# as for any other: set to wait, it holds the job from the next tick on.
+check "o: replaced, its record kept" 20260101T000000Z-9-o "$(state_value "$root/state/recovery/o.recovery" run_id)"
+sed '/^\[job\.o\]$/,/^$/ s/^on_uncertain = replace$/on_uncertain = wait/' "$root/config/vigil.config" > "$root/config.new" &&
+    mv -f "$root/config.new" "$root/config/vigil.config"
+tick
+i=0
+while ls "$root/state/locks" | grep '^o\.' | grep -qv 9-o && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+s=$(started o)
+sleep 3
+tick
+tick
+check "o: its job set to wait since: nothing more is started beside it" "$s" "$(started o)"
+check "o: and it is still listed as uncertain" yes "$(section UNCERTAIN | grep '  o: past max_runtime' > /dev/null && echo yes || echo no)"
+
 # vigil resolve on a run that was replaced: the operator's word concludes
 # it, as it does a held one. Its process still holds the token, and nothing
 # is killed.
-check "o: replaced, its record kept" 20260101T000000Z-9-o "$(state_value "$root/state/recovery/o.recovery" run_id)"
 check "o: resolve a run that was replaced" 0 "$(vigil resolve o > /dev/null 2>&1; echo $?)"
 tick
 check "o: concluded, resolved by the operator" 1 "$(logs | grep -c "job o: uncertain run 20260101T000000Z-9-o concluded, resolved by $(id -un)")"
@@ -408,6 +426,23 @@ tick
 check "l: then concluded as the job's latest run" "$l1 crashed" "$(state_value "$root/state/jobs/l.state" run_id) $(state_value "$root/state/jobs/l.state" status)"
 check "l: once" 1 "$(logs | grep -c "job l: run $l1 crashed")"
 check "l: released, record gone" "" "$(ls "$root/state/recovery" | grep '^l\.')"
+
+# Its job set to manual since it was replaced: a run that was replaced is
+# concluded when it is over, and the job is then held until vigil resolve,
+# as manual holds any job. l has such a run again: over, with a record that
+# says it was replaced, and the state file another run's.
+l3=20260104T000000Z-9-l
+: > "$root/state/locks/l.$l3.token"
+replaced_record l "$l3"
+sed '/^\[job\.l\]$/,/^$/ s/^on_uncertain = replace$/on_uncertain = manual/' "$root/config/vigil.config" > "$root/config.new" &&
+    mv -f "$root/config.new" "$root/config/vigil.config"
+tick
+check "l: manual since: concluded when it is over" 1 "$(logs | grep -c "job l: uncertain run $l3 is over (crashed); the job is held until vigil resolve (on_uncertain = manual)")"
+check "l: its record is a manual one now" "$l3 manual" "$(state_value "$root/state/recovery/l.recovery" run_id) $(state_value "$root/state/recovery/l.recovery" policy)"
+check "l: listed as held until resolved" yes "$(section UNCERTAIN | grep "  l: run $l3 .*; held until vigil resolve (on_uncertain = manual)" > /dev/null && echo yes || echo no)"
+check "l: resolve releases it" 0 "$(vigil resolve l > /dev/null 2>&1; echo $?)"
+tick
+check "l: released after resolve" "" "$(ls "$root/state/recovery" | grep '^l\.')"
 
 # A real run that was replaced, and whose worker lived: it ends its run
 # itself, as any worker does. The state file is a later run's by then, with

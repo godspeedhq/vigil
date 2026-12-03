@@ -449,8 +449,10 @@ function Invoke-VigilSupervisor {
                 $sv.Waiting = $true
                 $sv.First = $false
                 & $apply $sv.LocalParsed $sv.LocalRecords
+                # A copy that cannot be used is not a first fetch awaited:
+                # what is said of it says what is awaited too.
                 if ($said) { & $log 'ERROR' $said }
-                & $log 'INFO' 'waiting for the first fetch from the configuration''s sources'
+                else { & $log 'INFO' 'waiting for the first fetch from the configuration''s sources' }
             }
         }
         return $true
@@ -622,10 +624,15 @@ function Invoke-VigilSupervisor {
     # it is over, and is concluded without the state file. vigil resolve
     # concludes it sooner. Nothing is killed. $Rec is its record and $St the
     # job's state, as just read. Returns $true while it stays set aside,
-    # $false once it has been concluded.
+    # $false once it has been concluded. The job's on_uncertain is read at
+    # every tick, as for any uncertain run: no longer replace, it holds the
+    # job while this run is uncertain ($sv.AsideHeld), and manual keeps it
+    # held once the run is over, until vigil resolve.
     $asideRun = {
         param([string]$Job, [string]$RunId, $Rec, $St)
         $token = Join-Path $sv.State "locks\$Job.$RunId.token"
+        $policy = 'wait'
+        foreach ($row in (Get-VigilEffectiveJob -Index $sv.Index -Id $Job)) { if ($row.Key -ceq 'on_uncertain') { $policy = $row.Value } }
         $over = ''
         if ($Rec.ResolvedAt) { $over = 'resolved' }
         elseif ((Test-VigilFileHeld $token) -ceq 'no' -and (Test-VigilRunProcess $RunId) -ceq 'no') { $over = 'evidence' }
@@ -637,10 +644,12 @@ function Invoke-VigilSupervisor {
         # again.
         if ($St.Kind -ceq 'running' -and $St.RunId -ceq $RunId) { $over = '' }
         if (-not $over) {
+            # The record keeps saying replace: that is what says this run
+            # was set aside, whatever the job's setting is by now.
             [void](& $recWrite $Job $RunId 'uncertain' $Rec.Reason 'replace' $Rec)
             $sv.Uncertain.Add("${Job}: $($Rec.Reason)")
             & $event $Job 'uncertain' '1' 'gauge'
-            [void]$sv.Replacing.Add($Job)
+            if ($policy -ceq 'replace') { [void]$sv.Replacing.Add($Job) } else { $sv.AsideHeld = $true }
             return $true
         }
         $spool = Find-VigilSpoolOutcome $sv.Spool $Job $RunId
@@ -667,17 +676,36 @@ function Invoke-VigilSupervisor {
             try { [System.IO.File]::Delete($token) }
             catch { try { [System.IO.File]::WriteAllText(($token -replace '\.token$', '.resolved'), '') } catch { } }
         }
-        foreach ($f in @($marker, (Join-Path $sv.State "recovery\$Job.recovery"), (Join-Path $sv.State "recovery\$Job.resolved"))) {
+        $gone = @($marker, (Join-Path $sv.State "recovery\$Job.resolved"))
+        if ($over -ceq 'resolved' -or $policy -cne 'manual') { $gone += Join-Path $sv.State "recovery\$Job.recovery" }
+        foreach ($f in $gone) {
             if ([System.IO.File]::Exists($f)) { try { [System.IO.File]::Delete($f) } catch { } }
         }
         if ($over -ceq 'resolved') { & $log 'INFO' "job ${Job}: uncertain run $RunId concluded, resolved by $($Rec.ResolvedBy)" }
+        elseif ($policy -ceq 'manual') {
+            # The job is manual by now: its record stays, as a manual one,
+            # and holds the job from here until vigil resolve.
+            $how = if ($how -ceq 'crashed' -or $how -ceq 'timed out') { 'crashed' } else { 'finished' }
+            [void](& $recWrite $Job $RunId $how $Rec.Reason 'manual' $Rec)
+            & $log 'INFO' "job ${Job}: uncertain run $RunId is over ($how); the job is held until vigil resolve (on_uncertain = manual)"
+        }
         else { & $log 'INFO' "job ${Job}: uncertain run $RunId is over ($how); the job's runs are no longer possible duplicates" }
         return $false
     }
 
-    # Accounts for a job's latest run (11.3). Returns @{ Active; State; Held },
-    # Held when the job is held (11.4).
+    # Accounts for a job (11.3). Returns @{ Active; State; Held }, Held when
+    # the job is held (11.4). A run set aside can hold its job whatever its
+    # latest run is doing: once the job's on_uncertain is no longer replace.
     $account = {
+        param([string]$Job)
+        $sv.AsideHeld = $false
+        $acc = & $accountLatest $Job
+        if ($sv.AsideHeld) { $acc.Active = 'running'; $acc.Held = $true }
+        return $acc
+    }
+
+    # Accounts for a job's latest run, and before it for a run set aside.
+    $accountLatest = {
         param([string]$Job)
         $locks = Join-Path $sv.State 'locks'
         $launch = $null; $token = $null; $own = $null
