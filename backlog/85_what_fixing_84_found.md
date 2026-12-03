@@ -1,13 +1,14 @@
 # 85. What fixing backlog 84 found
 
-Ten findings from fixing backlog 84, left for a branch of their own. The
-first eight are in 1.5.10 as released; the ninth is what 84.1 leaves of
-its own subject, and the tenth is a test's. The first was run; the second
-was run once, by hand; the others were read in the code, the last three by
-an independent read of 84's branch, and are to be shown first. Each is to
-be shown with a test that fails first, then fixed or shown not to need a
-change, in both engines where both are affected, and the specification is
-to say which.
+Eleven findings from fixing backlog 84, left for a branch of their own.
+The first eight are in 1.5.10 as released; the ninth is what 84.1 leaves
+of its own subject; the last two were met in tests. The first was run;
+the second was run once, by hand; the eleventh was seen twice in the
+checks; the others were read in the code, three of them by an independent
+read of 84's branch, and are to be shown first. Each is to be shown with
+a test that fails first, then fixed or shown not to need a change, in
+both engines where both are affected, and the specification is to say
+which.
 
 ## Scope
 
@@ -77,6 +78,18 @@ to say which.
     has exited, and the cleanup that follows starts three seconds after
     uninstall started it: a PowerShell that took longer than that to exit
     would fail them. They have passed in every run so far.
+11. **PowerShell 7: a hung sender ended too late.** `Backends.ps1`'s "hung
+    sender: recorded timed_out" failed twice in pull requests' checks, on
+    2026-12-02 and on 2026-12-03, on PowerShell 7 both times and with the
+    engine before 84 the first time. The supervisor's tick said it was
+    ending the sender's process tree; the sender went on for thirteen
+    seconds, until its three backends had each timed out, and recorded
+    `failed`. No ending was said to have failed, and the tick did not
+    return in that time. What the tick did in those seconds is to be
+    found: the first ending of a tree in a process compiles the helper
+    that reads the tree (`Add-Type`), which is what is suspected. If it is
+    that, a `max_runtime` on Windows is enforced that much later the first
+    time a supervisor enforces one.
 
 ## Done when
 
