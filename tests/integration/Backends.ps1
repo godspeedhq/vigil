@@ -229,8 +229,15 @@ run_every   = 3650d
 
     # A hung sender is ended at its limit (4.5), recorded timed_out, and what
     # it was sending goes with a later sender: at least once, never lost. The
-    # mock answers after 60 s; the test's limit is 3 s (22.4.7), not 5 minutes.
+    # mock answers after 60 s, and each request may wait 30 s for it, as in
+    # backends.sh; the test's limit is 3 s (22.4.7), not 5 minutes. With 5 s
+    # a request, the sender gave up by itself after 15, and was recorded
+    # failed where its ending came later than that: the first ending of a
+    # tree in a supervisor process compiles the helper that reads the tree
+    # (11.6), which took 13 seconds on a busy machine (backlog 85).
     [System.IO.File]::WriteAllText("$root\mock\delay", '60')
+    $cfgPath = Join-Path $root 'config\vigil.config'
+    [System.IO.File]::WriteAllText($cfgPath, ([System.IO.File]::ReadAllText($cfgPath) -replace '(?m)^timeout  = 5s(\r?)$', 'timeout  = 30s$1'))
     [void](Invoke-Vigil @('run', 'emit'))
     $senderState = Join-Path $root 'state\jobs\vigil_sender.state'
     $before = Get-StateValue $senderState 'run_id'
@@ -251,7 +258,8 @@ run_every   = 3650d
         & $tickAlone
     }
     Test-Equal 'hung sender: recorded timed_out' 'timed_out' (Get-StateValue $senderState 'status')
-    $supLog = (Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+    [System.IO.File]::WriteAllText($cfgPath, ([System.IO.File]::ReadAllText($cfgPath) -replace '(?m)^timeout  = 30s(\r?)$', 'timeout  = 5s$1'))
+    $supLog =(Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
     Test-Equal 'hung sender: ended for its limit' 'True' ([string]($supLog -match 'job vigil_sender: run \S+ passed max_runtime'))
     if ((Get-StateValue $senderState 'status') -cne 'timed_out') {
         Write-Host "`nsender state:"; Write-Host ([System.IO.File]::ReadAllText($senderState))
