@@ -49,13 +49,22 @@
     are assembled under cache\staging\ and renamed into place, so each is
     complete or absent. Staging is removed when a fetch starts and when it
     ends, however deep what a failed copy left in it, and whatever in it is
-    read-only (Remove-VigilTree).
+    read-only (Remove-VigilTree). A job's script is started from where it
+    lies in the cache: one whose path there is longer than Windows starts
+    a script from is refused by the fetch, which says so.
 
     Requires Config.ps1, Validate.ps1, Worker.ps1, Secrets.ps1, Stores.ps1
     and Precheck.ps1.
 #>
 
 $Script:VigilFetchConfigMax = 1048576
+# The longest path a job's script may have in the cache, where it is started
+# from. Windows starts a program or a script from a path of 259 characters
+# at most (260 with the one that ends it), whatever is long in it: past
+# that a batch file cannot be started at all, and a script only by a runner
+# that takes such a path itself, as pwsh.exe does and powershell.exe does
+# not (backlog 85).
+$Script:VigilFetchPathMax = 259
 # The record Read-VigilActive last found naming a stored configuration that
 # is missing or is not the one its name says, as VIGIL_ACT_WHY tells it in
 # fetch.sh.
@@ -407,7 +416,7 @@ function Invoke-VigilFetchReconcile {
         if ($Why.Contains('timed out')) { $reason = 'timeout' }
         elseif ($Why -cmatch 'permission denied|Permission denied|Host key verification failed|Authentication failed|could not read Username') { $reason = 'auth' }
         elseif ($Why.Contains('does not match its sha256')) { $reason = 'digest' }
-        elseif ($Why -cmatch '(has errors| not found|not found \(HTTP 404\))$|symbolic link|larger than') { $reason = 'invalid' }
+        elseif ($Why -cmatch '(has errors| not found|not found \(HTTP 404\))$|symbolic link|larger than|cannot be started from the cache') { $reason = 'invalid' }
         $f.Events.Add("$($f.Now) vigil.source.failures 1 count $($f.Tags) source=$Name reason=$reason")
         & $note "source.${Name}: $Why"
     }
@@ -727,6 +736,24 @@ function Invoke-VigilFetchReconcile {
         return $null
     }
 
+    # Why a job's script cannot be run from this path in the cache, or ''.
+    # One too far down to be started is refused, with its length and the
+    # limit, before it is looked for there: Windows PowerShell does not
+    # find a file that far down, and the fetch said "not found" of one that
+    # was there, while PowerShell 7 found it and let the fetch through, and
+    # every run of the job failed (backlog 85). The length is that of the
+    # path as it is written, which is what Windows is given to start; or,
+    # where the cache's own path is written with a short name in it
+    # (C:\Users\RUNNER~1\...), of the path with that name written out, if
+    # that is longer: Windows PowerShell and powershell.exe go by that one.
+    $cacheLong = [System.IO.Path]::GetFullPath($cache)
+    $tooLong = {
+        param([string]$File, [string]$Path)
+        $n = [Math]::Max($Path.Length, $cacheLong.Length + $Path.Length - $cache.Length)
+        if ($n -le $Script:VigilFetchPathMax) { return '' }
+        return "$File cannot be started from the cache: its path there is $n characters long, and Windows starts a script from $($Script:VigilFetchPathMax) at most"
+    }
+
     # One script reference: returns @{ Entry; Sha } or @{ Why }.
     $ref = {
         param($Parsed, [string]$Src, [string]$File, [string]$Want)
@@ -735,6 +762,8 @@ function Invoke-VigilFetchReconcile {
         if ($S.Type -ceq 'https' -or $S.Type -ceq 'sftp') {
             # Pinned by digest (6.9): a cached copy that verifies is final.
             $p = Join-Path $cache "$Src\$Want\$rel"
+            $why = & $tooLong $File $p
+            if ($why) { return @{ Why = $why } }
             if ([System.IO.File]::Exists($p) -and (Get-VigilFileSha $p) -ceq $Want) { return @{ Entry = $Want; Sha = $Want } }
             $tmp = Join-Path $st 'script'
             $why = & $download $S $File $tmp 0
@@ -747,6 +776,8 @@ function Invoke-VigilFetchReconcile {
         $r = & $sync $S ''
         if ($r.Why) { return $r }
         $p = Join-Path $cache "$Src\$($r.Entry)\$rel"
+        $why = & $tooLong $File $p
+        if ($why) { return @{ Why = $why } }
         if (-not [System.IO.File]::Exists($p)) { return @{ Why = "$File not found" } }
 
         $sha = Get-VigilFileSha $p

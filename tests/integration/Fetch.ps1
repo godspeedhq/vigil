@@ -26,7 +26,12 @@
     tests 45, 46 and 48): a file too deep for a plain path is in the
     entry's digest, a local source that holds read-only files is fetched
     at every check, a forgotten git source's mirror goes, and a link that
-    stops a copy is named however deep it is. The twin of fetch.sh.
+    stops a copy is named however deep it is. And (backlog 85): a job's
+    script too far down in the cache to be started is refused, with its
+    length and the limit; what a copy that failed left in staging is not
+    in the next source's entry; a forgotten source whose cache cannot be
+    removed is forgotten by a later fetch; and a fetcher that throws
+    still leaves fetch.next. The twin of fetch.sh.
 
     Needs git and Python; sshd for the sftp part.
 
@@ -1012,6 +1017,56 @@ static class Git {
     Invoke-FetchOnly
     Test-Equal 'forgotten git source: the fetch that forgets it succeeds' 'succeeded' (Get-FetchStatus)
     Test-Equal 'forgotten git source: its mirror goes with its cache and its state' 'False False' "$(Test-Path -LiteralPath "$root\cache\gone") $(Test-Path -LiteralPath "$root\state\sources\gone.state")"
+
+    # A job's own script too far down in the cache to be started (backlog
+    # 85). Windows starts a program or a script from a path of 259
+    # characters at most, whatever is long in it. A batch file past that
+    # cannot be started at all, and a script only by a runner that takes
+    # such a path itself, which powershell.exe does not. Windows PowerShell
+    # did not find a file that far down, and the fetch said "not found" of
+    # a file that was there; PowerShell 7 found it and let the fetch
+    # through, and every run then failed. So the fetch refuses it, in both,
+    # and its reason says the file, how long its path is in the cache, and
+    # the limit. That path is <root>\cache\<source>\<the entry, 64
+    # digits>\<file>, as it is written or, if that is longer, with any
+    # short name in the root's own path written out (a temp folder is
+    # often C:\Users\RUNNER~1\...), which is the path Windows PowerShell
+    # and powershell.exe go by: $before is what of it comes before the
+    # file, and $room what that leaves the file at 259.
+    $before = [Math]::Max($root.Length, [System.IO.Path]::GetFullPath($root).Length) + '\cache\long\'.Length + 65
+    $room = 259 - $before
+    $atCmd = ('a' * ($room - 4)) + '.cmd'
+    $atPs1 = ('b' * ($room - 4)) + '.ps1'
+    $pastCmd = ('c' * ($room - 3)) + '.cmd'
+    $deepPs1 = ((('d' * 40) + '/') * 6) + 'deep.ps1'
+    [void][System.IO.Directory]::CreateDirectory("\\?\$root\long\" + ((('d' * 40) + '\') * 6))
+    Write-Text "$root\long\$atCmd" "@echo off`necho metric at 1`n"
+    Write-Text "$root\long\$atPs1" "Write-Output 'metric at 2'`n"
+    Write-Text "\\?\$root\long\$pastCmd" "@echo off`necho metric past 3`n"
+    Write-Text "\\?\$root\long\$($deepPs1.Replace('/', '\'))" "Write-Output 'metric deep 4'`n"
+    $longJob = { param([string]$Id, [string]$File, [string]$Runner) "[job.$Id]`nsource    = long`nfile      = $File`n$(if ($Runner) { "runner    = $Runner`n" })run_every = 3650d`n`n" }
+    $longConfig = $base + "[runner.ps]`ncommand = powershell.exe`narg     = -NoProfile`narg     = -NonInteractive`narg     = -ExecutionPolicy`narg     = Bypass`narg     = -File`n`n" +
+        "[source.long]`ntype = local`npath = long`n`n" + (& $longJob 'at_cmd' $atCmd '') + (& $longJob 'at_ps' $atPs1 'ps')
+    # What the fetch says of a file of the source that is too far down.
+    $tooLong = { param([string]$File) "source.long: $File cannot be started from the cache: its path there is $($before + $File.Length) characters long, and Windows starts a script from 259 at most" }
+    Write-Text $cfg $longConfig
+    Invoke-FetchOnly
+    $longRev = Get-Revision
+    Test-Equal 'long script: a batch file and a script with a runner, each 259 characters down in the cache, are fetched' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'long script: at 259 characters the batch file runs' 'at_cmd: succeeded|metric at 1' (Invoke-Run 'at_cmd')
+    Test-Equal 'long script: and so does the script with a runner' 'at_ps: succeeded|metric at 2' (Invoke-Run 'at_ps')
+    Write-Text $cfg ($longConfig + (& $longJob 'past_cmd' $pastCmd ''))
+    Invoke-FetchOnly
+    Test-Equal 'long script: at 260 the fetch fails, and says the file, its length in the cache and the limit' "failed $(& $tooLong $pastCmd)" "$(Get-FetchStatus) $(Get-FetchReason)"
+    Test-Equal 'long script: the file is in the cache, so "not found" it is not' 'True' ([string][System.IO.File]::Exists("\\?\$root\cache\long\$(Get-Field "$root\state\sources\long.state" 'entry')\$pastCmd"))
+    Test-Equal 'long script: revision unchanged' $longRev (Get-Revision)
+    Invoke-Tick
+    $prom = [System.IO.File]::ReadAllText("$root\metrics\vigil.prom")
+    Test-Equal 'long script: counted as invalid, as a file that is not there is' 'True' ([string]($prom -cmatch '(?m)^vigil_source_failures_total\{.*(reason="invalid".*source="long"|source="long".*reason="invalid")'))
+    Write-Text $cfg ($longConfig + (& $longJob 'deep_ps' $deepPs1 'ps'))
+    Invoke-FetchOnly
+    Test-Equal 'long script, six directories down, with a runner: refused the same way' "failed $(& $tooLong $deepPs1)" "$(Get-FetchStatus) $(Get-FetchReason)"
+    Test-Equal 'long script: what was active stays, and runs' "$longRev at_cmd: succeeded|metric at 1" "$(Get-Revision) $(Invoke-Run 'at_cmd')"
 
     # What a copy that failed left in staging (backlog 85). Every copy is
     # made in cache\staging\tree, and robocopy and the unpacking of a git
