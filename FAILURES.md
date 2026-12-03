@@ -580,7 +580,7 @@ and `<metric>.uncertain` is posted as `1` every tick while it lasts.
 What happens next is the job's `on_uncertain`:
 
 - **`wait`** (the default): the job is held until the evidence settles, here when the dump ends, and then it's released by itself.
-- **`replace`**: new runs start anyway, each one counted in `<metric>.possible_duplicates`. For cheap checks that are safe to run twice.
+- **`replace`**: new runs start anyway, each one counted in `<metric>.possible_duplicates`. For cheap checks that are safe to run twice. The uncertain run stays listed under `UNCERTAIN`, and the job keeps its schedule, until that run's process has gone or you run `vigil resolve`. Only one run is ever started beside an uncertain one: if that one becomes uncertain too, the job is held, as under `wait`, until the first is over.
 - **`manual`**: held until a person says the run is over, even once the evidence has settled. For dumps, loads and transfers, whose half-finished work someone should look at first.
 
 This dump finished on its own at 17:09:55 (`status = succeeded` in its state file). Under `manual`, the job stayed held:
@@ -683,6 +683,7 @@ and `file_missing` goes back to `0`. `vigil precheck` reports a missing file bef
 | A job is removed while it runs | Still holds the run to its `max_runtime` and records how it ended; never starts it again | Nothing |
 | A metrics backend is down | Keeps the events in the spool and retries, backing off; drops events only once the spool reaches `[spool] max_mb`, and counts every drop | Fix the backend |
 | The disk Vigil writes to is full | Says which file it could not write, in the supervisor's log while that can still be written, and keeps ticking: running jobs are still held to their `max_runtime`. A job whose slot it cannot record is not started until it can be. A run whose outcome it cannot record is not recorded wrongly: the job is held under `UNCERTAIN`, with its events kept, until it can be | Free space. Nothing needs repairing afterwards |
+| The stored copy of a fetched configuration is damaged or gone (a power cut can leave a file just written empty) | Loads nothing from it and starts nothing from it. Says which copy in the supervisor's log, shows `waiting for a fetch: the stored configuration is damaged` in `jobs.log`, and `vigil run` and `vigil precheck` say the same. Fetches it again at once | Nothing, if the source can be reached: the fetch writes the copy again. If it can't, that is what to fix |
 
 ---
 

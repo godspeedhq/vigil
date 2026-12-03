@@ -30,7 +30,10 @@
     that step's alone, and the tick goes on; a run whose outcome cannot be
     written is not concluded, and keeps its token and its events; two
     launchers of one job never start two runs; and the spool stays bounded
-    while the configuration waits for its first fetch.
+    while the configuration waits for its first fetch; then what fixing
+    those found (backlog 83; 22.4 tests 39 and 40): nothing is started
+    beside an uncertain run whose record cannot be written, and a program
+    that reads the supervisor's lock file is not another supervisor.
     The twin of supervise.sh.
 
     Exit code: 0 all passed, 1 any failed.
@@ -686,6 +689,28 @@ function Get-VLocks { param([string]$Filter) @(Get-ChildItem -LiteralPath (Join-
 # Ticks, a second apart, until $Until holds; at most $Tries.
 function Invoke-TickUntil { param([scriptblock]$Until, [int]$Tries = 40) for ($i = 0; $i -lt $Tries; $i++) { if (& $Until) { return }; Invoke-OnceAlone; Start-Sleep -Seconds 1 } }
 function Wait-Until { param([scriptblock]$Until, [int]$Tries = 80) for ($i = 0; $i -lt $Tries; $i++) { if (& $Until) { return }; Start-Sleep -Milliseconds 500 } }
+# What a root holds of a job, for a check that failed and whose reason is
+# only there: the supervisor's log, the job's log, its state, its locks and
+# recovery record, and what still runs under the root.
+function Show-VRoot {
+    param([string]$Job)
+    Write-Host "    the supervisor's log:"
+    Read-VLog 'logs\supervisor' | Select-Object -Last 40 | ForEach-Object { Write-Host "      $_" }
+    Write-Host "    the log of ${Job}:"
+    Read-VLog "logs\jobs\$Job" | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" }
+    Write-Host '    its state, its locks and its recovery record:'
+    $f = Join-Path $root "state\jobs\$Job.state"
+    if (Test-Path -LiteralPath $f) { (Read-Shared $f) -split "`r?`n" | ForEach-Object { Write-Host "      $_" } }
+    foreach ($d in 'state\locks', 'state\recovery') {
+        Get-ChildItem -LiteralPath (Join-Path $root $d) -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "      $d\$($_.Name)" }
+    }
+    Write-Host '    still running under the root:'
+    try {
+        Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { "$($_.CommandLine)" -like "*$root*" } |
+            ForEach-Object { Write-Host "      pid $($_.ProcessId), parent $($_.ParentProcessId), $($_.Name)" }
+    }
+    catch { Write-Host "      (not listed: $($_.Exception.Message))" }
+}
 function Start-VSupervisor {
     Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise')
 }
@@ -787,6 +812,9 @@ try { Invoke-TickUntil { (Get-VStatus 'long') -cne 'running' } 30 }
 finally { [void](& icacls.exe $vlocks /remove:d $me 2>&1) }
 Test-Equal 'marker not writable: it is said' 'True' ([string]((Get-VCount 'job long: run .*: its timeout marker could not be written') -ge 1))
 Test-Equal 'and the run is stopped all the same' 'True' ([string]((Get-VStatus 'long') -cne 'running'))
+# Failed once in the checks of #332, on PowerShell 7, and passed when run
+# again on the same commit, and eight times here: shown, should it recur.
+if ((Get-VStatus 'long') -ceq 'running') { Show-VRoot 'long' }
 Stop-VLoop 'long'
 Stop-VRoot $null
 
@@ -1126,8 +1154,59 @@ Test-Equal 'and it is said' '1' ([string](Get-VCount 'waiting for the first fetc
 Test-Equal 'max_age = 0s: nothing is too old' '1' ([string](@(Get-ChildItem -LiteralPath (& $vin) -Filter "$($e - 7400)-*").Count))
 Wait-Until { (Get-VLocks 'vigil_fetch.*') -eq 0 } 120
 
+# --- What fixing those found (backlog 83) ----------------------------------
+Write-Host 'A run is not replaced while its record cannot be written (backlog 83)'
+# Under on_uncertain = replace a run is started beside an uncertain one, and
+# takes the job's state file: from then on the recovery record is all that
+# tells the uncertain run from the job's latest. So nothing is started
+# beside a run whose record could not be written (21). x's run is alive (a
+# process holds its token) and past its deadline, with a job process that is
+# not provably its own.
+New-VRoot 'unrec' '1s'
+Set-VScript 'quick.cmd' @('ping -n 2 127.0.0.1 >nul')
+Add-VConfig "`n[job.x]`nfile = scripts\quick.cmd`nrun_every = 2s`non_uncertain = replace`n"
+$xlocks = Join-Path $root 'state\locks'
+[void](New-Item -ItemType Directory -Force -Path $xlocks, (Join-Path $root 'state\jobs'))
+. (Join-Path $repo 'app\lib\windows\Worker.ps1')
+$xunrelated = Start-Process -FilePath 'ping.exe' -ArgumentList '-n', '3600', '127.0.0.1' -PassThru -WindowStyle Hidden
+$xrid = '20260101T000000Z-9-x'
+$xtoken = Join-Path $xlocks "x.$xrid.token"
+[System.IO.File]::WriteAllText($xtoken, '')
+$xholder = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
+    "`$f = [System.IO.File]::Open('$xtoken', 'Open', 'Read', 'None'); Start-Sleep -Seconds 600")
+[System.IO.File]::WriteAllText((Join-Path $root 'state\jobs\x.state'),
+    "[state]`nschema_version = 1`njob = x`nrun_id = $xrid`nstatus = running`nboot_id = $(Get-VigilBootId)`nstarted_epoch = $(& $vepoch)`n" +
+    "deadline_epoch = 1`njob_pid = $($xunrelated.Id)`njob_name = cmd.exe`n")
+# Until the stand-in has its token open.
+Wait-Until { try { $s = [System.IO.File]::Open($xtoken, 'Open', 'Read', 'None'); $s.Dispose(); $false } catch { $true } } 60
+Set-VRefused '*\recovery\x.recovery'
+[void](Invoke-Once); Start-Sleep -Seconds 3; [void](Invoke-Once); Start-Sleep -Seconds 3; [void](Invoke-Once)
+Test-Equal 'a recovery record that cannot be written: it is said' 'True' ([string]((Get-VCount 'job x: its recovery record could not be written') -ge 1))
+Test-Equal 'and no run is started beside the uncertain one' '0' ([string](Get-VCount 'job x: run \S+ started'))
+Test-Equal 'the job is held, and listed as uncertain' 'True' ([string]((Get-VJobsLog) -match '(?m)^  x: past max_runtime'))
+Clear-VRefused
+Start-Sleep -Seconds 3; [void](Invoke-Once); Start-Sleep -Seconds 3; [void](Invoke-Once)
+Test-Equal 'once it can be written, a run is started beside it' 'True' ([string]((Get-VCount 'job x: run \S+ started beside an uncertain run') -ge 1))
+Test-Equal 'and the record names the uncertain run' $xrid (Get-StateValue (Join-Path $root 'state\recovery\x.recovery') 'run_id')
+foreach ($xp in @($xholder, $xunrelated)) { if (-not $xp.HasExited) { Stop-Process -Id $xp.Id -Force -ErrorAction SilentlyContinue } }
+
 Remove-Item Env:\VIGIL_TEST_WRITE_FAIL
 Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
+
+Write-Host 'A reader of the lock file is not another supervisor (backlog 83)'
+# On Linux and macOS a supervisor that started took a program reading
+# state\supervisor.lock for another supervisor, and exited (12.4). Windows
+# was not affected: the lock is opened for writing and shared for reading,
+# so a reader that lets others write, as a scanner does, is no obstacle.
+# The same checks here, so that it stays so.
+New-VRoot 'reader' '1s'
+[void](Invoke-Once)
+$xlock = Join-Path $root 'state\supervisor.lock'
+$xopen = [System.IO.File]::Open($xlock, 'Open', 'Read', 'ReadWrite')
+try { Test-Equal 'a supervisor starts while a process reads the lock file' '0' "$(Invoke-Once)" } finally { $xopen.Dispose() }
+$xopen = [System.IO.File]::Open($xlock, 'Open', 'ReadWrite', 'ReadWrite')
+try { Test-Equal 'a process that has the lock open for writing is taken for one' '1' "$(Invoke-Once)" } finally { $xopen.Dispose() }
+Test-Equal 'once it has gone, a supervisor starts again' '0' "$(Invoke-Once)"
 
 Start-Sleep -Seconds 2
 $root = $mainRoot

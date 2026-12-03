@@ -19,7 +19,10 @@
     OpenSSH server is installed, an SFTP server run as this user. Each is
     fetched, verified and run from the cache; a remote configuration is
     fetched and followed; and whatever fails, the last valid configuration
-    keeps running. The twin of fetch.sh.
+    keeps running. A stored configuration that is damaged, when it is
+    loaded or after, is never run from (22.4 test 41), and a link that
+    loops in a local source leaves nothing behind (test 42). The twin of
+    fetch.sh.
 
     Needs git and Python; sshd for the sftp part.
 
@@ -612,9 +615,15 @@ static class Git {
     $n = Get-Fetches
     $was = Get-Field $activeFile 'activated_epoch'
     [System.IO.File]::WriteAllText($stored, '')
-    Test-Equal 'emptied copy: vigil run refuses, as with no configuration' 'True' ([string](((Invoke-Vigil @('run', 'kept')).Output -join ' ').Contains('no configuration is active yet')))
+    # What jobs.log says while a stored copy is damaged, and what vigil run
+    # and precheck say of it.
+    $waits = '(?m)^  waiting for a fetch: the stored configuration is damaged \(its content does not match its name\)\r?$'
+    $saysDamaged = "the stored configuration .*$csha\.config is damaged \(its content does not match its name\)"
+    Test-Equal 'emptied copy: vigil run refuses, and says the copy is damaged' 'True' ([string](((Invoke-Vigil @('run', 'kept')).Output -join ' ') -cmatch $saysDamaged))
+    $pc = Invoke-Vigil @('precheck')
+    Test-Equal 'emptied copy: precheck fails, and says so too' '1 True' "$($pc.Code) $(($pc.Output -join "`n") -cmatch "FAIL  $saysDamaged")"
     Invoke-Tick
-    Test-Equal 'emptied copy: not taken for the configuration' 'True' ([string]((Get-JobsLog) -cmatch '(?m)^  waiting for the first fetch\r?$'))
+    Test-Equal 'emptied copy: not taken for the configuration, and jobs.log says why it waits' 'True' ([string]((Get-JobsLog) -cmatch $waits))
     Test-Equal 'emptied copy: the supervisor says so' '1' (Get-Said)
     Test-Equal 'emptied copy: a fetch is made at once' ([string]($n + 1)) ([string](Get-Fetches))
     Test-Equal 'emptied copy: the fetch writes it again' $csha (Get-Sha $stored)
@@ -644,7 +653,7 @@ static class Git {
     Remove-Item -LiteralPath "$root\logs\supervisor\jobs.log" -ErrorAction SilentlyContinue
     $sup = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise')
-    Test-Equal 'cut copy: a running supervisor does not take it for the configuration' 'True' (Wait-JobsLog '(?m)^  waiting for the first fetch\r?$')
+    Test-Equal 'cut copy: a running supervisor does not take it for the configuration' 'True' (Wait-JobsLog $waits)
     Start-Sleep -Seconds 2
     # The supervisor may be reading it at this moment.
     for ($i = 0; $i -lt 20; $i++) { try { [System.IO.File]::WriteAllBytes($stored, $whole); break } catch { Start-Sleep -Milliseconds 200 } }
@@ -653,6 +662,89 @@ static class Git {
     Stop-Supervisor $sup
     $sup = $null
     Test-Equal 'cut copy: said once, however many ticks it waited' '2' (Get-Said)
+
+    # A stored configuration damaged after the supervisor has loaded it
+    # (16.5, backlog 83). The supervisor has the configuration in memory, and
+    # every worker reads the copy its launch record names: so a worker
+    # checks the copy against its name before it uses it, and the supervisor
+    # looks at it again at every tick. Here the copy loses the lines that
+    # give two jobs their argument, and is a valid configuration all the
+    # same.
+    $toldArgs = "$root\told.args"
+    Write-Text $toldArgs ''
+    Write-Text "$root\lib\told.cmd" "@echo off`necho ran with [%~1]>>`"$toldArgs`"`necho metric told 1`n"
+    $toldConfig = $keptConfig + "`n[job.told]`nsource    = lib`nfile      = told.cmd`narg       = whole`nrun_every = 3650d`n" +
+        "`n[job.often]`nsource    = lib`nfile      = told.cmd`narg       = often`nrun_every = 2s`n"
+    Write-Text $cfg $toldConfig
+    # The source is looked at again now, whenever it was last: its state
+    # goes. (A fetch may have looked at it a moment ago, before told.cmd.)
+    Remove-Item -LiteralPath "$root\state\sources\lib.state" -ErrorAction SilentlyContinue
+    Invoke-Fetch
+    $tsha = Get-Field $activeFile 'config'
+    $tstored = "$root\state\configs\$tsha.config"
+    $twhole = [System.IO.File]::ReadAllBytes($tstored)
+    $tcut = (@($toldConfig.Replace("`r`n", "`n").Split("`n") | Where-Object { $_ -cnotmatch '^arg ' }) -join "`n")
+    $tscript = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($activeFile)) { if ($l -cmatch '^script += lib (\S+) \S+ told\.cmd$') { $tscript = "$root\cache\lib\$($Matches[1])\told.cmd" } }
+    # How many runs the script has made with an argument.
+    $told = { param([string]$With) @([System.IO.File]::ReadAllLines($toldArgs) | Where-Object { $_.Trim() -ceq "ran with [$With]" }).Count }
+    # The stored copy written whole, or without the arguments: a supervisor
+    # or a worker may be reading it at this moment.
+    $putStored = { param($Bytes) for ($i = 0; $i -lt 20; $i++) { try { [System.IO.File]::WriteAllBytes($tstored, $Bytes); break } catch { Start-Sleep -Milliseconds 200 } } }
+    $cutBytes = [System.Text.Encoding]::UTF8.GetBytes($tcut)
+    # A launch record as the supervisor writes one for a job of the active
+    # configuration, and its worker, run here as the supervisor starts it.
+    $trid = '20260101T000000Z-1-told'
+    $toldWorker = {
+        Write-Text "$root\state\locks\told.$trid.launch" "[launch]`njob           = told`nrun_id        = $trid`nlaunch_epoch  = $([DateTimeOffset]::Now.ToUnixTimeSeconds())`nconfig        = $tstored`nscript        = $tscript`n"
+        return (Invoke-Vigil @('worker', 'told', '--run-id', $trid, '--state-dir', "$root\state"))
+    }
+    $saysDamaged = "the stored configuration .*$tsha\.config is damaged \(its content does not match its name\)"
+    & $putStored $cutBytes
+    $w = & $toldWorker
+    Test-Equal 'damaged after load: a worker handed it does not start' '4' "$($w.Code)"
+    Test-Equal 'damaged after load: the job is not run without its argument' '0' "$(& $told '')"
+    Test-Equal 'damaged after load: the worker says why' 'True' ([string](($w.Output -join ' ') -cmatch $saysDamaged))
+    Test-Equal 'damaged after load: its launch is left unclaimed' 'True' ([string](Test-Path -LiteralPath "$root\state\locks\told.$trid.launch"))
+    & $putStored $twhole
+    $w = & $toldWorker
+    Test-Equal 'whole again: the same worker runs the job, with its argument' '0 1' "$($w.Code) $(& $told 'whole')"
+    Remove-Item -Path "$root\state\locks\told.$trid.*" -ErrorAction SilentlyContinue
+
+    # Under a supervisor that has loaded it, with a job due every two
+    # seconds: the damage is seen at the next tick and said once, nothing is
+    # started from the copy meanwhile, and a fetch made at once writes it
+    # again.
+    $loaded = { ([regex]::Matches((Get-SupervisorLog), 'configuration revision \S+ loaded')).Count }
+    Remove-Item -LiteralPath "$root\logs\supervisor\jobs.log" -ErrorAction SilentlyContinue
+    $sup = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise')
+    Test-Equal 'damaged after load: a supervisor has loaded the configuration' 'True' (Wait-JobsLog '(?m)^  often: next ')
+    for ($i = 0; $i -lt 120 -and (& $told 'often') -lt 1; $i++) { Start-Sleep -Milliseconds 500 }
+    Test-Equal 'damaged after load: and runs its job' 'True' ([string]((& $told 'often') -ge 1))
+    $s = [int](Get-Said)
+    $n = Get-Fetches
+    $l = & $loaded
+    & $putStored $cutBytes
+    for ($i = 0; $i -lt 80 -and [int](Get-Said) -le $s; $i++) { Start-Sleep -Milliseconds 500 }
+    Test-Equal 'damaged after load: the supervisor says so at its next tick' ([string]($s + 1)) (Get-Said)
+    for ($i = 0; $i -lt 120 -and (& $loaded) -le $l; $i++) { Start-Sleep -Milliseconds 500 }
+    Test-Equal 'damaged after load: a fetch is made at once' 'True' ([string]((Get-Fetches) -gt $n))
+    Test-Equal 'damaged after load: which writes the copy again' $tsha (Get-Sha $tstored)
+    Test-Equal 'damaged after load: and the supervisor loads it again' ([string]($l + 1)) ([string](& $loaded))
+    $n = & $told 'often'
+    # A run launched in the tick before the damage was seen has a worker
+    # that would not start: its launch is abandoned after the launch grace,
+    # thirty seconds, and the job runs at the slot after.
+    for ($i = 0; $i -lt 180 -and (& $told 'often') -le $n; $i++) { Start-Sleep -Milliseconds 500 }
+    Test-Equal 'damaged after load: its job runs again, with its argument' 'True' ([string]((& $told 'often') -gt $n))
+    Stop-Supervisor $sup
+    $sup = $null
+    for ($i = 0; $i -lt 120 -and (Get-ChildItem -Path "$root\state\locks\often.*" -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+    Test-Equal 'damaged after load: no run was made from the damaged copy' '0' "$(& $told '')"
+    Test-Equal 'damaged after load: said once' ([string]($s + 1)) (Get-Said)
+    Write-Text $cfg $keptConfig
+    Invoke-Fetch
 
     # A configuration that begins with a byte order mark is kept as it is,
     # byte for byte: its name is the digest of its content.
@@ -718,9 +810,7 @@ static class Git {
         Test-Equal 'moved link: a new revision' 'True' ([string]((Get-Revision) -cne $lrev))
         Test-Equal 'moved link: what it now points to runs' 'rel: succeeded|metric release 2' (Invoke-Run 'rel')
         # A link that points nowhere: the copy fails and names the link, and
-        # the last verified copy stays in use. (A loop of links is not tried
-        # here: robocopy follows one until Windows refuses the path, or the
-        # source's timeout.)
+        # the last verified copy stays in use.
         $lrev = Get-Revision
         [void](New-Item -ItemType Directory -Force -Path "$root\outside\nothing")
         [void](New-TestLink "$root\links\dangling" "$root\outside\nothing" -Directory)
@@ -730,6 +820,29 @@ static class Git {
         Test-Equal 'dangling link: the fetch fails, and names it' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*links\\dangling'))
         Test-Equal 'dangling link: revision unchanged' $lrev (Get-Revision)
         [System.IO.Directory]::Delete("$root\links\dangling", $false)
+        # A link that leads back into its own tree (v1\up is the source
+        # itself, as ln -s .. makes it in fetch.sh). robocopy follows it
+        # until Windows refuses to resolve the path, 64 directories down:
+        # the copy fails, and the last verified copy stays in use. What was
+        # copied by then is deeper than the 260 characters Windows
+        # PowerShell takes in a path, and is removed all the same: left in
+        # cache\staging, it stopped every later fetch, the loop long gone
+        # (backlog 83). It is looked for by a \\?\ path, which both
+        # editions take whatever its length.
+        [void](New-TestLink "$root\links\v1\up" "$root\links" -Directory)
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'link loop: the fetch fails, in the copy' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*\\links: '))
+        Test-Equal 'link loop: revision unchanged' $lrev (Get-Revision)
+        Test-Equal 'link loop: the last verified copy still runs' 'rel: succeeded|metric release 2' (Invoke-Run 'rel')
+        Test-Equal 'link loop: what was copied of it is not left in the cache' 'False' ([string][System.IO.Directory]::Exists("\\?\$root\cache\staging"))
+        [System.IO.Directory]::Delete("$root\links\v1\up", $false)
+        # The loop gone, the next fetch is like any other.
+        Write-Text "$root\links\v2\rel.cmd" "@echo off`necho metric release 3`n"
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'link loop: once it is gone, the next fetch succeeds' 'succeeded' (Get-FetchStatus)
+        Test-Equal 'link loop: and what changed meanwhile runs' 'rel: succeeded|metric release 3' (Invoke-Run 'rel')
         # A source that is itself a link to a directory is copied the same way.
         Write-Text "$root\links\more.txt" "more`n"
         [void](New-TestLink "$root\linked-source" "$root\links" -Directory)
@@ -781,7 +894,16 @@ finally {
     foreach ($p in @($mock, $sshd, $sup, $run)) { if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } } }
     Remove-Item Env:\VIGIL_IT_TOKEN -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
+    # A link a failed check left goes first, itself and not what it points
+    # to: Windows PowerShell follows one when it removes a tree. Then the
+    # root, by a \\?\ path where the plain one did not remove it all: what a
+    # link loop leaves in the cache is deeper than Windows PowerShell's 260
+    # characters.
+    foreach ($l in @("$root\links\v1\up", "$root\links\dangling", "$root\links\current", "$root\linked-source")) {
+        try { [System.IO.Directory]::Delete($l, $false) } catch { }
+    }
     Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
+    if ([System.IO.Directory]::Exists($root)) { try { [System.IO.Directory]::Delete("\\?\$root", $true) } catch { } }
 }
 
 Write-Host "$($script:pass) passed, $($script:fail) failed"

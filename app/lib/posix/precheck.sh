@@ -245,6 +245,11 @@ _vigil_pc_fetch() {
             # The configuration in force is now the one parsed.
             _pc_fetched=1
         fi
+    elif [ -n "$VIGIL_ACT_WHY" ]; then
+        # A configuration was activated, and its stored copy cannot be used
+        # (16.5): not the same as one that has not been fetched yet.
+        _vigil_pc_fail "the stored configuration $VIGIL_ACT_CONFIG is $VIGIL_ACT_WHY: nothing of it runs until the supervisor's next fetch has written it again"
+        [ -z "$remote" ] || return 0
     elif [ -n "$remote" ]; then
         _vigil_pc_ok "configuration: not fetched yet; the supervisor fetches it from source.$remote"
         return 0

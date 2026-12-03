@@ -47,9 +47,14 @@ _vigil_sup_log() {
 }
 
 # Whether a process other than this one holds file $1 open. Sets _su_held to
-# yes, no or error (the probe could not be made).
+# yes, no or error (the probe could not be made). With $2, only a process
+# that has it open for writing counts: that is how the supervisor's lock is
+# looked at (12.4). A supervisor opens its lock for writing; a program that
+# reads the file for a moment (an indexer, a backup, a virus scanner) is
+# not one. A run token is looked at without it: a worker only reads its
+# token, so there a reader counts, which errs towards leaving a run alone.
 _vigil_sup_held() {
-    local f pid out
+    local f pid out line
     _su_held=no
     case $_su_platform in
         linux)
@@ -60,7 +65,10 @@ _vigil_sup_held() {
                 if [ "$f" -ef "$1" ]; then
                     pid=${f#/proc/}
                     pid=${pid%%/*}
-                    if [ "$pid" != "$$" ]; then _su_held=yes; return 0; fi
+                    [ "$pid" != "$$" ] || continue
+                    if [ -n "${2-}" ] && ! _vigil_sup_writes "/proc/$pid/fdinfo/${f##*/}"; then continue; fi
+                    _su_held=yes
+                    return 0
                 fi
             done 2>/dev/null
             ;;
@@ -68,6 +76,20 @@ _vigil_sup_held() {
             if ! command -v lsof > /dev/null 2>&1; then _su_held=error; return 0; fi
             # The subshell and lsof would inherit the supervisor lock on fd 8,
             # and show up as other holders of it: closed for them first.
+            if [ -n "${2-}" ]; then
+                # One line for each process (p<pid>), then two for each of
+                # its descriptors on the file: f<number>, and a<mode>, the
+                # mode being r, w or u (both).
+                out=$(exec 8>&-; lsof -F pa -- "$1" 2>/dev/null)
+                pid=''
+                for line in $out; do
+                    case $line in
+                        p*) pid=${line#p} ;;
+                        aw | au) if [ "$pid" != "$$" ]; then _su_held=yes; return 0; fi ;;
+                    esac
+                done
+                return 0
+            fi
             out=$(exec 8>&-; lsof -t -- "$1" 2>/dev/null)
             for pid in $out; do
                 if [ "$pid" != "$$" ]; then _su_held=yes; return 0; fi
@@ -75,6 +97,21 @@ _vigil_sup_held() {
             ;;
         *) _su_held=error ;;
     esac
+}
+
+# Whether the descriptor that $1 describes (a /proc/<pid>/fdinfo/<fd>) is
+# open for writing. Its flags are in octal, and the last digit says how it
+# was opened: 0 or 4 for reading only. One that cannot be read counts as
+# written to.
+_vigil_sup_writes() {
+    local key value
+    while read -r key value; do
+        if [ "$key" = flags: ]; then
+            case $value in *[04]) return 1 ;; esac
+            return 0
+        fi
+    done < "$1"
+    return 0
 }
 
 # Whether process $1 holds file $2 open: yes, no or error. Result in _su_held.
@@ -319,9 +356,11 @@ _vigil_sup_spool() {
 # unreadable state file is put back, and the caller keeps the run's token,
 # marker and events, so the next tick finds the same evidence and concludes
 # it again (backlog 82).
+# With $5, the run was set aside (11.4): the state file is a later run's by
+# now, and is neither written nor quarantined; the rest is the same.
 _vigil_sup_record() {
-    local job=$1 rid=$2 conclusion=$3 why=${4-} path="$_su_statedir/jobs/$1.state" kind quarantined=''
-    if [ "$_ss" = unreadable ]; then
+    local job=$1 rid=$2 conclusion=$3 why=${4-} apart=${5-} path="$_su_statedir/jobs/$1.state" kind quarantined=''
+    if [ -z "$apart" ] && [ "$_ss" = unreadable ]; then
         mkdir -p "$_su_statedir/quarantine"
         mv -f "$path" "$_su_statedir/quarantine/$job.$_su_epoch.state" 2>/dev/null &&
             quarantined="$_su_statedir/quarantine/$job.$_su_epoch.state"
@@ -350,7 +389,7 @@ _vigil_sup_record() {
     _vigil_wk_set started_epoch "$_ss_started"
     _vigil_wk_set ended_epoch "$_su_epoch"
     mkdir -p "$_su_statedir/jobs"
-    if ! _vigil_wk_write_state "$path" 2> /dev/null; then
+    if [ -z "$apart" ] && ! _vigil_wk_write_state "$path" 2> /dev/null; then
         [ -z "$quarantined" ] || mv -f "$quarantined" "$path" 2> /dev/null
         _vigil_sup_log WARN "job $job: run $rid: its outcome ($kind) could not be written (a full disk?); it is concluded again at the next tick"
         return 1
@@ -382,12 +421,34 @@ _vigil_sup_record() {
 # is held (on_uncertain wait or manual); else - (none, or replace).
 # _su_heldrun is set when the job is held (11.4).
 _vigil_sup_account() {
-    local job=$1 f rid='' launch='' token='' lstate=none tstate=none boot=same epoch lboot proc=-
+    local job=$1 f rid='' launch='' token='' lstate=none tstate=none boot=same epoch lboot proc=- aside='' recorded=1 held
     _su_active=-
     _su_heldrun=
     for f in "$_su_statedir/locks/$job".*.launch; do [ -e "$f" ] && { launch=$f; break; }; done
-    for f in "$_su_statedir/locks/$job".*.token; do [ -e "$f" ] && { token=$f; break; }; done
     _vigil_sup_read_state "$_su_statedir/jobs/$job.state"
+    # A run that was uncertain under on_uncertain = replace, and beside which
+    # another has been started since, is not the job's latest run any more:
+    # it is set aside (11.4), accounted for apart, and its token is not the
+    # one looked at here. A later run is there when the job has a launch
+    # record or a token of another run, or its state file names another.
+    _vigil_sup_rec_read "$job"
+    [ "$_rr_policy" = replace ] && [ "$_rr_conclusion" = uncertain ] && aside=$_rr_run_id
+    for f in "$_su_statedir/locks/$job".*.token; do
+        [ -e "$f" ] || continue
+        [ -n "$aside" ] && [ "${f##*/}" = "$job.$aside.token" ] && continue
+        token=$f
+        break
+    done
+    if [ -n "$aside" ]; then
+        if { [ -n "$launch" ] && [ "${launch##*/}" != "$job.$aside.launch" ]; } || [ -n "$token" ] ||
+            { { [ "$_ss" = running ] || [ "$_ss" = final ]; } && [ "$_ss_run_id" != "$aside" ]; }; then
+            _vigil_sup_aside "$job" "$aside" || aside=''
+        else
+            # No run since: it is still the job's latest, and looked at as one.
+            [ ! -e "$_su_statedir/locks/$job.$aside.token" ] || token="$_su_statedir/locks/$job.$aside.token"
+            aside=''
+        fi
+    fi
 
     if [ -n "$launch" ]; then
         rid=${launch##*/$job.}
@@ -473,6 +534,28 @@ _vigil_sup_account() {
     # Uncertain runs (11.4): a supervisor-owned recovery record holds the job,
     # survives restarts, and is resolved by the evidence or by vigil resolve.
     _vigil_sup_rec_read "$job"
+    # The record of a run set aside is that run's, not this one's.
+    if [ -n "$aside" ]; then
+        _rr_run_id='' _rr_conclusion='' _rr_reason='' _rr_first='' _rr_policy='' _rr_resolved_by='' _rr_resolved_at=''
+    fi
+    if [ "$VIGIL_RECOVERY" = uncertain ] && [ -n "$aside" ]; then
+        # One run is started beside an uncertain one, never a third beside
+        # two: this one holds the job, as wait does, until the run set aside
+        # is over or resolved (11.4). The record stays that run's, so this
+        # hold is made from the evidence at every tick, and said once by
+        # each supervisor process.
+        case " ${_su_too_said-} " in
+            *" $job.$rid "*) ;;
+            *)
+                _su_too_said="${_su_too_said-} $job.$rid"
+                _vigil_sup_log WARN "job $job: run $rid is uncertain too ($reason), while run $aside, replaced before it, still is: the job is held until that one is over or resolved (on_uncertain = replace starts one run beside an uncertain one, not a third)"
+                ;;
+        esac
+        _su_uncertain="$_su_uncertain$job: run $rid is uncertain too ($reason); held until run $aside, replaced before it, is over or resolved"$'\n'
+        _su_active=running
+        _su_heldrun=uncertain
+        return 0
+    fi
     if [ "$VIGIL_RECOVERY" = uncertain ]; then
         if [ -n "$_rr_resolved_at" ] && [ "$_rr_run_id" = "$rid" ]; then
             _vigil_sup_resolve "$job" "$rid" "$token" || _vigil_sup_unwritten "$job" "$rid"
@@ -481,10 +564,12 @@ _vigil_sup_account() {
         _vigil_sup_policy "$job"
         [ "$_rr_run_id" = "$rid" ] || _rr_first=''
         [ -n "$_rr_first" ] || _vigil_sup_log WARN "job $job: run $rid is uncertain ($reason); holding it, killing nothing (on_uncertain = $_su_policy)"
-        _vigil_sup_rec_write "$job" "$rid" uncertain "$reason" "$_su_policy"
+        _vigil_sup_rec_write "$job" "$rid" uncertain "$reason" "$_su_policy" || recorded=''
         _su_uncertain="$_su_uncertain$job: $reason"$'\n'
         _vigil_sup_event "$job" uncertain 1 gauge
-        if [ "$_su_policy" = replace ]; then
+        # Not recorded, not replaced (21): once a run has been started
+        # beside this one, the record is all that tells the two apart.
+        if [ "$_su_policy" = replace ] && [ -n "$recorded" ]; then
             _su_replacing="$_su_replacing $job"
         else
             _su_active=running
@@ -552,15 +637,20 @@ _vigil_sup_account() {
             ;;
     esac
     if [ "$hold" -eq 1 ]; then
-        case $VIGIL_RECOVERY in
+        # The run the job is held for is the one just accounted for, or one
+        # that was set aside and has been concluded (11.4): that one keeps
+        # how it ended, whatever the job's latest run is doing.
+        held=$VIGIL_RECOVERY
+        [ "$_rr_run_id" = "$rid" ] || held=$_rr_conclusion
+        case $held in
             alive | launching) ;;
             *)
-                _vigil_sup_rec_write "$job" "$_rr_run_id" "$VIGIL_RECOVERY" "$_rr_reason" manual
+                _vigil_sup_rec_write "$job" "$_rr_run_id" "$held" "$_rr_reason" manual
                 _su_heldrun=manual
                 ;;
         esac
         _su_active=running
-        _su_uncertain="$_su_uncertain$job: run $_rr_run_id $VIGIL_RECOVERY; held until vigil resolve (on_uncertain = manual)"$'\n'
+        _su_uncertain="$_su_uncertain$job: run $_rr_run_id $held; held until vigil resolve (on_uncertain = manual)"$'\n'
         _vigil_sup_event "$job" uncertain 1 gauge
     fi
 }
@@ -600,7 +690,8 @@ _vigil_sup_rec_write() {
     printf -v text '[recovery]\njob          = %s\nrun_id       = %s\nconclusion   = %s\nreason       = %s\nfirst_seen   = %s\nlast_checked = %s\npolicy       = %s\nresolved_by  = %s\nresolved_at  = %s\n' \
         "$1" "$2" "$3" "$4" "${_rr_first:-$_su_epoch}" "$_su_epoch" "$5" "$_rr_resolved_by" "$_rr_resolved_at"
     # Not written, the hold is still made, from the evidence, at every tick:
-    # only what the record keeps between ticks is lost (first_seen).
+    # only what the record keeps between ticks is lost (first_seen). Returns
+    # 1 then: under replace, nothing is started beside a run with no record.
     _vigil_sup_put "job $1: its recovery record" "$f" "$text"
 }
 
@@ -624,6 +715,85 @@ _vigil_sup_unwritten() {
     _su_heldrun=unwritten
     _su_uncertain="$_su_uncertain$1: run $2 is over, but its outcome could not be written; held until it can be"$'\n'
     _vigil_sup_event "$1" uncertain 1 gauge
+}
+
+# Run $2 of job $1 was uncertain, and under on_uncertain = replace a run has
+# been started beside it since (11.4): it is set aside. The job's state file
+# is the later run's, so nothing of this one is derived again: it stays
+# uncertain, and is reported at every tick, for as long as its token is
+# held or a process carries its run id, or either cannot be told. Then it is
+# over, and is concluded without the state file. vigil resolve concludes it
+# sooner. Nothing is killed. Uses the record and the state just read (_rr_*,
+# _ss*). Returns 0 while it stays set aside, 1 once it has been concluded.
+# The job's on_uncertain is read at every tick, as for any uncertain run: no
+# longer replace, it holds the job while this run is uncertain, and manual
+# keeps it held once the run is over, until vigil resolve.
+_vigil_sup_aside() {
+    local job=$1 rid=$2 token="$_su_statedir/locks/$1.$2.token" over='' how
+    _vigil_sup_policy "$job"
+    if [ -n "$_rr_resolved_at" ]; then
+        over=resolved
+    else
+        _vigil_sup_held "$token"
+        if [ "$_su_held" = no ]; then
+            _vigil_sup_proc "$rid"
+            [ "$_su_proc" != no ] || over=evidence
+        fi
+    fi
+    # The state file can still be this run's for a moment: the run started
+    # beside it has not written its own yet. Nothing is concluded then, or
+    # the conclusion and that run's first write would cross in the one file:
+    # the next tick finds the later run's state, or, that run never having
+    # started, this one as the job's latest again.
+    if [ "$_ss" = running ] && [ "$_ss_run_id" = "$rid" ]; then over=''; fi
+    if [ -z "$over" ]; then
+        # The record keeps saying replace: that is what says this run was
+        # set aside, whatever the job's setting is by now.
+        _vigil_sup_rec_write "$job" "$rid" uncertain "$_rr_reason" replace
+        _su_uncertain="$_su_uncertain$job: $_rr_reason"$'\n'
+        _vigil_sup_event "$job" uncertain 1 gauge
+        if [ "$_su_policy" = replace ]; then
+            _su_replacing="$_su_replacing $job"
+        else
+            _su_active=running
+            _su_heldrun=uncertain
+        fi
+        return 0
+    fi
+    _vigil_sup_spool "$job" "$rid"
+    if [ "$_ss" = final ] && [ "$_ss_run_id" = "$rid" ]; then
+        how=$_ss_status
+    elif [ ! -e "$token" ]; then
+        # A worker removes its token as the last thing it does (4.3): this
+        # one ended its run itself, and counted it in its own events. It
+        # did not write its state over the later run's (12.3).
+        how='ended by its worker'
+    elif [ "$_su_spool" = yes ]; then
+        # Its token is still there, so its events are too (4.5).
+        how="$_su_spool_outcome, by its events"
+    else
+        # No outcome anywhere: crashed, or timed out, counted and said as
+        # for any run, and not written.
+        how=crashed
+        [ ! -f "$_su_statedir/locks/$job.$rid.timeout" ] || how='timed out'
+        _su_spool_outcome=''
+        _vigil_sup_record "$job" "$rid" crashed '' apart
+    fi
+    rm -f "$token" "$_su_statedir/locks/$job.$rid.timeout" "$_su_statedir/recovery/$job.resolved"
+    if [ "$over" = resolved ]; then
+        rm -f "$_su_statedir/recovery/$job.recovery"
+        _vigil_sup_log INFO "job $job: uncertain run $rid concluded, resolved by $_rr_resolved_by"
+    elif [ "$_su_policy" = manual ]; then
+        # The job is manual by now: its record stays, as a manual one, and
+        # holds the job from here until vigil resolve.
+        case $how in crashed | 'timed out') how=crashed ;; *) how=finished ;; esac
+        _vigil_sup_rec_write "$job" "$rid" "$how" "$_rr_reason" manual
+        _vigil_sup_log INFO "job $job: uncertain run $rid is over ($how); the job is held until vigil resolve (on_uncertain = manual)"
+    else
+        rm -f "$_su_statedir/recovery/$job.recovery"
+        _vigil_sup_log INFO "job $job: uncertain run $rid is over ($how); the job's runs are no longer possible duplicates"
+    fi
+    return 1
 }
 
 # An operator confirmed with vigil resolve that uncertain run $2 of job $1
@@ -832,12 +1002,22 @@ EOF_REPORT
     fi
     [ "$_su_mode" = fetch ] || return 0
     sum=$({ cksum < "$_su_statedir/config.active"; } 2>/dev/null)
-    [ "$sum" = "$_su_actsum" ] && return 0
+    # The same record as at the last tick. The stored copy it names is
+    # looked at all the same: it can be damaged after it was loaded, and
+    # every worker reads it (16.5, backlog 83). One that is no longer what
+    # was loaded is read again below, where it is checked against its name.
+    if [ "$sum" = "$_su_actsum" ]; then
+        [ -n "${_su_actck-}" ] || return 0
+        [ "$({ cksum < "$VIGIL_ACT_CONFIG"; } 2>/dev/null)" != "$_su_actck" ] || return 0
+    fi
     _su_actsum=$sum
+    _su_actck=''
+    _su_copy_why=''
     if vigil_active_read "$_su_statedir" && vigil_config_parse "$VIGIL_ACT_CONFIG" && vigil_config_validate; then
         _su_waiting=0
         _su_first=0
         _su_damaged=''
+        _su_actck=$({ cksum < "$VIGIL_ACT_CONFIG"; } 2>/dev/null)
         # A fetched configuration has been in force: the last valid local one
         # is from before it, and is never gone back to (below).
         [ -e "$_su_statedir/config.fetched" ] || : > "$_su_statedir/config.fetched"
@@ -860,6 +1040,7 @@ EOF_REPORT
         # copy again. Its revision is logged again when it is loaded.
         if [ -n "$VIGIL_ACT_WHY" ]; then
             _su_actsum=-
+            _su_copy_why=$VIGIL_ACT_WHY
             [ "${_su_damaged-}" != "$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY" ] || return 0
             _su_damaged="$_su_cfgsum $VIGIL_ACT_CONFIG $VIGIL_ACT_WHY"
             damaged="the stored configuration $VIGIL_ACT_CONFIG is $VIGIL_ACT_WHY: nothing of it runs until a fetch has written it again"
@@ -894,8 +1075,13 @@ EOF_REPORT
         vigil_config_parse "$_su_root/config/vigil.config"
         vigil_config_validate
         _vigil_sup_settings
-        [ -z "$damaged" ] || _vigil_sup_log ERROR "$damaged"
-        _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources"
+        # A copy that cannot be used is not a first fetch awaited: what is
+        # said of it says what is awaited too.
+        if [ -n "$damaged" ]; then
+            _vigil_sup_log ERROR "$damaged"
+        else
+            _vigil_sup_log INFO "waiting for the first fetch from the configuration's sources"
+        fi
     fi
 }
 
@@ -1531,7 +1717,11 @@ _vigil_sup_status_text() {
         [ "$_su_reload_failed" -eq 1 ] && printf '\nCONFIGURATION REJECTED - the last valid configuration is active\n'
         if [ "$_su_mode" = fetch ]; then
             printf '\nSOURCES\n'
-            if [ "$_su_waiting" = 1 ]; then
+            if [ "$_su_waiting" = 1 ] && [ -n "${_su_copy_why-}" ]; then
+                # A configuration was active, and its stored copy cannot be
+                # used: not a first fetch, and said as what it is.
+                printf '  waiting for a fetch: the stored configuration is %s\n' "$_su_copy_why"
+            elif [ "$_su_waiting" = 1 ]; then
                 printf '  waiting for the first fetch\n'
             elif [ "${_su_first-0}" = 1 ]; then
                 printf '  waiting for the first fetch: the last valid configuration stays active\n'
@@ -1633,10 +1823,12 @@ vigil_supervise() {
         return 1
     fi
 
-    # One supervisor per state directory (12.4).
+    # One supervisor per state directory (12.4). The lock is held by a
+    # process that has it open for writing: a reader of the file is not a
+    # supervisor (backlog 83).
     mkdir -p "$_su_statedir"
     if [ -e "$_su_statedir/supervisor.lock" ]; then
-        _vigil_sup_held "$_su_statedir/supervisor.lock"
+        _vigil_sup_held "$_su_statedir/supervisor.lock" writer
         if [ "$_su_held" = yes ]; then
             printf 'vigil: another supervisor owns %s\n' "$_su_statedir" >&2
             return 1
@@ -1651,7 +1843,7 @@ vigil_supervise() {
     # give way, and the service manager starts one again: better than two
     # supervisors launching every job twice. On Windows the open is exclusive,
     # so this is one step there.
-    _vigil_sup_held "$_su_statedir/supervisor.lock"
+    _vigil_sup_held "$_su_statedir/supervisor.lock" writer
     if [ "$_su_held" = yes ]; then
         exec 8>&-
         printf 'vigil: another supervisor owns %s\n' "$_su_statedir" >&2

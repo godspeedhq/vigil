@@ -12,7 +12,7 @@
 <#
 .SYNOPSIS
     Integration test: uncertain runs (SPECIFICATION.md 11.4, 11.5; fault
-    injection 22.4 cases 10, 11, 12, 18, 19) on Windows.
+    injection 22.4 cases 10, 11, 12, 18, 19, and 35 to 38) on Windows.
 .DESCRIPTION
     Each of three jobs gets a run that is alive (a process holds its run
     token) and past its deadline, but whose recorded job process is an
@@ -25,6 +25,14 @@
     concluded once. p, e and q each record a job process with the right
     name that is not the run's: a start time that differs (p), none (e),
     or the right one but another parent than its live worker (q).
+    Five more, all replace and in a root of their own, show what follows
+    the first run started beside an uncertain one (backlog 83):
+      k  the job goes on, each run a possible duplicate, until the
+         uncertain run's process has gone
+      o  the operator resolves a run that was replaced
+      d  a second run becomes uncertain while the first still is: held
+      l  the run started beside it has not written its state yet
+      g  a real run, its worker alive, is replaced, and ends by itself
     Every tick is a fresh supervisor process, so holds must survive
     restarts. The twin of uncertain.sh.
 
@@ -139,17 +147,34 @@ $boot = Get-VigilBootId
 $unrelated = Start-Process -FilePath 'ping.exe' -ArgumentList '-n', '3600', '127.0.0.1' -PassThru -WindowStyle Hidden
 $now = [DateTimeOffset]::Now.ToUnixTimeSeconds()
 $holders = @{}
-foreach ($j in @('w', 'r', 'm', 'v')) {
-    $rid = "20260101T000000Z-9-$j"
-    $token = Join-Path $locks "$j.$rid.token"
+# A run of a job that is alive and past its deadline, with a job process
+# that is not provably its own: a token, held exclusively by a stand-in
+# worker, which is returned, and a state file with -State.
+function New-FakeRun {
+    param([string]$Job, [string]$RunId, [switch]$State)
+    $token = Join-Path $locks "$Job.$RunId.token"
     [System.IO.File]::WriteAllText($token, '')
-    # A stand-in worker: holds the run token exclusively, so the run is alive.
-    $holders[$j] = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
-        "`$f = [System.IO.File]::Open('$token', 'Open', 'Read', 'None'); Start-Sleep -Seconds 300")
-    [System.IO.File]::WriteAllText((Join-Path $root "state\jobs\$j.state"),
-        "[state]`nschema_version = 1`njob = $j`nrun_id = $rid`nstatus = running`nboot_id = $boot`nstarted_epoch = $now`n" +
-        "deadline_epoch = 1`njob_pid = $($unrelated.Id)`njob_name = cmd.exe`n")
+    # It tries until it has the token: something else may have the new file
+    # open for a moment.
+    $p = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
+        "while (`$true) { try { `$f = [System.IO.File]::Open('$token', 'Open', 'Read', 'None'); break } catch { Start-Sleep -Milliseconds 100 } }; Start-Sleep -Seconds 3600")
+    if ($State) {
+        [System.IO.File]::WriteAllText((Join-Path $root "state\jobs\$Job.state"),
+            "[state]`nschema_version = 1`njob = $Job`nrun_id = $RunId`nstatus = running`nboot_id = $boot`nstarted_epoch = $now`n" +
+            "deadline_epoch = 1`njob_pid = $($unrelated.Id)`njob_name = cmd.exe`n")
+    }
+    return $p
 }
+# The recovery record of a run that is uncertain under replace.
+function Set-ReplacedRecord {
+    param([string]$Job, [string]$RunId)
+    [void](New-Item -ItemType Directory -Force -Path (Join-Path $root 'state\recovery'))
+    [System.IO.File]::WriteAllText((Join-Path $root "state\recovery\$Job.recovery"),
+        "[recovery]`njob          = $Job`nrun_id       = $RunId`nconclusion   = uncertain`n" +
+        "reason       = past max_runtime, but its job process cannot be proven to be the run's`nfirst_seen   = $now`nlast_checked = $now`n" +
+        "policy       = replace`nresolved_by  =`nresolved_at  =`n")
+}
+foreach ($j in @('w', 'r', 'm', 'v')) { $holders[$j] = New-FakeRun $j "20260101T000000Z-9-$j" -State }
 # A process with the recorded name that is not the run's: Windows reuses pids
 # quickly, so a name proves nothing alone (11.5, backlog 58). p's recorded
 # start time is another process's; e has none recorded at all. Its worker
@@ -269,6 +294,277 @@ Test-Equal 'release logged with who resolved it' 'True' "$((Get-SupervisorLog) -
 Test-Equal 'unrelated process still never killed' 'False' "$($unrelated.HasExited)"
 Test-Equal 'no tick failed' 'False' "$((Get-SupervisorLog) -match 'tick failed')"
 
+# --- What follows the first run started beside an uncertain one (backlog 83)
+# on_uncertain = replace goes on replacing (11.4). The run started beside an
+# uncertain one takes the job's state file, and the uncertain run is
+# accounted for apart from then on, by its token and its record: listed and
+# posted at every tick, each later run a possible duplicate, until its
+# process has gone or vigil resolve says it is over. Five jobs, all replace,
+# in a root of their own.
+# A tick that does not wait for the workers it starts. Invoke-Tick's call
+# returns only once they have ended, since they hold its output: here a
+# run must be able to outlast the tick that started it, as g's does.
+function Invoke-TickAlone {
+    $p = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'supervise', '--once')
+    $p.WaitForExit()
+    for ($i = 0; $i -lt 120; $i++) {
+        if (-not (Get-ChildItem -LiteralPath $locks -Filter 'vigil_sender.*' -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Milliseconds 500
+    }
+}
+$root1 = $root
+$root = "$root1.2"
+# A sender at every tick with anything in the spool (22.4.8), so that what a
+# check reads in the file backend is what the last tick left.
+$env:VIGIL_TEST_SENDER_BATCH = '0'
+$locks = Join-Path $root 'state\locks'
+$recovery = Join-Path $root 'state\recovery'
+[void](New-Item -ItemType Directory -Force -Path (Join-Path $root 'config'), (Join-Path $root 'scripts'), (Join-Path $root 'state\jobs'), $locks)
+Set-Content -LiteralPath (Join-Path $root 'scripts\quick.cmd') -Value @('@echo off', 'ping -n 2 127.0.0.1 >nul')
+# g's script: its first run takes three quarters of a minute, and the ones
+# after it a second. Long enough for a slow machine to tick while it runs.
+Set-Content -LiteralPath (Join-Path $root 'scripts\first.cmd') -Value @('@echo off', "if exist `"$root\g.first`" (", '  ping -n 2 127.0.0.1 >nul', '  exit /b 0', ')',
+    "echo x>`"$root\g.first`"", 'ping -n 46 127.0.0.1 >nul', 'echo metric first 1')
+Set-Content -LiteralPath (Join-Path $root 'config\vigil.config') -Value @"
+[scheduler]
+tick = 1s
+
+[backend.file]
+path = metrics\vigil.prom
+
+[job.k]
+file         = scripts\quick.cmd
+run_every    = 3s
+on_uncertain = replace
+
+[job.o]
+file         = scripts\quick.cmd
+run_every    = 3s
+on_uncertain = replace
+
+[job.d]
+file         = scripts\quick.cmd
+run_every    = 3s
+on_uncertain = replace
+
+[job.l]
+file         = scripts\quick.cmd
+run_every    = 3650d
+on_uncertain = replace
+
+[job.g]
+file         = scripts\first.cmd
+run_every    = 3s
+on_uncertain = replace
+"@
+function Get-LogCount { param([string]$Pattern) return ([regex]::Matches((Get-SupervisorLog), $Pattern)).Count }
+function Get-Beside { param([string]$Job) return (Get-LogCount "job ${Job}: run \S+ started beside an uncertain run") }
+function Get-Started { param([string]$Job) return (Get-LogCount "(?m)job ${Job}: run \S+ started\r?$") }
+function Get-RunId { param([string]$Job) return (Get-StateValue (Join-Path $root "state\jobs\$Job.state") 'run_id') }
+$now = [DateTimeOffset]::Now.ToUnixTimeSeconds()
+foreach ($j in @('k', 'o')) { $holders[$j] = New-FakeRun $j "20260101T000000Z-9-$j" -State }
+# d: an uncertain run that was replaced already (its record, and its token
+# still held), and the run started beside it, uncertain too: the state file
+# is that one's.
+$d1 = '20260101T000000Z-9-d'
+$d2 = '20260102T000000Z-9-d'
+$holders['d1'] = New-FakeRun 'd' $d1
+$holders['d2'] = New-FakeRun 'd' $d2 -State
+Set-ReplacedRecord 'd' $d1
+# Until each stand-in has its token: a supervisor that looked first would
+# find the runs over. A token that can be opened is not held yet.
+for ($i = 0; $i -lt 120; $i++) {
+    $free = 0
+    foreach ($t in Get-ChildItem -LiteralPath $locks -Filter '*.token') {
+        try { $h = [System.IO.File]::Open($t.FullName, 'Open', 'Read', 'ReadWrite'); $h.Dispose(); $free++ } catch { }
+    }
+    if ($free -eq 0) { break }
+    Start-Sleep -Milliseconds 500
+}
+
+Invoke-TickAlone
+Start-Sleep -Seconds 3
+Invoke-TickAlone
+
+# g: a real run, whose worker lives. Once it is under way its state is made
+# to say it is past its deadline, with a job process that is not provably
+# its own (it started at another time), as a probe that fails would have
+# it. So it is taken for uncertain and replaced, while its worker goes on,
+# to end it itself.
+$gState = Join-Path $root 'state\jobs\g.state'
+for ($i = 0; $i -lt 120 -and -not (Get-StateValue $gState 'job_pid'); $i++) { Start-Sleep -Milliseconds 500 }
+$g1 = Get-StateValue $gState 'run_id'
+$gStart = [long]('0' + (Get-StateValue $gState 'job_start')) - 100
+$gLines = @([System.IO.File]::ReadAllLines($gState) | ForEach-Object {
+        if ($_ -cmatch '^deadline_epoch ') { 'deadline_epoch = 1' } elseif ($_ -cmatch '^job_start ') { "job_start = $gStart" } else { $_ }
+    })
+[System.IO.File]::WriteAllText($gState, (($gLines -join "`n") + "`n"))
+
+# k and o are replaced at each slot from here on: ticked until k has been
+# twice, and a run beside it has ended and been delivered; thirty times at
+# most.
+for ($i = 0; $i -lt 30 -and ((Get-Beside 'k') -lt 2 -or (Get-Beside 'o') -lt 1 -or -not (Get-Prom 'k_runs_total')); $i++) { Start-Sleep -Seconds 1; Invoke-TickAlone }
+Test-Equal 'k: runs go on beside the uncertain one' 'True' "$((Get-Beside 'k') -ge 2)"
+Test-Equal 'k: still listed as uncertain' 'True' "$((Get-Section 'UNCERTAIN') -match '  k: past max_runtime, but its job process cannot be proven')"
+Test-Equal 'k: its record is kept' '20260101T000000Z-9-k' (Get-StateValue (Join-Path $recovery 'k.recovery') 'run_id')
+Test-Equal 'k: still posted as uncertain' '1' (Get-Prom 'k_uncertain')
+Test-Equal 'k: the runs beside it are delivered' 'True' "$((Get-Prom 'k_runs_total') -ne '')"
+$first = [regex]::Match((Get-SupervisorLog), 'job k: run (\S+) started beside an uncertain run').Groups[1].Value
+Test-Equal 'k: the first of them is concluded like any run, its token gone' 'False' "$(Test-Path -LiteralPath (Join-Path $locks "k.$first.token"))"
+Test-Equal 'k: never two beside it at once' 'True' "$(@(Get-ChildItem -LiteralPath $locks -Filter 'k.*.token' | Where-Object { $_.Name -notlike '*-9-k*' }).Count -le 1)"
+Test-Equal 'k: the uncertain run''s process never killed' 'False' "$($holders['k'].HasExited)"
+
+# Its process goes at last: the uncertain run is concluded, once, without
+# the state file, which is a later run's by now.
+Stop-Process -Id $holders['k'].Id -Force
+Start-Sleep -Seconds 1
+Invoke-TickAlone
+Test-Equal 'k: concluded once its process has gone' '1' "$(Get-LogCount 'job k: run 20260101T000000Z-9-k crashed')"
+Test-Equal 'k: the job''s state stays its later run''s' 'False' "$((Get-RunId 'k') -like '*9-k')"
+Test-Equal 'k: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'k.recovery'))"
+Test-Equal 'k: its token gone' '' ((@(Get-ChildItem -LiteralPath $locks -Filter 'k.20260101T000000Z-9-k.*' | ForEach-Object Name)) -join ' ')
+$n = Get-Beside 'k'
+$s = Get-Started 'k'
+Start-Sleep -Seconds 4
+Invoke-TickAlone
+Invoke-TickAlone
+Test-Equal 'k: the job runs on' 'True' "$((Get-Started 'k') -gt $s)"
+Test-Equal 'k: and its runs are no longer possible duplicates' "$n" "$(Get-Beside 'k')"
+Test-Equal 'k: no longer listed as uncertain' 'False' "$((Get-Section 'UNCERTAIN') -match '  k: ')"
+Test-Equal 'k: nor posted as uncertain' '0' (Get-Prom 'k_uncertain')
+Test-Equal 'k: concluded once, not again' '1' "$(Get-LogCount 'job k: run 20260101T000000Z-9-k crashed')"
+
+# The job's on_uncertain is read at every tick, for a run that was replaced
+# as for any other: set to wait, it holds the job from the next tick on.
+Test-Equal 'o: replaced, its record kept' '20260101T000000Z-9-o' (Get-StateValue (Join-Path $recovery 'o.recovery') 'run_id')
+$cfg2 = Join-Path $root 'config\vigil.config'
+[System.IO.File]::WriteAllText($cfg2, ([System.IO.File]::ReadAllText($cfg2) -replace '(?s)(\[job\.o\].*?on_uncertain = )replace', '${1}wait'))
+Invoke-TickAlone
+for ($i = 0; $i -lt 60 -and @(Get-ChildItem -LiteralPath $locks -Filter 'o.*' | Where-Object { $_.Name -notlike '*-9-o*' }).Count; $i++) { Start-Sleep -Milliseconds 500 }
+$s = Get-Started 'o'
+Start-Sleep -Seconds 4
+Invoke-TickAlone
+Invoke-TickAlone
+Test-Equal 'o: its job set to wait since: nothing more is started beside it' "$s" "$(Get-Started 'o')"
+Test-Equal 'o: and it is still listed as uncertain' 'True' "$((Get-Section 'UNCERTAIN') -match '  o: past max_runtime')"
+
+# vigil resolve on a run that was replaced: the operator's word concludes
+# it, as it does a held one. Its process still holds the token, and nothing
+# is killed.
+& $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root resolve o *> $null
+Test-Equal 'o: resolve a run that was replaced' '0' "$LASTEXITCODE"
+Invoke-TickAlone
+Test-Equal 'o: concluded, resolved by the operator' '1' "$(Get-LogCount 'job o: uncertain run 20260101T000000Z-9-o concluded, resolved by \S+')"
+Test-Equal 'o: as crashed' '1' "$(Get-LogCount 'job o: run 20260101T000000Z-9-o crashed')"
+Test-Equal 'o: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'o.recovery'))"
+Test-Equal 'o: its process never killed' 'False' "$($holders['o'].HasExited)"
+Test-Equal 'o: its token, still held, marked concluded' 'True' "$(Test-Path -LiteralPath (Join-Path $locks 'o.20260101T000000Z-9-o.resolved'))"
+Test-Equal 'o: the job''s state stays its later run''s' 'False' "$((Get-RunId 'o') -like '*9-o')"
+Stop-Process -Id $holders['o'].Id -Force
+Start-Sleep -Seconds 1
+Invoke-TickAlone
+Invoke-TickAlone
+Test-Equal 'o: concluded once, not again when its process lets go' '1' "$(Get-LogCount 'job o: run 20260101T000000Z-9-o crashed')"
+Test-Equal 'o: the token and its mark gone once let go' '' ((@(Get-ChildItem -LiteralPath $locks -Filter 'o.20260101T000000Z-9-o.*' | ForEach-Object Name)) -join ' ')
+
+# One at a time. replace starts one run beside an uncertain one, never a
+# third beside two: while a replaced run is still uncertain, a later run
+# that becomes uncertain too holds the job, as wait does. d has been in that
+# state since this root's first tick.
+Test-Equal 'd: the replaced run''s record is kept' $d1 (Get-StateValue (Join-Path $recovery 'd.recovery') 'run_id')
+Test-Equal 'd: both runs are listed as uncertain' '2' "$(([regex]::Matches((Get-Section 'UNCERTAIN'), '(?m)^  d: ')).Count)"
+Test-Equal 'd: the later one says what it waits for' 'True' "$((Get-Section 'UNCERTAIN') -match "  d: run $d2 is uncertain too \(past max_runtime, .*\); held until run $d1, replaced before it, is over or resolved")"
+Test-Equal 'd: held, no third run' '0' "$(Get-Started 'd')"
+Test-Equal 'd: neither process killed' 'False' "$($holders['d1'].HasExited -or $holders['d2'].HasExited)"
+# The first goes: it is concluded, and the second is replaced in its turn.
+Stop-Process -Id $holders['d1'].Id -Force
+Start-Sleep -Seconds 1
+Invoke-TickAlone
+Start-Sleep -Seconds 4
+Invoke-TickAlone
+Invoke-TickAlone
+Test-Equal 'd: the first concluded once its process has gone' '1' "$(Get-LogCount "job d: run $d1 crashed")"
+Test-Equal 'd: the record is now the second''s' $d2 (Get-StateValue (Join-Path $recovery 'd.recovery') 'run_id')
+Test-Equal 'd: which is replaced in its turn' 'True' "$((Get-Beside 'd') -ge 1)"
+Stop-Process -Id $holders['d2'].Id -Force
+Start-Sleep -Seconds 1
+Invoke-TickAlone
+Invoke-TickAlone
+Test-Equal 'd: the second concluded once its process has gone' '1' "$(Get-LogCount "job d: run $d2 crashed")"
+Test-Equal 'd: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'd.recovery'))"
+Test-Equal 'd: no token of either left' '' ((@(Get-ChildItem -LiteralPath $locks -Filter 'd.*9-d.*' | ForEach-Object Name)) -join ' ')
+
+# The run started beside an uncertain one has not written its state yet:
+# the state file is still the uncertain run's. Should that run be over at
+# that very moment, nothing is concluded yet, or the conclusion and the
+# later run's first write would cross in the one file. l's uncertain run is
+# over (nothing holds its token), and a launch record is all there is of
+# the later run.
+$l1 = '20260101T000000Z-9-l'
+$l2 = '20260103T000000Z-9-l'
+[System.IO.File]::WriteAllText((Join-Path $locks "l.$l1.token"), '')
+[System.IO.File]::WriteAllText((Join-Path $root 'state\jobs\l.state'),
+    "[state]`nschema_version = 1`njob = l`nrun_id = $l1`nstatus = running`nboot_id = $boot`nstarted_epoch = $now`n" +
+    "deadline_epoch = 1`njob_pid = $($unrelated.Id)`njob_name = cmd.exe`n")
+Set-ReplacedRecord 'l' $l1
+[System.IO.File]::WriteAllText((Join-Path $locks "l.$l2.launch"),
+    "[launch]`njob           = l`nrun_id        = $l2`nboot_id       = $boot`nlaunch_epoch  = $([DateTimeOffset]::Now.ToUnixTimeSeconds())`n")
+Invoke-TickAlone
+Test-Equal 'l: nothing concluded while the later run has no state' '0' "$(Get-LogCount "job l: run $l1 crashed")"
+Test-Equal 'l: its record kept meanwhile' $l1 (Get-StateValue (Join-Path $recovery 'l.recovery') 'run_id')
+Test-Equal 'l: and still listed as uncertain' 'True' "$((Get-Section 'UNCERTAIN') -match '  l: past max_runtime')"
+# The later run never starts: its launch record goes, as an abandoned one
+# does, and the uncertain run is the job's latest again, concluded as one.
+[System.IO.File]::Delete((Join-Path $locks "l.$l2.launch"))
+Invoke-TickAlone
+Test-Equal 'l: then concluded as the job''s latest run' "$l1 crashed" "$(Get-RunId 'l') $(Get-StateValue (Join-Path $root 'state\jobs\l.state') 'status')"
+Test-Equal 'l: once' '1' "$(Get-LogCount "job l: run $l1 crashed")"
+Test-Equal 'l: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'l.recovery'))"
+
+# Its job set to manual since it was replaced: a run that was replaced is
+# concluded when it is over, and the job is then held until vigil resolve,
+# as manual holds any job. l has such a run again: over, with a record that
+# says it was replaced, and the state file another run's.
+$l3 = '20260104T000000Z-9-l'
+[System.IO.File]::WriteAllText((Join-Path $locks "l.$l3.token"), '')
+Set-ReplacedRecord 'l' $l3
+[System.IO.File]::WriteAllText($cfg2, ([System.IO.File]::ReadAllText($cfg2) -replace '(?s)(\[job\.l\].*?on_uncertain = )replace', '${1}manual'))
+Invoke-TickAlone
+Test-Equal 'l: manual since: concluded when it is over' '1' "$(Get-LogCount "job l: uncertain run $l3 is over \(crashed\); the job is held until vigil resolve \(on_uncertain = manual\)")"
+Test-Equal 'l: its record is a manual one now' "$l3 manual" "$(Get-StateValue (Join-Path $recovery 'l.recovery') 'run_id') $(Get-StateValue (Join-Path $recovery 'l.recovery') 'policy')"
+Test-Equal 'l: listed as held until resolved, with how it ended' 'True' "$((Get-Section 'UNCERTAIN') -match "  l: run $l3 crashed; held until vigil resolve \(on_uncertain = manual\)")"
+& $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root resolve l *> $null
+Test-Equal 'l: resolve releases it' '0' "$LASTEXITCODE"
+Invoke-TickAlone
+Test-Equal 'l: released after resolve' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'l.recovery'))"
+
+# A real run that was replaced, and whose worker lived: it ends its run
+# itself, as any worker does. The state file is a later run's by then, with
+# the deadline that run is held to, so the worker leaves it alone (12.3):
+# its outcome is in its events and its log. Its token going tells the
+# supervisor it ended, and nothing is counted crashed.
+for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath (Join-Path $locks "g.$g1.token")); $i++) { Start-Sleep -Milliseconds 500 }
+Invoke-TickAlone
+# The job's log may be open for writing by a later run's worker.
+$gLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\g') -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+        $fs = [System.IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite')
+        try { (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+    }) -join ''
+Test-Equal 'g: a real run was taken for uncertain' '1' "$(Get-LogCount "job g: run $g1 is uncertain")"
+Test-Equal 'g: and replaced' 'True' "$((Get-Beside 'g') -ge 1)"
+Test-Equal 'g: its worker ended it, and says how in the job''s log' '1' "$(([regex]::Matches($gLog, "$g1 run end succeeded")).Count)"
+Test-Equal 'g: it left the state file to the later run' '1' "$(([regex]::Matches($gLog, "$g1 final state not written: the job's state file is a later run's")).Count)"
+Test-Equal 'g: which is the job''s state' 'False' "$((Get-RunId 'g') -ceq $g1)"
+Test-Equal 'g: the supervisor says it is over, and how' '1' "$(Get-LogCount "job g: uncertain run $g1 is over \(ended by its worker\)")"
+Test-Equal 'g: it is not counted crashed' '0' "$(Get-LogCount "job g: run $g1 crashed")"
+Test-Equal 'g: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'g.recovery'))"
+Invoke-TickAlone
+Test-Equal 'g: what it measured is delivered' '1' (Get-Prom 'g_first')
+Test-Equal 'unrelated process never killed by any of it' 'False' "$($unrelated.HasExited)"
+Test-Equal 'no tick failed in this root either' 'False' "$((Get-SupervisorLog) -match 'tick failed')"
+Remove-Item Env:\VIGIL_TEST_SENDER_BATCH
+
 # A state file another process is reading, as the supervisor does for a
 # moment each tick: the write waits for it rather than being lost, which
 # left a run with no job process to prove and so never stopped.
@@ -293,7 +589,7 @@ if ($script:fail -gt 0) {
 }
 foreach ($p in @($unrelated) + @($holders.Values) + @($samename.Values)) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
 Start-Sleep -Seconds 4
-Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force -LiteralPath $root1, $root -ErrorAction SilentlyContinue
 Write-Host "$($script:pass) passed, $($script:fail) failed"
 if ($script:fail -gt 0) { exit 1 }
 exit 0
