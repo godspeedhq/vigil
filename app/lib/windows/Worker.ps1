@@ -196,6 +196,26 @@ function Get-VigilOwnEventsPath {
     }
 }
 
+# The text of a file of Vigil's own events (4.5): the events, each on a
+# line, carrying the second the file is named by. Where that is not the
+# second they were made in ($Epoch), they are given it: every other file in
+# the spool is named by the second of its events, and so is this one. Two
+# files of one kind then never say two things of one second. They did: a
+# store that keeps one value for a series at one time kept the first, and
+# what the later tick said of that second, a zero that lowers a gauge for
+# one, was lost there (backlog 85).
+function Get-VigilOwnEventsText {
+    param([string]$Path, [long]$Epoch, $Events)
+    $named = [System.IO.Path]::GetFileName($Path) -replace '-.*$', ''
+    $made = "$Epoch "
+    $text = New-Object System.Text.StringBuilder
+    foreach ($line in $Events) {
+        if ($named -cne "$Epoch" -and $line.StartsWith($made, [System.StringComparison]::Ordinal)) { $line = "$named " + $line.Substring($made.Length) }
+        [void]$text.Append($line).Append("`n")
+    }
+    return $text.ToString()
+}
+
 # Seconds in a validated duration (30s, 5m, 2h, 7d).
 function ConvertTo-VigilSeconds {
     param([string]$Duration)

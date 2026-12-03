@@ -456,7 +456,7 @@ EOF
     while [ "$i" -lt "${#_sd_events[@]}" ]; do
         printf '%s\n' "${_sd_events[$i]}"
         i=$((i + 1))
-    done > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
+    done > "$f.tmp.$$" && _vigil_wk_own_stamp "$f.tmp.$$" "$_sd_epoch" && mv -f "$f.tmp.$$" "$f"
 
     if [ -n "$_sd_failed" ]; then
         _vw_reason="delivery failed: $_sd_failed"

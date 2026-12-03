@@ -1442,7 +1442,7 @@ function Invoke-VigilSupervisor {
         # nothing else (VIGIL-009).
         if ($toSend) {
             $own = Get-VigilOwnEventsPath -Dir $incoming -Epoch $sv.Epoch -Name 'vigil_supervisor'
-            try { Write-VigilFileAtomic -Path $own -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
+            try { Write-VigilFileAtomic -Path $own -Text (Get-VigilOwnEventsText -Path $own -Epoch $sv.Epoch -Events $sv.Events) }
             catch { & $log 'WARN' "the supervisor's own events could not be written (a full disk?): $own" }
         }
 
