@@ -887,13 +887,22 @@ function Invoke-VigilFetch {
         }
         # Sources no longer named are forgotten, with their cache: not while
         # a run is in progress, which may be running from it (16.5). A later
-        # fetch forgets them.
+        # fetch forgets them. The cache goes first, and the source's state
+        # only once it is gone, since the state is what makes a later fetch
+        # try again. A cache that cannot be removed now, as when a file of
+        # it is open in another program, is said and fails nothing. Before,
+        # the state went first and the fetch then failed: nothing named the
+        # source any more, and its cache stayed (backlog 85).
         foreach ($p in [System.IO.Directory]::GetFiles((Join-Path $state 'sources'), '*.state')) {
             if (Test-VigilFetchRunning -State $state) { break }
             $name = [System.IO.Path]::GetFileNameWithoutExtension($p)
             if ($name -ceq $csrc -or ($parsed.Sections | Where-Object { $_.Name -ceq "source.$name" })) { continue }
+            try { Remove-VigilTree (Join-Path $cache $name) }
+            catch {
+                & $note "WARN source.${name}: no longer in the configuration, but its cache could not be removed ($(Get-VigilFirstLine $_.Exception.GetBaseException().Message)); the next fetch tries again"
+                continue
+            }
             [System.IO.File]::Delete($p)
-            Remove-VigilTree (Join-Path $cache $name)
         }
         Remove-VigilFetchGarbage -Root $Root -State $state
     }

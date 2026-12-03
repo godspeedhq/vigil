@@ -1046,6 +1046,29 @@ static class Git {
     Test-Equal 'staging: and the entry of that commit, used again, holds the commit alone' 'hello.cmd' (& $entryFiles 'after2')
     Test-Equal 'staging: its job runs' 'after2: succeeded|metric hello 1' (Invoke-Run 'after2')
 
+    # Forgetting a source whose cache cannot be removed (backlog 85). A file
+    # of it open in another program is enough, on Windows. The source's
+    # state was deleted first, and the fetch then failed in the removing:
+    # nothing named the source any more, so no later fetch tried again, and
+    # its cache stayed. The cache goes first now, and the state only once it
+    # is gone: a cache that cannot be removed is said in the fetcher's log,
+    # the fetch succeeds all the same, and the next one tries again.
+    [void](New-Item -ItemType Directory -Force -Path "$root\held")
+    Write-Text "$root\held\held.cmd" "@echo off`necho metric held 1`n"
+    Write-Text $cfg ($keptConfig + "`n[source.held]`ntype = local`npath = held`n`n[job.held]`nsource    = held`nfile      = held.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $heldFile = "$root\cache\held\$(Get-Field "$root\state\sources\held.state" 'entry')\held.cmd"
+    Write-Text $cfg $keptConfig
+    $held = [System.IO.File]::Open($heldFile, 'Open', 'Read', 'None')
+    try { Invoke-FetchOnly } finally { $held.Dispose() }
+    Test-Equal 'forgotten source, a file of its cache held open: the fetch that forgets it succeeds' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'forgotten source, a file of its cache held open: the cache stays, and so does its state' 'True True' "$(Test-Path -LiteralPath $heldFile) $(Test-Path -LiteralPath "$root\state\sources\held.state")"
+    $said = @(Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } |
+            Where-Object { $_ -cmatch ' run WARN source\.held: no longer in the configuration, but its cache could not be removed \(.+\); the next fetch tries again$' })
+    Test-Equal 'forgotten source, a file of its cache held open: the fetcher says so, once, with the reason' '1' "$($said.Count)"
+    Invoke-FetchOnly
+    Test-Equal 'forgotten source, the file let go: the next fetch removes its cache, and then its state' 'succeeded False False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\held") $(Test-Path -LiteralPath "$root\state\sources\held.state")"
+
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"
         Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' -ErrorAction SilentlyContinue |
