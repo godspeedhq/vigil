@@ -1013,6 +1013,39 @@ static class Git {
     Test-Equal 'forgotten git source: the fetch that forgets it succeeds' 'succeeded' (Get-FetchStatus)
     Test-Equal 'forgotten git source: its mirror goes with its cache and its state' 'False False' "$(Test-Path -LiteralPath "$root\cache\gone") $(Test-Path -LiteralPath "$root\state\sources\gone.state")"
 
+    # What a copy that failed left in staging (backlog 85). Every copy is
+    # made in cache\staging\tree, and robocopy and the unpacking of a git
+    # archive both add to what is there. A copy that fails part-way leaves
+    # what it had copied, and the source checked next in the same fetch got
+    # an entry that held those files too: a local one under the digest of
+    # both, a git one under its commit, by which it is trusted from then
+    # on. So the tree is removed before every copy, as fetch.sh does. Here
+    # two sources of one directory cannot be copied whole while a file of
+    # it is held open, and each is followed by a source that can.
+    [void](New-Item -ItemType Directory -Force -Path "$root\part", "$root\beside")
+    Write-Text "$root\part\part.cmd" "@echo off`necho metric part 1`n"
+    Write-Text "$root\part\left.txt" "left`n"
+    Write-Text "$root\beside\beside.cmd" "@echo off`necho metric beside 1`n"
+    $partJob = { param([string]$Source, [string]$File) "[job.$Source]`nsource    = $Source`nfile      = $File`nrun_every = 3650d`n`n" }
+    Write-Text $cfg ($base + "[source.part1]`ntype = local`npath = part`n`n[source.after1]`ntype = local`npath = beside`n`n" +
+        "[source.part2]`ntype = local`npath = part`n`n[source.after2]`ntype = git`nurl  = $url/ops.git`nref  = v1`n`n" +
+        (& $partJob 'part1' 'part.cmd') + (& $partJob 'after1' 'beside.cmd') + (& $partJob 'part2' 'part.cmd') + (& $partJob 'after2' 'checks/hello.cmd'))
+    # The files of the entry a source's state names, by name.
+    $entryFiles = {
+        param([string]$Source)
+        $dir = "$root\cache\$Source\$(Get-Field "$root\state\sources\$Source.state" 'entry')"
+        (@(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object) -join ' ')
+    }
+    $held = [System.IO.File]::Open("$root\part\part.cmd", 'Open', 'Read', 'None')
+    try { Invoke-FetchOnly } finally { $held.Dispose() }
+    Test-Equal 'staging: the copy of each source with a file held open fails' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.part1: cannot copy .*; source\.part2: cannot copy '))
+    Test-Equal 'staging: the local source checked after one holds its own file, and nothing the failed copy left' 'beside.cmd' (& $entryFiles 'after1')
+    Test-Equal 'staging: the git source checked after the other holds its commit, and nothing the failed copy left' 'hello.cmd' (& $entryFiles 'after2')
+    Invoke-FetchOnly
+    Test-Equal 'staging: once the file is let go, the fetch succeeds' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'staging: and the entry of that commit, used again, holds the commit alone' 'hello.cmd' (& $entryFiles 'after2')
+    Test-Equal 'staging: its job runs' 'after2: succeeded|metric hello 1' (Invoke-Run 'after2')
+
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"
         Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' -ErrorAction SilentlyContinue |

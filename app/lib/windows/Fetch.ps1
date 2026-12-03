@@ -466,6 +466,11 @@ function Invoke-VigilFetch {
         }
         $zip = Join-Path $st 'tree.zip'
         $tree = Join-Path $st 'tree'
+        # What a copy that failed earlier in this fetch left there goes
+        # first, as in fetch.sh: unpacking adds to what it finds, and the
+        # entry of this commit would hold those files too, for as long as
+        # the commit is used (backlog 85).
+        Remove-VigilTree $tree
         $x = Invoke-VigilFetchProcess $git @("--git-dir=$mirror", '-c', 'core.autocrlf=false', 'archive', '--format=zip', '-o', $zip, $commit) $S.Secs
         if ($x.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($x.Code -ne 0) { return @{ Why = "cannot unpack ${commit}: $(Get-VigilFirstLine $x.Err)" } }
@@ -493,6 +498,10 @@ function Invoke-VigilFetch {
         if (-not [System.IO.Path]::IsPathRooted($dir)) { $dir = Join-Path $Root $dir }
         if (-not [System.IO.Directory]::Exists($dir)) { return @{ Why = "not a directory: $dir" } }
         $tree = Join-Path $st 'tree'
+        # What a copy that failed earlier in this fetch left there goes
+        # first, as in fetch.sh: robocopy adds to what it finds, and this
+        # source's entry would be of both (backlog 85).
+        Remove-VigilTree $tree
         $r = Invoke-VigilFetchProcess (Join-Path $env:SystemRoot 'System32\robocopy.exe') @($dir, $tree, '/E', '/R:0', '/W:0', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') $S.Secs
         if ($r.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out -Ends)" } }
