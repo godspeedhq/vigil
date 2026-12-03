@@ -45,7 +45,8 @@
     where the entry is a git commit, the digest of a local directory's
     contents, or the digest of a file fetched over https or sftp. Entries
     are assembled under cache\staging\ and renamed into place, so each is
-    complete or absent.
+    complete or absent. Staging is removed when a fetch starts and when it
+    ends, however deep what a failed copy left in it (Remove-VigilTree).
 
     Requires Config.ps1, Validate.ps1, Worker.ps1, Secrets.ps1, Stores.ps1
     and Precheck.ps1.
@@ -229,6 +230,29 @@ function Find-VigilProgram {
     return $null
 }
 
+<#
+    Removes a directory and everything in it, whatever the length of its
+    paths. Windows PowerShell takes a path of more than 260 characters only
+    when it is given as \\?\ (PowerShell 7 takes either), and a tree in the
+    cache can be deeper than that: the copy of a local source with a link
+    that loops is 64 directories deep before Windows refuses the path. Left
+    where it was, cache\staging stopped every later fetch (backlog 83). So a
+    tree the plain path could not remove is removed by its \\?\ one. No link
+    is followed: a copy holds what links point to, never a link.
+#>
+function Remove-VigilTree {
+    param([string]$Path)
+    if (-not [System.IO.Directory]::Exists($Path)) { return }
+    try { [System.IO.Directory]::Delete($Path, $true) }
+    catch {
+        $long = [System.IO.Path]::GetFullPath($Path)
+        if ($long.StartsWith('\\?\', [System.StringComparison]::Ordinal)) { throw }
+        # \\server\share\... is \\?\UNC\server\share\...
+        $long = if ($long.StartsWith('\\', [System.StringComparison]::Ordinal)) { '\\?\UNC\' + $long.Substring(2) } else { '\\?\' + $long }
+        if ([System.IO.Directory]::Exists($long)) { [System.IO.Directory]::Delete($long, $true) }
+    }
+}
+
 # A source's settings from a parsed configuration.
 function Get-VigilFetchSource {
     param($Parsed, [string]$Name)
@@ -287,7 +311,8 @@ function Invoke-VigilFetch {
         Events = New-Object 'System.Collections.Generic.List[string]'
         Synced = @{}; Tags = ''
     }
-    if ([System.IO.Directory]::Exists($st)) { [System.IO.Directory]::Delete($st, $true) }
+    # What a fetch that was stopped left in staging goes first, however deep.
+    Remove-VigilTree $st
     [void](New-Item -ItemType Directory -Force -Path $st, $configs, (Join-Path $state 'sources'))
     $localPath = Join-Path $Root 'config\vigil.config'
     $local = Get-VigilFileSha $localPath
@@ -346,7 +371,7 @@ function Invoke-VigilFetch {
     $place = {
         param([string]$Staged, [string]$Name, [string]$Entry)
         $dest = Join-Path $cache "$Name\$Entry"
-        if ([System.IO.Directory]::Exists($dest)) { [System.IO.Directory]::Delete($Staged, $true); return }
+        if ([System.IO.Directory]::Exists($dest)) { Remove-VigilTree $Staged; return }
         [void](New-Item -ItemType Directory -Force -Path (Join-Path $cache $Name))
         try { [System.IO.Directory]::Move($Staged, $dest) }
         catch { if (-not [System.IO.Directory]::Exists($dest)) { throw } }
@@ -422,6 +447,12 @@ function Invoke-VigilFetch {
 
     # local: a copy of the directory, so a job never runs a file from a
     # share that may change under it. The entry is named by its contents.
+    # robocopy copies what a link points to, as cp -RL does in fetch.sh. A
+    # link that points nowhere fails the copy. One that leads back into its
+    # own tree is followed until Windows refuses to resolve the path, 64
+    # directories down, and fails it too: robocopy finds no loop itself.
+    # What it had copied by then stays in staging, which is removed however
+    # deep it is (Remove-VigilTree).
     $syncLocal = {
         param($S)
         $dir = $S.Path.Replace('/', '\')
@@ -813,8 +844,7 @@ function Invoke-VigilFetch {
             $name = [System.IO.Path]::GetFileNameWithoutExtension($p)
             if ($name -ceq $csrc -or ($parsed.Sections | Where-Object { $_.Name -ceq "source.$name" })) { continue }
             [System.IO.File]::Delete($p)
-            $d = Join-Path $cache $name
-            if ([System.IO.Directory]::Exists($d)) { [System.IO.Directory]::Delete($d, $true) }
+            Remove-VigilTree (Join-Path $cache $name)
         }
         Remove-VigilFetchGarbage -Root $Root -State $state
     }
@@ -827,7 +857,7 @@ function Invoke-VigilFetch {
         [void](New-Item -ItemType Directory -Force -Path $in)
         Write-VigilFileAtomic -Path (Join-Path $in "$($f.Now)-vigil_fetch.events") -Text (($f.Events | ForEach-Object { "$_`n" }) -join '')
     }
-    if ([System.IO.Directory]::Exists($st)) { [System.IO.Directory]::Delete($st, $true) }
+    Remove-VigilTree $st
     if ($f.Failed) { return @{ Ok = $false; Reason = $f.Failed } }
     return @{ Ok = $true; Reason = '' }
 }
@@ -876,7 +906,7 @@ function Remove-VigilFetchGarbage {
             foreach ($d in [System.IO.Directory]::GetFileSystemEntries($s)) {
                 $e = [System.IO.Path]::GetFileName($d)
                 if ($e -ceq 'repo.git' -or $keep.Contains("$name\$e")) { continue }
-                try { if ([System.IO.Directory]::Exists($d)) { [System.IO.Directory]::Delete($d, $true) } else { [System.IO.File]::Delete($d) } } catch { }
+                try { if ([System.IO.Directory]::Exists($d)) { Remove-VigilTree $d } else { [System.IO.File]::Delete($d) } } catch { }
             }
         }
     }

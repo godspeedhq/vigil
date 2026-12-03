@@ -804,9 +804,7 @@ static class Git {
         Test-Equal 'moved link: a new revision' 'True' ([string]((Get-Revision) -cne $lrev))
         Test-Equal 'moved link: what it now points to runs' 'rel: succeeded|metric release 2' (Invoke-Run 'rel')
         # A link that points nowhere: the copy fails and names the link, and
-        # the last verified copy stays in use. (A loop of links is not tried
-        # here: robocopy follows one until Windows refuses the path, or the
-        # source's timeout.)
+        # the last verified copy stays in use.
         $lrev = Get-Revision
         [void](New-Item -ItemType Directory -Force -Path "$root\outside\nothing")
         [void](New-TestLink "$root\links\dangling" "$root\outside\nothing" -Directory)
@@ -816,6 +814,29 @@ static class Git {
         Test-Equal 'dangling link: the fetch fails, and names it' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*links\\dangling'))
         Test-Equal 'dangling link: revision unchanged' $lrev (Get-Revision)
         [System.IO.Directory]::Delete("$root\links\dangling", $false)
+        # A link that leads back into its own tree (v1\up is the source
+        # itself, as ln -s .. makes it in fetch.sh). robocopy follows it
+        # until Windows refuses to resolve the path, 64 directories down:
+        # the copy fails, and the last verified copy stays in use. What was
+        # copied by then is deeper than the 260 characters Windows
+        # PowerShell takes in a path, and is removed all the same: left in
+        # cache\staging, it stopped every later fetch, the loop long gone
+        # (backlog 83). It is looked for by a \\?\ path, which both
+        # editions take whatever its length.
+        [void](New-TestLink "$root\links\v1\up" "$root\links" -Directory)
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'link loop: the fetch fails, in the copy' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.links: cannot copy .*\\links: '))
+        Test-Equal 'link loop: revision unchanged' $lrev (Get-Revision)
+        Test-Equal 'link loop: the last verified copy still runs' 'rel: succeeded|metric release 2' (Invoke-Run 'rel')
+        Test-Equal 'link loop: what was copied of it is not left in the cache' 'False' ([string][System.IO.Directory]::Exists("\\?\$root\cache\staging"))
+        [System.IO.Directory]::Delete("$root\links\v1\up", $false)
+        # The loop gone, the next fetch is like any other.
+        Write-Text "$root\links\v2\rel.cmd" "@echo off`necho metric release 3`n"
+        Start-Sleep -Seconds 1
+        Invoke-FetchOnly
+        Test-Equal 'link loop: once it is gone, the next fetch succeeds' 'succeeded' (Get-FetchStatus)
+        Test-Equal 'link loop: and what changed meanwhile runs' 'rel: succeeded|metric release 3' (Invoke-Run 'rel')
         # A source that is itself a link to a directory is copied the same way.
         Write-Text "$root\links\more.txt" "more`n"
         [void](New-TestLink "$root\linked-source" "$root\links" -Directory)
@@ -867,7 +888,16 @@ finally {
     foreach ($p in @($mock, $sshd, $sup, $run)) { if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } } }
     Remove-Item Env:\VIGIL_IT_TOKEN -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
+    # A link a failed check left goes first, itself and not what it points
+    # to: Windows PowerShell follows one when it removes a tree. Then the
+    # root, by a \\?\ path where the plain one did not remove it all: what a
+    # link loop leaves in the cache is deeper than Windows PowerShell's 260
+    # characters.
+    foreach ($l in @("$root\links\v1\up", "$root\links\dangling", "$root\links\current", "$root\linked-source")) {
+        try { [System.IO.Directory]::Delete($l, $false) } catch { }
+    }
     Remove-Item -Recurse -Force -LiteralPath $root -ErrorAction SilentlyContinue
+    if ([System.IO.Directory]::Exists($root)) { try { [System.IO.Directory]::Delete("\\?\$root", $true) } catch { } }
 }
 
 Write-Host "$($script:pass) passed, $($script:fail) failed"
