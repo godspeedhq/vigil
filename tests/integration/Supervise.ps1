@@ -972,14 +972,15 @@ Write-Host 'A file of its own that the supervisor cannot write: the tick goes on
 # cannot be written, nor jobs.log, nor the supervisor's own events. The
 # jobs before and after it are started all the same, and the run of the
 # last, started by hand so that there is one run of it, is still stopped
-# at its max_runtime. The tick was one try: the first write that threw
-# ended it there.
+# at its max_runtime. (Its schedule never comes due: with run_every = 1h a
+# slot did, when the suite ran across the top of an hour.) The tick was one
+# try: the first write that threw ended it there.
 New-VRoot 'writes' '1s'
 Set-VScript 'ok.cmd' @('exit /b 0')
 Set-VLoop 'long'
 Add-VConfig "`n[backend.file]`npath = metrics\vigil.prom`n"
 foreach ($j in 'first', 'a', 'last') { Add-VConfig "`n[job.$j]`nfile = scripts\ok.cmd`nrun_every = 5s`n" }
-Add-VConfig "`n[job.long]`nfile = scripts\long.cmd`nrun_every = 1h`nmax_runtime = 2s`n"
+Add-VConfig "`n[job.long]`nfile = scripts\long.cmd`nrun_every = 3650d`nmax_runtime = 2s`n"
 $vstarted = { param([string]$Job) Get-VCount "job ${Job}: run .* started" }
 Invoke-TickUntil { (& $vstarted 'first') -ge 1 -and (& $vstarted 'a') -ge 1 -and (& $vstarted 'last') -ge 1 } 60
 Wait-Until { (Get-VLocks 'a.*') -eq 0 } 120

@@ -795,8 +795,10 @@ check 'a cursor that cannot be written: it is said' yes "$([ "$(vsaid 'job a: it
 check 'and nothing is started for the slot, at that tick or the next' "$n_a" "$(vstarted a)"
 check 'the job before it in the configuration is started all the same' yes "$([ "$(vstarted first)" -gt "$n_first" ] && echo yes || echo no)"
 check 'and the job after it' yes "$([ "$(vstarted last)" -gt "$n_last" ] && echo yes || echo no)"
-i=0; while [ "$(vstatus long)" = running ] && [ "$i" -lt 20 ]; do sleep 1; vtick; i=$((i + 1)); done
-check 'a run past its max_runtime is stopped all the same' timed_out "$(vstatus long)"
+# The status that ends the wait is the one checked: read again, it could be
+# that of the job's next run, which its schedule starts five seconds on.
+i=0; st=$(vstatus long); while [ "$st" = running ] && [ "$i" -lt 20 ]; do sleep 1; vtick; i=$((i + 1)); st=$(vstatus long); done
+check 'a run past its max_runtime is stopped all the same' timed_out "$st"
 check 'jobs.log cannot be written: it is said' yes "$([ "$(vsaid 'jobs.log could not be written')" -ge 1 ] && echo yes || echo no)"
 check 'and the last one written stays' "$line0" "$(head -n 1 "$vjobs")"
 check "the supervisor's own events cannot be written: it is said" yes "$([ "$(vsaid "the supervisor's own events could not be written")" -ge 1 ] && echo yes || echo no)"

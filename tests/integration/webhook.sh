@@ -117,6 +117,10 @@ check "mock started" yes "$([ -n "$port" ] && echo yes || echo no)"
 # The URL from the environment, as a chat tool's would be: it holds its secret.
 export VIGIL_IT_WEBHOOK="http://127.0.0.1:$port/hook" VIGIL_IT_HOOK_TOKEN="hook-it-token-$$"
 printf 'exit "$(cat "$1")"\n' > "$root/scripts/rc.sh"
+# The jobs are run by hand, never by their schedule: with run_every = 1h a
+# slot came due when the suite ran across the top of an hour, the tick ran
+# the job itself, with no exit code to read yet, and its "first run" was
+# no longer the first.
 cat > "$root/config/vigil.config" <<EOF
 [vigil]
 instance = wh
@@ -140,12 +144,12 @@ command = /bin/sh
 [job.flaky]
 file      = scripts/rc.sh
 arg       = $root/rc.flaky
-run_every = 1h
+run_every = 3650d
 
 [job.newbad]
 file      = scripts/rc.sh
 arg       = $root/rc.newbad
-run_every = 1h
+run_every = 3650d
 EOF
 
 echo '== the configuration'
