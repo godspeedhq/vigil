@@ -1118,7 +1118,7 @@ function Invoke-VigilWorker {
             # Not written, the job is still waited for, as worker.sh waits.
             try { Write-VigilStateFile -Path $statePath -Fields $state; $stateWritten = $true } catch { }
             $p.WaitForExit()
-            # The run ends when the job's own process does (10.1), as on Linux
+            # The run ends when the job's own process does (4.3), as on Linux
             # and macOS: its time is taken here.
             $ended = Get-VigilNow
             try { $jobCpu = $p.TotalProcessorTime.TotalSeconds } catch { }
