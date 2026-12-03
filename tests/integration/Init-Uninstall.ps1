@@ -154,6 +154,22 @@ for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath (Join-Path $r 'app')); $i++)
 Test-Equal 'keeps config, scripts and packs' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 Test-Equal 'keeps the configuration itself' 'True' "$(Test-Path -LiteralPath (Join-Path $r 'config\vigil.config'))"
 
+# The scripts uninstall says it will remove, or keep, are counted wherever
+# they are (18.8; backlog 85). Windows PowerShell lists a tree by a plain
+# path without what is in a folder past 260 characters, and counted one
+# script here where there are two. Without --yes and away from a console,
+# uninstall lists what it would remove, and removes nothing.
+$r = Join-Path $work 'count'
+New-Root $r
+$far = "$r\scripts\" + ((('d' * 50) + '\') * 5)
+[void][System.IO.Directory]::CreateDirectory("\\?\$far")
+[System.IO.File]::WriteAllText((Join-Path $r 'scripts\a.ps1'), 'x')
+[System.IO.File]::WriteAllText("\\?\${far}far.ps1", 'x')
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall counts a script too far down for a plain path' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, including config and scripts (2 scripts)")"
+[void](Invoke-Vigil $r @('uninstall', '--keep-config'))
+Test-Equal 'and with --keep-config, among those it keeps' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (2 scripts kept)")"
+
 # A tree too deep for a plain path, as a fetch that is killed while it copies
 # a link that loops leaves one in cache\staging (16.5; backlog 84). Windows
 # PowerShell's Remove-Item removes nothing past 260 characters, and cmd's

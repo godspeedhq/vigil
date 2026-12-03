@@ -545,7 +545,10 @@ function Invoke-VigilUninstall {
             if ($v -and @($v.Split(';') | Where-Object { & $ours $_ }).Count -gt 0) { $scope }
         })
     $scripts = Join-Path $Root 'scripts'
-    $n = if ([System.IO.Directory]::Exists($scripts)) { @([System.IO.Directory]::GetFiles($scripts, '*', 'AllDirectories')).Count } else { 0 }
+    # Counted by its \\?\ path, as the fetcher lists a copy (Fetch.ps1): by
+    # a plain one Windows PowerShell leaves out the scripts of a folder past
+    # 260 characters, and says nothing (backlog 85).
+    $n = if ([System.IO.Directory]::Exists($scripts)) { @([System.IO.Directory]::GetFiles((ConvertTo-VigilLongPath $scripts), '*', 'AllDirectories')).Count } else { 0 }
 
     Write-Output 'vigil uninstall will remove:'
     if ($found.Mode) { Write-Output "  the Vigil $(if ($found.Mode -ceq 'system') { 'service' } else { 'Run entry' }) ($($found.Mode) mode)" }
