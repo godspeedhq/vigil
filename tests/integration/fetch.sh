@@ -655,6 +655,8 @@ told_config() {
 }
 : > "$root/told.args"
 told_config > "$root/config/vigil.config"
+# The source is looked at again now, whenever it was last: its state goes.
+rm -f "$root/state/sources/lib.state"
 fetch
 tsha=$(sed -n 's/^config *= *//p' "$root/state/config.active")
 tstored=$root/state/configs/$tsha.config
@@ -701,7 +703,10 @@ check "damaged after load: a fetch is made at once" yes "$([ "$(fetches)" -gt "$
 check "damaged after load: which writes the copy again" "$tsha" "$(sha256_of < "$tstored")"
 check "damaged after load: and the supervisor loads it again" "$((l + 1))" "$(loaded)"
 n=$(told often)
-i=0; while [ "$(told often)" -le "$n" ] && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+# A run launched in the tick before the damage was seen has a worker that
+# would not start: its launch is abandoned after the launch grace, thirty
+# seconds, and the job runs at the slot after.
+i=0; while [ "$(told often)" -le "$n" ] && [ "$i" -lt 150 ]; do sleep 0.5; i=$((i + 1)); done
 check "damaged after load: its job runs again, with its argument" yes "$([ "$(told often)" -gt "$n" ] && echo yes || echo no)"
 kill -TERM "$sup_pid" 2>/dev/null
 wait "$sup_pid" 2>/dev/null

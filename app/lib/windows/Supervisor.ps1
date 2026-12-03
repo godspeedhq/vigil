@@ -921,12 +921,16 @@ function Invoke-VigilSupervisor {
         }
         $held = $false
         if ($hold) {
-            if ($c -cne 'alive' -and $c -cne 'launching') {
-                [void](& $recWrite $Job $rec.RunId $c $rec.Reason 'manual' $rec)
+            # The run the job is held for is the one just accounted for, or
+            # one that was set aside and has been concluded (11.4): that one
+            # keeps how it ended, whatever the job's latest run is doing.
+            $how = if ($rec.RunId -ceq $rid) { $c } else { $rec.Conclusion }
+            if ($how -cne 'alive' -and $how -cne 'launching') {
+                [void](& $recWrite $Job $rec.RunId $how $rec.Reason 'manual' $rec)
                 $held = $true
             }
             $active = 'running'
-            $sv.Uncertain.Add("${Job}: run $($rec.RunId) $c; held until vigil resolve (on_uncertain = manual)")
+            $sv.Uncertain.Add("${Job}: run $($rec.RunId) $how; held until vigil resolve (on_uncertain = manual)")
             & $event $Job 'uncertain' '1' 'gauge'
         }
         return @{ Active = $active; State = $st; Held = $held }

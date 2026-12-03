@@ -1171,8 +1171,9 @@ Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
 Write-Host 'A reader of the lock file is not another supervisor (backlog 83)'
 # On Linux and macOS a supervisor that started took a program reading
 # state\supervisor.lock for another supervisor, and exited (12.4). Windows
-# was not affected: the lock is opened so that others may read it and
-# nobody else may write it. The same checks here, so that it stays so.
+# was not affected: the lock is opened for writing and shared for reading,
+# so a reader that lets others write, as a scanner does, is no obstacle.
+# The same checks here, so that it stays so.
 New-VRoot 'reader' '1s'
 [void](Invoke-Once)
 $xlock = Join-Path $root 'state\supervisor.lock'

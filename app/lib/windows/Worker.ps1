@@ -1060,12 +1060,20 @@ function Invoke-VigilWorker {
     # finds the run before it there.
     $stateTaken = $false
     if ($stateWritten) {
-        try {
-            foreach ($l in [System.IO.File]::ReadAllLines($statePath)) {
-                if ($l -cmatch '^run_id += (.*)$') { $stateTaken = $Matches[1].Trim() -cne $RunId -and $Matches[1].Trim() -cne '' }
+        # A later run's worker may be replacing the file at this moment:
+        # looked at again, for half a second at most, before it is taken for
+        # a file that cannot be read.
+        for ($look = 0; $look -lt 10; $look++) {
+            try {
+                foreach ($l in [System.IO.File]::ReadAllLines($statePath)) {
+                    if ($l -cmatch '^run_id += (.*)$') { $stateTaken = $Matches[1].Trim() -cne $RunId -and $Matches[1].Trim() -cne '' }
+                }
+                break
             }
+            catch [System.IO.FileNotFoundException] { break }
+            catch [System.IO.IOException] { Start-Sleep -Milliseconds 50 }
+            catch { break }
         }
-        catch { $stateTaken = $false }
     }
     if (-not $stateTaken) { try { Write-VigilStateFile -Path $statePath -Fields $state } catch { $stateLost = $true } }
     Invoke-VigilFault 'worker.after_state'

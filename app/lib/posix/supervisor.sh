@@ -421,7 +421,7 @@ _vigil_sup_record() {
 # is held (on_uncertain wait or manual); else - (none, or replace).
 # _su_heldrun is set when the job is held (11.4).
 _vigil_sup_account() {
-    local job=$1 f rid='' launch='' token='' lstate=none tstate=none boot=same epoch lboot proc=- aside='' recorded=1
+    local job=$1 f rid='' launch='' token='' lstate=none tstate=none boot=same epoch lboot proc=- aside='' recorded=1 held
     _su_active=-
     _su_heldrun=
     for f in "$_su_statedir/locks/$job".*.launch; do [ -e "$f" ] && { launch=$f; break; }; done
@@ -637,15 +637,20 @@ _vigil_sup_account() {
             ;;
     esac
     if [ "$hold" -eq 1 ]; then
-        case $VIGIL_RECOVERY in
+        # The run the job is held for is the one just accounted for, or one
+        # that was set aside and has been concluded (11.4): that one keeps
+        # how it ended, whatever the job's latest run is doing.
+        held=$VIGIL_RECOVERY
+        [ "$_rr_run_id" = "$rid" ] || held=$_rr_conclusion
+        case $held in
             alive | launching) ;;
             *)
-                _vigil_sup_rec_write "$job" "$_rr_run_id" "$VIGIL_RECOVERY" "$_rr_reason" manual
+                _vigil_sup_rec_write "$job" "$_rr_run_id" "$held" "$_rr_reason" manual
                 _su_heldrun=manual
                 ;;
         esac
         _su_active=running
-        _su_uncertain="$_su_uncertain$job: run $_rr_run_id $VIGIL_RECOVERY; held until vigil resolve (on_uncertain = manual)"$'\n'
+        _su_uncertain="$_su_uncertain$job: run $_rr_run_id $held; held until vigil resolve (on_uncertain = manual)"$'\n'
         _vigil_sup_event "$job" uncertain 1 gauge
     fi
 }

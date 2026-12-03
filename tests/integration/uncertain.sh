@@ -236,8 +236,9 @@ root=$root1.2
 export VIGIL_TEST_SENDER_BATCH=0
 mkdir -p "$root/config" "$root/scripts" "$root/state/jobs" "$root/state/locks"
 printf 'sleep 1\n' > "$root/scripts/quick.sh"
-# g's script: its first run takes twelve seconds, and the ones after it one.
-printf 'if [ -e "%s/g.first" ]; then sleep 1; exit 0; fi\n: > "%s/g.first"\nsleep 12\necho "metric first 1"\n' "$root" "$root" > "$root/scripts/first.sh"
+# g's script: its first run takes half a minute, and the ones after it a
+# second. Long enough for a slow machine to tick twice while it runs.
+printf 'if [ -e "%s/g.first" ]; then sleep 1; exit 0; fi\n: > "%s/g.first"\nsleep 30\necho "metric first 1"\n' "$root" "$root" > "$root/scripts/first.sh"
 cat > "$root/config/vigil.config" <<'EOF'
 [scheduler]
 tick = 1s
@@ -439,7 +440,7 @@ sed '/^\[job\.l\]$/,/^$/ s/^on_uncertain = replace$/on_uncertain = manual/' "$ro
 tick
 check "l: manual since: concluded when it is over" 1 "$(logs | grep -c "job l: uncertain run $l3 is over (crashed); the job is held until vigil resolve (on_uncertain = manual)")"
 check "l: its record is a manual one now" "$l3 manual" "$(state_value "$root/state/recovery/l.recovery" run_id) $(state_value "$root/state/recovery/l.recovery" policy)"
-check "l: listed as held until resolved" yes "$(section UNCERTAIN | grep "  l: run $l3 .*; held until vigil resolve (on_uncertain = manual)" > /dev/null && echo yes || echo no)"
+check "l: listed as held until resolved, with how it ended" yes "$(section UNCERTAIN | grep "  l: run $l3 crashed; held until vigil resolve (on_uncertain = manual)" > /dev/null && echo yes || echo no)"
 check "l: resolve releases it" 0 "$(vigil resolve l > /dev/null 2>&1; echo $?)"
 tick
 check "l: released after resolve" "" "$(ls "$root/state/recovery" | grep '^l\.')"
@@ -450,7 +451,7 @@ check "l: released after resolve" "" "$(ls "$root/state/recovery" | grep '^l\.')
 # its outcome is in its events and its log. Its token going tells the
 # supervisor it ended, and nothing is counted crashed.
 i=0
-while [ -e "$root/state/locks/g.$g1.token" ] && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+while [ -e "$root/state/locks/g.$g1.token" ] && [ "$i" -lt 180 ]; do sleep 0.5; i=$((i + 1)); done
 tick
 glog() { cat "$root/logs/jobs/g/"*.log 2>/dev/null; }
 check "g: a real run was taken for uncertain" 1 "$(logs | grep -c "job g: run $g1 is uncertain")"

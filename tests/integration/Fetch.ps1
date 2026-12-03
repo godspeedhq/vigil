@@ -676,6 +676,9 @@ static class Git {
     $toldConfig = $keptConfig + "`n[job.told]`nsource    = lib`nfile      = told.cmd`narg       = whole`nrun_every = 3650d`n" +
         "`n[job.often]`nsource    = lib`nfile      = told.cmd`narg       = often`nrun_every = 2s`n"
     Write-Text $cfg $toldConfig
+    # The source is looked at again now, whenever it was last: its state
+    # goes. (A fetch may have looked at it a moment ago, before told.cmd.)
+    Remove-Item -LiteralPath "$root\state\sources\lib.state" -ErrorAction SilentlyContinue
     Invoke-Fetch
     $tsha = Get-Field $activeFile 'config'
     $tstored = "$root\state\configs\$tsha.config"
@@ -730,7 +733,10 @@ static class Git {
     Test-Equal 'damaged after load: which writes the copy again' $tsha (Get-Sha $tstored)
     Test-Equal 'damaged after load: and the supervisor loads it again' ([string]($l + 1)) ([string](& $loaded))
     $n = & $told 'often'
-    for ($i = 0; $i -lt 120 -and (& $told 'often') -le $n; $i++) { Start-Sleep -Milliseconds 500 }
+    # A run launched in the tick before the damage was seen has a worker
+    # that would not start: its launch is abandoned after the launch grace,
+    # thirty seconds, and the job runs at the slot after.
+    for ($i = 0; $i -lt 180 -and (& $told 'often') -le $n; $i++) { Start-Sleep -Milliseconds 500 }
     Test-Equal 'damaged after load: its job runs again, with its argument' 'True' ([string]((& $told 'often') -gt $n))
     Stop-Supervisor $sup
     $sup = $null

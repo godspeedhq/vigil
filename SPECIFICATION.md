@@ -1262,7 +1262,7 @@ Field rules:
 
 The supervisor holds `state/supervisor.lock` open for its whole life, the same way a worker holds its run token (§11.2), and records its PID in it, and on Linux and macOS its start time too. At startup it refuses to run if another live supervisor holds the lock. A lock file that exists but is not held is stale and is taken over.
 
-The lock is held by a process that has it open for writing, as a supervisor does. A program that only reads the file is not a supervisor, and does not stop one starting: an indexer, a backup, a virus scanner. (On macOS, Spotlight opens the file for a moment each time it is written; under a folder it indexes, a supervisor that started at that moment used to give way to it.) How a file is open is read from `/proc/<pid>/fdinfo` on Linux and from `lsof -F a` on macOS. On Windows the lock is opened so that others may read it and nobody else may write it, which is the same rule.
+The lock is held by a process that has it open for writing, as a supervisor does. A program that only reads the file is not a supervisor, and does not stop one starting: an indexer, a backup, a virus scanner. (On macOS, Spotlight opens the file for a moment each time it is written; under a folder it indexes, a supervisor that started at that moment used to give way to it.) How a file is open is read from `/proc/<pid>/fdinfo` on Linux and from `lsof -F a` on macOS. On Windows the lock is opened for writing and shared for reading, so a second supervisor cannot open it, and a reader that lets others write, as a scanner or an indexer does, does not stop a supervisor starting. One that does not let others write does, for as long as it has the file open.
 
 ---
 

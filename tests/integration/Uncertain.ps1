@@ -533,7 +533,7 @@ Set-ReplacedRecord 'l' $l3
 Invoke-TickAlone
 Test-Equal 'l: manual since: concluded when it is over' '1' "$(Get-LogCount "job l: uncertain run $l3 is over \(crashed\); the job is held until vigil resolve \(on_uncertain = manual\)")"
 Test-Equal 'l: its record is a manual one now' "$l3 manual" "$(Get-StateValue (Join-Path $recovery 'l.recovery') 'run_id') $(Get-StateValue (Join-Path $recovery 'l.recovery') 'policy')"
-Test-Equal 'l: listed as held until resolved' 'True' "$((Get-Section 'UNCERTAIN') -match "  l: run $l3 .*; held until vigil resolve \(on_uncertain = manual\)")"
+Test-Equal 'l: listed as held until resolved, with how it ended' 'True' "$((Get-Section 'UNCERTAIN') -match "  l: run $l3 crashed; held until vigil resolve \(on_uncertain = manual\)")"
 & $shell -NoProfile -ExecutionPolicy Bypass -File $vigil -Root $root resolve l *> $null
 Test-Equal 'l: resolve releases it' '0' "$LASTEXITCODE"
 Invoke-TickAlone
