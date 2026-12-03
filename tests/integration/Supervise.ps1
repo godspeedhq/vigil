@@ -756,7 +756,10 @@ Wait-Until { (Get-VCount 'job b: could not be launched') -ge 2 } 300
 Test-Equal 'the job whose launch throws is said, each time' 'True' ([string]((Get-VCount 'job b: could not be launched') -ge 2))
 Test-Equal 'the job started before it is started once, not again every tick' '1' ([string](Get-VCount 'job a: run .* started'))
 # Its worker may still be starting: the token is its claim of the launch.
+# The launch record goes a moment after the token is there: it is deleted
+# while it is still held (11.2), and Windows lists it until it is let go.
 Wait-Until { (Get-VLocks 'a.*.token') -ge 1 } 240
+Wait-Until { (Get-VLocks 'a.*.launch') -eq 0 } 20
 Test-Equal 'one worker, one token' '1 0' "$(Get-VLocks 'a.*.token') $(Get-VLocks 'a.*.launch')"
 Test-Equal 'and the tick did not fail for it' '0' ([string](Get-VCount 'tick failed'))
 Stop-VLoop 'a'
@@ -942,8 +945,18 @@ Wait-VSender
 # written, and for how long. Precheck refuses it, and none runs here.
 $vfail = "$mainRoot.fail"
 $env:VIGIL_TEST_WRITE_FAIL = $vfail
-function Set-VRefused { param([string[]]$Patterns) [System.IO.File]::WriteAllLines($vfail, $Patterns) }
-function Clear-VRefused { [System.IO.File]::WriteAllText($vfail, '') }
+# Vigil reads this file at every write it makes (22.4.10): one of its
+# processes may have it open at this instant, and Windows then refuses to
+# write it. Tried again, for two seconds.
+function Write-VRefused {
+    param([string]$Text)
+    for ($try = 1; ; $try++) {
+        try { [System.IO.File]::WriteAllText($vfail, $Text); return }
+        catch [System.IO.IOException] { if ($try -ge 40) { throw }; Start-Sleep -Milliseconds 50 }
+    }
+}
+function Set-VRefused { param([string[]]$Patterns) Write-VRefused (($Patterns -join "`r`n") + "`r`n") }
+function Clear-VRefused { Write-VRefused '' }
 function Get-VEvents { param([string]$Job) @(Get-ChildItem -LiteralPath (& $vin) -Filter "*-$Job-*.events" -ErrorAction SilentlyContinue).Count }
 function Get-VJobsLog { $f = Join-Path $root 'logs\supervisor\jobs.log'; if (Test-Path -LiteralPath $f) { Read-Shared $f } else { '' } }
 # vigil run with a crash point (22.4.1): its worker dies there.
