@@ -1170,13 +1170,17 @@ static class Git {
     $held = [System.IO.File]::Open("$root\cache\thrown\$(Get-Field $thrownState 'entry')\thrown.cmd", 'Open', 'Read', 'None')
     try {
         Invoke-FetchOnly
-        Test-Equal 'a fetcher that throws: the fetch fails, and says what was thrown' 'failed True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^fetch error: .*thrown\.cmd')"
+        # What cannot be read fails its source now, with what Windows said,
+        # and the fetch goes on: it ended the fetcher, for every source
+        # (backlog 86).
+        Test-Equal 'a cached script that cannot be read: its source fails, with what Windows said of the file' 'failed True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^source\.thrown: thrown\.cmd: .*thrown\.cmd')"
         Test-Equal 'a fetcher that throws: it leaves fetch.next all the same' 'True' ([string](Test-Path -LiteralPath $fetchNext))
         Test-Equal 'a fetcher that throws: with the time a failed fetch leaves, its source''s next check' "$([long](Get-Field $thrownState 'checked_epoch') + 420)" (Get-Field $fetchNext 'next_epoch')
         Test-Equal 'a fetcher that throws: and the local file it read' (Get-Sha $cfg) (Get-Field $fetchNext 'local')
         Invoke-Tick
         Invoke-Tick
         Test-Equal 'a fetcher that throws: the ticks that follow start no fetch before then' "$($n + 1)" "$(Get-Fetches)"
+        Test-Equal 'a cached script that cannot be read: and the failure is counted, by its source' 'True' "$([System.IO.File]::ReadAllText((Join-Path $root 'metrics\vigil.prom')) -cmatch 'vigil_source_failures_total\{[^}]*source="thrown"')"
     }
     finally { $held.Dispose() }
     $rid = '20260101T000000Z-1-thrown'
@@ -1186,6 +1190,9 @@ static class Git {
     $after = { param([string]$Key) [long](Get-Field $fetchState $Key) + 300 }
     $next = [long]$(if (Test-Path -LiteralPath $fetchNext) { Get-Field $fetchNext 'next_epoch' } else { 0 })
     Test-Equal 'a fetcher that throws before it looks at a source: fetch.next all the same, five minutes on' 'failed True True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^fetch error: ') $($next -ge (& $after 'started_epoch') -and $next -le (& $after 'ended_epoch'))"
+    # What the system said, without PowerShell's wrapper around it (backlog
+    # 86): it said 'Exception calling "ReadAllLines" with "1" argument(s)'.
+    Test-Equal 'a fetcher that throws: its reason is what Windows said, without the wrapper' 'False' "$((Get-FetchReason).Contains('Exception calling'))"
     Invoke-FetchOnly
     Test-Equal 'a fetcher that throws: once nothing is held, the next fetch succeeds, with nothing left in staging' 'succeeded False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\staging")"
 
@@ -1292,6 +1299,20 @@ static class Git {
     Invoke-Tick
     $jl = Get-JobsLog
     Test-Equal 'local again, then a source that cannot be reached: the local configuration stays in force, not the one last fetched' 'True False' "$($jl.Contains('  waiting for the first fetch: the last valid configuration stays active')) $($jl.Contains("revision $lrev"))"
+
+    # A configuration file from a source more than 260 characters down in
+    # the cache (backlog 86). Windows PowerShell looked for it by a plain
+    # path and said "not found", where PowerShell 7 fetched and activated
+    # it. Nothing is started from that file: both read it at any length.
+    $deepDir = 'cfg\' + ((('d' * 50) + '\') * 5)
+    [void][System.IO.Directory]::CreateDirectory("\\?\$root\deep\$deepDir")
+    [System.IO.File]::WriteAllText("\\?\$root\deep\${deepDir}vigil.config", ($base + "[job.plain]`nfile      = scripts\plain.cmd`nrun_every = 3650d`n").Replace("`r`n", "`n"))
+    Write-Text $cfg "[vigil]`nconfig_source = deep`nconfig_file   = $(($deepDir + 'vigil.config').Replace('\', '/'))`n`n[source.deep]`ntype = local`npath = deep`n"
+    Invoke-Fetch
+    $deepEntry = Get-Field "$root\state\sources\deep.state" 'entry'
+    $deepLength = "$root\cache\deep\$deepEntry\${deepDir}vigil.config".Length
+    Test-Equal 'deep configuration: more than 260 characters down in the cache, it is fetched and activated' 'succeeded True True' "$(Get-FetchStatus) $($deepLength -gt 260) $((Get-Field $activeFile 'origin').StartsWith('source.deep '))"
+    Test-Equal 'deep configuration: and its job runs' 'plain: succeeded|metric plain 1' (Invoke-Run 'plain')
 
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"

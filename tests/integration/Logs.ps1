@@ -225,6 +225,15 @@ forward_output = false
     Test-Equal 'but the job''s run lines go' 'True' ([string]$sent.Contains('\"key\":\"job\",\"value\":{\"stringValue\":\"quiet\"}'))
     Test-Equal 'local logs untouched' 'True' ([string][System.IO.File]::ReadAllText((Get-JobLog 'quiet')).Contains('private output of quiet'))
     Test-Equal 'a checkpoint per file' 'True' ([string][bool](Get-Checkpoint))
+    # The forwarder's own count reaches the metrics by a sender after it.
+    # Once in the checks it was not there after the two ticks above, and
+    # never again in 108 rounds (backlog 86): a count lost would never be
+    # there; one a sender started just before the forwarder ended missed
+    # is there a tick later. Up to three more ticks, and how many it took
+    # is said.
+    $more = 0
+    while ($more -lt 3 -and (Test-Prom '^vigil_logs_records_sent_total') -cne 'True') { Invoke-Tick; $more++ }
+    if ($more -gt 0) { Write-Host "        metrics: the forwarder's count came $more tick(s) late" }
     Test-Equal 'metrics: records sent' 'True' (Test-Prom '^vigil_logs_records_sent_total')
     Test-Equal 'metrics: enabled' 'True' (Test-Prom '^vigil_logs_enabled')
 

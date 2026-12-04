@@ -759,6 +759,10 @@ function Invoke-VigilFetchReconcile {
         if ($ss.identity -cne $S.Identity -or -not $ss.entry -or
             -not [System.IO.Directory]::Exists((Join-Path $cache "$($S.Name)\$($ss.entry)")) -or
             ([long]$ss.checked_epoch + $S.Every) -le $f.Now) {
+            # What is thrown here fails this source, with what Windows said,
+            # and the fetch goes on to the others: it ended the fetcher, for
+            # every source (backlog 86).
+            try {
             switch -CaseSensitive ($S.Type) {
                 'git' { $r = & $syncGit $S $ss }
                 'local' { $r = & $syncLocal $S }
@@ -775,11 +779,13 @@ function Invoke-VigilFetchReconcile {
                     }
                 }
             }
+            }
+            catch { $r = @{ Why = Get-VigilFirstLine $_.Exception.GetBaseException().Message } }
             $ss.checked_epoch = [string]$f.Now
             if ($r.Why) {
                 $ss.failures = [string]([int]$ss.failures + 1)
-                & $writeState $S.Name $ss $r.Why
                 $result = @{ Why = $r.Why }
+                try { & $writeState $S.Name $ss $r.Why } catch { }
             }
             else {
                 if ($r.Kind -ceq 'branch' -and $r.Entry -cne $ss.entry) {
@@ -789,8 +795,9 @@ function Invoke-VigilFetchReconcile {
                     & $note "WARN source.$($S.Name): tag '$($S.Ref)' moved from $($r.Entry) to $($r.Moved); still using $($r.Entry); to use the new commit, set ref to it (W_TAG_MOVED)"
                 }
                 $ss.identity = $S.Identity; $ss.entry = $r.Entry; $ss.kind = $r.Kind; $ss.failures = '0'; $ss.ok_epoch = [string]$f.Now
-                & $writeState $S.Name $ss ''
                 $result = @{ Entry = $r.Entry }
+                try { & $writeState $S.Name $ss '' }
+                catch { $result = @{ Why = "cannot write its state: $(Get-VigilFirstLine $_.Exception.GetBaseException().Message)" } }
             }
         }
         & $next ([long]$ss.checked_epoch + $S.Every)
@@ -911,9 +918,14 @@ function Invoke-VigilFetchReconcile {
         $origin = "source.$csrc $cfile"
         $r = & $sync (Get-VigilFetchSource $Ctx.Parsed $csrc) $cfile
         $p = Join-Path $cache ("$csrc\$($r.Entry)\" + $cfile.Replace('/', '\'))
+        # Looked for, measured and read by a path taken at any length:
+        # nothing is started from this file, so the 259 characters of a
+        # script (below) are nothing to it. By a plain path Windows
+        # PowerShell said "not found" of one more than 260 characters down
+        # in the cache, where PowerShell 7 read it (backlog 86).
         if ($r.Why) { & $failed $csrc $r.Why }
-        elseif (-not [System.IO.File]::Exists($p)) { & $failed $csrc "$cfile not found" }
-        elseif ((New-Object System.IO.FileInfo $p).Length -gt $Script:VigilFetchConfigMax) { & $failed $csrc "$cfile is larger than $($Script:VigilFetchConfigMax) bytes" }
+        elseif (-not [System.IO.File]::Exists((ConvertTo-VigilLongPath $p))) { & $failed $csrc "$cfile not found" }
+        elseif ((New-Object System.IO.FileInfo (ConvertTo-VigilLongPath $p)).Length -gt $Script:VigilFetchConfigMax) { & $failed $csrc "$cfile is larger than $($Script:VigilFetchConfigMax) bytes" }
         else { $cand = $p }
     }
     else {
@@ -928,7 +940,7 @@ function Invoke-VigilFetchReconcile {
         # The candidate is read once: its digest and the copy kept under
         # that name are then of the same bytes, whatever is saved over the
         # file meanwhile.
-        try { $bytes = [System.IO.File]::ReadAllBytes($cand) } catch { $f.Failed = "cannot read $cand" }
+        try { $bytes = [System.IO.File]::ReadAllBytes((ConvertTo-VigilLongPath $cand)) } catch { $f.Failed = "cannot read $cand" }
     }
     if (-not $f.Failed) {
         $sha = Get-VigilBytesSha $bytes
@@ -1029,7 +1041,10 @@ function Invoke-VigilFetchReconcile {
         }
         $lines = "config $sha`n"
         foreach ($x in $refs) {
-            $r = & $ref $parsed $x.Src $x.File $x.Want
+            # A cached script that cannot be read, for one, fails its source
+            # (backlog 86).
+            try { $r = & $ref $parsed $x.Src $x.File $x.Want }
+            catch { $r = @{ Why = "$($x.File): $(Get-VigilFirstLine $_.Exception.GetBaseException().Message)" } }
             if ($r.Why) { & $failed $x.Src $r.Why; continue }
             $body += "script         = $($x.Src) $($r.Entry) $($r.Sha) $($x.File)`n"
             $lines += "script $($x.Src) $($x.File) $($r.Sha)`n"

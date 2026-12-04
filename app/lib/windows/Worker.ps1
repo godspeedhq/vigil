@@ -990,7 +990,10 @@ function Invoke-VigilWorker {
             }
             else { $r = Invoke-VigilSend -Ctx $ctx -HostName $hostName -Root $Root }
         }
-        catch { $r = @{ Ok = $false; Reason = "$($Job.Substring(6)) error: $($_.Exception.Message)" } }
+        # What the system said, without PowerShell's wrapper around it
+        # (Exception calling "OpenRead" with "1" argument(s): ...; backlog
+        # 86).
+        catch { $r = @{ Ok = $false; Reason = "$($Job.Substring(6)) error: $($_.Exception.GetBaseException().Message)" } }
         $status = if ($r.Ok) { 'succeeded' } else { 'failed' }
         $now = Get-VigilNow
         $duration = $now.Epoch - $started
