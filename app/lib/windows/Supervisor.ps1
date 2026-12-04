@@ -324,6 +324,12 @@ function Invoke-VigilSupervisor {
                 # This copy is the newest valid configuration again: nothing
                 # fetched has been in force since it was made (see below).
                 try { [System.IO.File]::Delete((Join-Path $sv.State 'config.fetched')) } catch { }
+                # Nor is anything fetched in force any more, and the
+                # activation records go too. They stayed, and a source
+                # added again later brought back the configuration last
+                # fetched, however old, until its first fetch, where the
+                # local one that was in force stays (16.5, backlog 86).
+                foreach ($r in @('config.active', 'config.previous')) { try { [System.IO.File]::Delete((Join-Path $sv.State $r)) } catch { } }
                 # A purely local configuration has a revision too (16.5).
                 $sv.Revision = (Get-VigilTextSha "config $sum`n").Substring(0, 12)
                 & $apply $parsed $records
@@ -1539,7 +1545,19 @@ function Invoke-VigilSupervisor {
         # The fetcher (16.5): like the sender, one at a time, started apart
         # from the jobs, so a slow source never delays a tick.
         try {
-            if ($sv.Mode -ceq 'fetch') {
+            # Where the configuration is local again, for as long as
+            # anything is left of the sources it no longer has: the
+            # fetcher forgets them. It was not started any more, and the
+            # last source taken out left its cache and its state for good
+            # (16.5, backlog 86).
+            $leftOver = $false
+            if ($sv.Mode -cne 'fetch') {
+                $srcDir = Join-Path $sv.State 'sources'
+                $cacheDir = Join-Path $Root 'cache'
+                $leftOver = ([System.IO.Directory]::Exists($srcDir) -and @([System.IO.Directory]::GetFiles($srcDir, '*.state')).Count -gt 0) -or
+                    ([System.IO.Directory]::Exists($cacheDir) -and @([System.IO.Directory]::GetFileSystemEntries($cacheDir)).Count -gt 0)
+            }
+            if ($sv.Mode -ceq 'fetch' -or $leftOver) {
                 $acc = & $account 'vigil_fetch'
                 if ($acc.Active -ceq '-' -and (& $fetchDue)) { & $start 'vigil_fetch' }
             }
