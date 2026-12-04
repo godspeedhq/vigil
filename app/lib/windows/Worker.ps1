@@ -641,6 +641,24 @@ function Get-VigilBootId {
 # built (dynamic code is not allowed everywhere): the job's output then goes
 # through pipes, as it did before. VIGIL_TEST_NO_DYNAMIC_CODE, set to
 # anything, makes it so for the tests (22.4.11).
+# Why a job's script at $Path cannot be started, or '' when it can be:
+# Windows starts a batch file, and powershell.exe a script, from a path
+# of 259 characters at most (16.5). The length is that of the path as it
+# is written, or with a short name in its folders written out
+# (C:\Users\RUNNER~1\...), if that is longer: Windows PowerShell goes by
+# that one. A local script past it was "file not found" on Windows
+# PowerShell, and "could not start" on PowerShell 7, where pre-flight
+# passed it (backlog 86).
+$Script:VigilScriptPathMax = 259
+function Get-VigilScriptTooFar {
+    param([string]$Path)
+    $n = $Path.Length
+    $dir = [System.IO.Path]::GetDirectoryName($Path)
+    if ($dir) { try { $n = [Math]::Max($n, [System.IO.Path]::GetFullPath($dir).Length + $Path.Length - $dir.Length) } catch { } }
+    if ($n -le $Script:VigilScriptPathMax) { return '' }
+    return "$Path cannot be started: its path is $n characters long, and on Windows a job's script is started from $($Script:VigilScriptPathMax) at most"
+}
+
 $Script:VigilStdCall = $null
 function Get-VigilStdCall {
     if ($env:VIGIL_TEST_NO_DYNAMIC_CODE) { return $null }
@@ -1093,6 +1111,7 @@ function Invoke-VigilWorker {
     elseif ($secretError) { $reason = $secretError }
     elseif ($missing.Count -gt 0) { $reason = "missing environment variable $($missing -join ' ')" }
     elseif (-not [System.IO.Directory]::Exists($cmd.Cwd)) { $reason = "working directory not found: $($cmd.Cwd)" }
+    elseif (Get-VigilScriptTooFar $filePath) { $reason = Get-VigilScriptTooFar $filePath }
     elseif (-not [System.IO.File]::Exists($filePath)) {
         $reason = "file not found: $filePath"
         # A pack's job: whether the pack is here, and has it (backlog 67).

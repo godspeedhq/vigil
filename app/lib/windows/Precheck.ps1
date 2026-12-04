@@ -160,6 +160,7 @@ function Invoke-VigilPrecheck {
         if ($Cached) { $file = $Cached }
         $denied = Get-VigilDenied $file
         if ($denied) { & $fail "job.${Id}: cannot read $denied from this account" }
+        elseif (Get-VigilScriptTooFar $file) { & $fail "job.${Id}: $(Get-VigilScriptTooFar $file)" }
         elseif (-not [System.IO.File]::Exists($file)) {
             # A pack's job: whether the pack is here, and has it (backlog 67).
             $why = if ($Cached) { '' } else { Get-VigilPackMissing -Root $Root -File $jobFile }

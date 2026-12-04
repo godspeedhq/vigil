@@ -52,6 +52,18 @@ function Test-Equal {
 }
 
 # Whether the text has a line matching the regular expression.
+# Doctor's exit code, but for a warning that a shell starts slowly: that
+# says how fast this machine is, and not what a check is about. On a
+# slow one, checks that expect no warning failed (backlog 86).
+$slowShell = '^  WARN  (powershell|pwsh)\.exe: .*, above 1 s: every run starts it$'
+function Get-SlowShells { param($R) @($R.Output -split "`r?`n" | Where-Object { $_ -cmatch $slowShell }).Count }
+function Get-Code {
+    param($R)
+    $others = @($R.Output -split "`r?`n" | Where-Object { $_ -cmatch '^  WARN  ' -and $_ -cnotmatch $slowShell }).Count
+    if ($R.Code -eq 1 -and $others -eq 0 -and (Get-SlowShells $R) -gt 0) { return '0' }
+    return "$($R.Code)"
+}
+
 function Test-Line {
     param([string]$Name, [string]$Text, [string]$Pattern)
     $hit = @($Text -split "`r?`n" | Where-Object { $_ -cmatch $Pattern }).Count -gt 0
@@ -106,9 +118,9 @@ $inv = [System.Globalization.CultureInfo]::InvariantCulture
 
 Write-Host '== no runs yet'
 $r = Invoke-Vigil @('doctor')
-Test-Equal 'no runs: exit code' '0' "$($r.Code)"
+Test-Equal 'no runs: exit code' '0' (Get-Code $r)
 Test-Line 'no runs: said so' $r.Output '^  note  no runs in the last hour$'
-Test-Line 'no runs: the shell start' $r.Output '^  ok    (powershell|pwsh)\.exe: [0-9]+\.[0-9]{2} CPU s, [0-9]+\.[0-9]{2} s$'
+Test-Line 'no runs: the shell start' $r.Output '^  (ok    (powershell|pwsh)\.exe: [0-9]+\.[0-9]{2} CPU s, [0-9]+\.[0-9]{2} s|WARN  (powershell|pwsh)\.exe: [0-9]+\.[0-9]{2} CPU s, [0-9]+\.[0-9]{2} s, above 1 s: every run starts it)$'
 
 Write-Host '== cpu_seconds'
 [void](Invoke-Vigil @('run', 'burn'))
@@ -124,7 +136,7 @@ Test-Equal 'idle: cpu_seconds recorded' 'yes' $(if ((Get-StateValue (Join-Path $
 Write-Host '== doctor'
 $r = Invoke-Vigil @('doctor')
 foreach ($l in ($r.Output.TrimEnd() -split "`r?`n")) { Write-Host "    | $l" }
-Test-Equal 'doctor: exit code' '0' "$($r.Code)"
+Test-Equal 'doctor: exit code' '0' (Get-Code $r)
 Test-Line 'doctor: burn ran twice in the hour' $r.Output '^  burn +2 +[0-9]+\.[0-9]{2} s +[0-9]+\.[0-9]{2} s +[0-9]+\.[0-9] s$'
 Test-Line 'doctor: idle ran once' $r.Output '^  idle +1 '
 Test-Line 'doctor: the cores' $r.Output "^  (ok    |note  )Vigil's runs keep [0-9]\.[0-9]{2} of a core busy"
@@ -178,9 +190,11 @@ $lines = @(1..60 | ForEach-Object { "$now r$_ run end succeeded in 41s, cpu 40.5
 $r = Invoke-Vigil @('doctor')
 Test-Equal 'heavy: exit code' '1' "$($r.Code)"
 Test-Line 'heavy: first, 61 runs in the hour' $r.Output '^  heavy +61 +2430\.00 s +40\.50 s +41\.0 s$'
-Test-Line 'heavy: WARN' $r.Output "^  WARN  Vigil's runs keep 0\.6[78] of a core busy, above half of one"
+# Heavy alone keeps 0.675 of a core busy; the runs of this suite in the
+# last hour add what they took, more on a slow machine (backlog 86).
+Test-Line 'heavy: WARN' $r.Output "^  WARN  Vigil's runs keep 0\.(6[7-9]|[7-9][0-9]) of a core busy, above half of one"
 Test-Line 'heavy: the run without CPU' $r.Output '^  note  1 run\(s\) show no CPU'
-Test-Line 'heavy: the summary' $r.Output '^doctor: 1 warning\(s\)$'
+Test-Line 'heavy: the summary' $r.Output "^doctor: $(1 + (Get-SlowShells $r)) warning\(s\)$"
 Remove-Item -Recurse -Force $hl
 
 Write-Host '== a supervisor started less than an hour ago (backlog 54)'
@@ -271,8 +285,9 @@ Write-Host '== doctor reading while runs write (backlog 54)'
 # Doctor's reader in a loop, in this process, while runs append to the same
 # log: a reader that allowed only reading made some runs lose their lines.
 $idleDir = Join-Path $root 'logs\jobs\idle'
-$idleLog = @(Get-ChildItem (Join-Path $idleDir '*.log'))[0].FullName
-$ends = { @([System.IO.File]::ReadAllLines($idleLog) | Where-Object { $_ -cmatch ' run end ' }).Count }
+# Every day's log: runs that cross midnight write to the next day's, and
+# the first day's alone counted too few (backlog 86).
+$ends = { @(Get-ChildItem (Join-Path $idleDir '*.log') | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } | Where-Object { $_ -cmatch ' run end ' }).Count }
 $before = & $ends
 $stopFile = Join-Path $root 'stop-reading'
 $readerPs = [powershell]::Create().AddScript({
