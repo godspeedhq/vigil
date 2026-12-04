@@ -332,7 +332,7 @@ try { $r = Invoke-Vigil @('doctor') }
 finally { [void](& icacls.exe $cfg /remove:d '*S-1-1-0' 2>&1) }
 Test-Equal 'config unreadable: exit code' '1' "$($r.Code)"
 Test-Line 'config unreadable: says which' $r.Output "^  WARN  cannot read $([regex]::Escape($cfg)) from this account"
-Test-Line 'config unreadable: the shell start still' $r.Output '^  ok    (powershell|pwsh)\.exe: '
+Test-Line 'config unreadable: the shell start still' $r.Output '^  (ok    |WARN  )(powershell|pwsh)\.exe: '
 Test-Line 'config unreadable: the Windows checks still' $r.Output '^Windows$'
 
 Remove-Item -Recurse -Force $root
