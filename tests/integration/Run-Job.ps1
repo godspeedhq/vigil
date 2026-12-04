@@ -319,6 +319,20 @@ try {
     $rid2 = Get-StateValue $leaverState 'run_id'
     Test-Equal 'left running: the job is run again beside it' '0|succeeded|True' "$code|$(Get-StateValue $leaverState 'status')|$([bool]$rid2 -and $rid2 -cne $rid1)"
     Test-Equal 'left running: and the first program is still at it' 'True' "$((Wait-Wrote $rid1 $wrote2) -gt $wrote2)"
+    # A caller that reads vigil run's output through a pipe (backlog 86).
+    # The program had every handle the worker could pass on, the caller's
+    # pipe among them, and the caller's read ended only when the program
+    # did. It ends with the run now. The program here goes on for minutes.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $shell
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$vigil`" -Root `"$root`" run leaver"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $pp = [System.Diagnostics.Process]::Start($psi)
+    $readOut = $pp.StandardOutput.ReadToEndAsync()
+    $readErr = $pp.StandardError.ReadToEndAsync()
+    $done = $readOut.Wait(60000) -and $readErr.Wait(5000)
+    Test-Equal 'left running: a caller reading vigil run through a pipe has all of it when the run ends, not when the program does' 'True|True' "$done|$($done -and $readOut.Result -cmatch 'leaver: succeeded')"
 }
 finally {
     # The programs end by themselves at their next look for this file. A

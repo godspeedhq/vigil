@@ -673,6 +673,12 @@ function Get-VigilStdCall {
         $set = $type.DefinePInvokeMethod('SetStdHandle', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
             [bool], [type[]]@([int], [IntPtr]), 'Winapi', 'Unicode')
         $set.SetImplementationFlags('PreserveSig')
+        $getInfo = $type.DefinePInvokeMethod('GetHandleInformation', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
+            [bool], [type[]]@([IntPtr], [uint32].MakeByRefType()), 'Winapi', 'Unicode')
+        $getInfo.SetImplementationFlags('PreserveSig')
+        $setInfo = $type.DefinePInvokeMethod('SetHandleInformation', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
+            [bool], [type[]]@([IntPtr], [uint32], [uint32]), 'Winapi', 'Unicode')
+        $setInfo.SetImplementationFlags('PreserveSig')
         $Script:VigilStdCall = $type.CreateType()
     }
     catch { return $null }
@@ -1176,6 +1182,19 @@ function Invoke-VigilWorker {
                 $errEncoding = $outEncoding
                 # -11 and -12: this process's standard output and error.
                 $was = @($std::GetStdHandle(-11), $std::GetStdHandle(-12))
+                # This process's own standard handles are not the job's: for
+                # the instant of the start, none of the three is inherited.
+                # The job, and what it leaves running, had them too, and a
+                # caller that reads vigil run's output through a pipe waited
+                # for such a program to end (backlog 86). 1 is the flag that
+                # makes a handle inherited.
+                $mine = @()
+                foreach ($h in @($std::GetStdHandle(-10), $was[0], $was[1])) {
+                    $flags = [uint32]0
+                    if ($h -ne [IntPtr]::Zero -and $h -ne [IntPtr]-1 -and $std::GetHandleInformation($h, [ref]$flags) -and ($flags -band 1)) {
+                        if ($std::SetHandleInformation($h, 1, 0)) { $mine += $h }
+                    }
+                }
                 try {
                     if (-not ($std::SetStdHandle(-11, $outFile.SafeFileHandle.DangerousGetHandle()) -and $std::SetStdHandle(-12, $errFile.SafeFileHandle.DangerousGetHandle()))) {
                         throw 'the files for its output could not be made its standard output and error'
@@ -1185,6 +1204,7 @@ function Invoke-VigilWorker {
                 finally {
                     [void]$std::SetStdHandle(-11, $was[0])
                     [void]$std::SetStdHandle(-12, $was[1])
+                    foreach ($h in $mine) { [void]$std::SetHandleInformation($h, 1, 1) }
                 }
             }
             else {
