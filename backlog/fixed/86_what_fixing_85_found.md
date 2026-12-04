@@ -210,7 +210,9 @@ the `app/` of `main` at #339 under the new tests: on Fedora 44 and macOS
   2 failing before.
 - **11**: fixed (the suite). `Doctor.ps1` no longer fails on a machine
   whose shells start slowly, nor where the suite's own runs cost more,
-  nor across midnight.
+  nor across midnight. On the Windows 11 laptop, where PowerShell 7 takes
+  more than a second to start, the suite as it was failed 3 checks; now
+  none.
 - **12**: fixed, both engines. `(1 script kept)`. 2 checks in each
   engine's suite, failing before.
 - **13**: no change. An answer that is no text, in a UTF-8 locale, is
