@@ -1,14 +1,15 @@
 # 86. What fixing backlog 85 found
 
-Sixteen findings from fixing backlog 85, left for a branch of their own.
-Six came from an independent read of that branch (1, 3 to 6, 13), six
-from the helper that did the Windows fetcher's part (7 to 12), four from
-the work itself (2, 14 to 16). None is new in 1.5.13 but the three that
-follow from its own fixes (3, 4, 14). Some were run or seen, and say so;
-the others were read in the code, and are to be shown first. Each is to
-be shown with a test that fails first, then fixed or shown not to need a
-change, in both engines where both are affected, and the specification is
-to say which.
+Eighteen findings from fixing backlog 85, left for a branch of their
+own. Six came from an independent read of that branch (1, 3 to 6, 13),
+six from the helper that did the Windows fetcher's part (7 to 12), six
+from the work itself (2, 14 to 18). Three follow from the fixes of
+backlog 85 themselves (3, 4, 14), and are new in 1.5.13; of the check
+that failed once in 17 that is not known; the others were there before.
+Some were run or seen, and say so; the others were read in the code, and
+are to be shown first. Each is to be shown with a test that fails first,
+then fixed or shown not to need a change, in both engines where both are
+affected, and the specification is to say which.
 
 ## Scope
 
@@ -112,6 +113,30 @@ to say which.
     handle the worker could pass on, the caller's pipe among them. Seen.
     Said in 24; whether the worker can start a job with its own three
     handles and no other is the question.
+17. **`Logs.ps1`: two rounds that were not clean.** In the checks of the
+    branch, on PowerShell 7, `metrics: records sent` failed once: the
+    forwarder's own count was not in the metrics file after the two
+    ticks that follow the first runs. It passed when run again. The
+    suite was then repeated on fresh runners: 84 rounds with the engine
+    of backlog 85, on both editions, and 24 with that of main. None
+    failed a check. One, with the engine of backlog 85 on PowerShell 7,
+    ended on an error instead: a file "being used by another process",
+    read by a plain open while something had it open. Only that round's
+    last line was kept, so neither the file nor how far the round got
+    is known. The suite read the log of a job whose workers were still
+    running that way, and reads it beside them since. The check that
+    failed once is not explained.
+18. **Windows: a suite that meets an error it did not expect still ends
+    with exit 0.** Most of the Windows suites run their checks in one
+    `try` with a `finally`, under `$ErrorActionPreference = 'Continue'`.
+    An error that ends a statement there (a .NET call that throws, a
+    command that is not found) leaves the `try`, and the script goes on
+    after it: to the summary, which counts the checks run until then,
+    and to `exit 0`. CI goes by the exit code, and does not look at how
+    many checks ran. Seen: `Fetch.ps1`, started where `Get-FileHash`
+    was not to be found, said `1 passed, 0 failed` and exited 0. The
+    round of 17 that ended on an error was `Logs.ps1`, which is built
+    the same way. The structure read in the others.
 
 ## Done when
 

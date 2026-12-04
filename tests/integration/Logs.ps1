@@ -88,6 +88,13 @@ function Get-Field {
     foreach ($l in [System.IO.File]::ReadAllLines($p)) { if ($l -cmatch "^$Key +=( (.*))?$") { return $Matches[2] } }
     return ''
 }
+# What a log holds, read beside whatever has it open: a worker of a job
+# that is still running opens the job's log to write to it.
+function Read-Shared {
+    param([string]$Path)
+    $fs = New-Object System.IO.FileStream -ArgumentList $Path, ([System.IO.FileMode]::Open), ([System.IO.FileAccess]::Read), ([System.IO.FileShare]'ReadWrite, Delete')
+    try { return (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+}
 function Test-Prom {
     param([string]$Pattern)
     return [string]([System.IO.File]::ReadAllText("$root\metrics\vigil.prom") -cmatch "(?m)$Pattern")
@@ -289,8 +296,14 @@ forward_output = false
     while (([DateTime]::UtcNow - $started).TotalSeconds -lt 30) { Start-Sleep -Seconds 1 }
     if (-not $lsup.HasExited) { Stop-Process -Id $lsup.Id -Force }
     $lsup.WaitForExit()
-    $beatRuns = ([regex]::Matches(((Get-ChildItem -LiteralPath "$root\logs\jobs\beat" -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''), ' run start')).Count
-    $hungLog = (Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+    # The job's workers go on when the supervisor stops, and one may be
+    # writing to the job's log at this moment: a plain open of the log
+    # then fails, "being used by another process", and no check after it
+    # is run. One round of the suite's repeats on the runners ended on
+    # those words, and did not say where (backlog 86, 17); here is where
+    # a worker is at work.
+    $beatRuns = ([regex]::Matches(((Get-ChildItem -LiteralPath "$root\logs\jobs\beat" -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Read-Shared $_.FullName }) -join ''), ' run start')).Count
+    $hungLog = (Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { Read-Shared $_.FullName }) -join ''
     $beatSlots = ([regex]::Matches($hungLog, 'job beat: (slot \S+ skipped|run \S+ started)')).Count
     Write-Host "        hung: $beatRuns runs, $beatSlots slots decided in 30 s"
     Test-Equal 'hung: jobs still run' 'True' "$($beatRuns -ge 1)"
