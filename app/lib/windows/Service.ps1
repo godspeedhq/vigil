@@ -559,8 +559,10 @@ function Invoke-VigilUninstall {
     Write-Output 'vigil uninstall will remove:'
     if ($found.Mode) { Write-Output "  the Vigil $(if ($found.Mode -ceq 'system') { 'service' } else { 'Run entry' }) ($($found.Mode) mode)" }
     if ($runs.Proven.Count -gt 0) { Write-Output "  running Vigil processes: $($runs.Proven -join ' ')" }
-    if ($Keep) { Write-Output "  $Root, except config, scripts and packs ($n scripts kept)" }
-    else { Write-Output "  $Root, including config and scripts ($n scripts)" }
+    # One is "1 script": it said "1 scripts" (backlog 86).
+    $word = if ($n -eq 1) { 'script' } else { 'scripts' }
+    if ($Keep) { Write-Output "  $Root, except config, scripts and packs ($n $word kept)" }
+    else { Write-Output "  $Root, including config and scripts ($n $word)" }
     foreach ($s in $paths) { Write-Output "  $appDir from the $($s.ToLowerInvariant()) PATH" }
     if ($runs.Unproven.Count -gt 0) { Write-Output "and leave running, since they cannot be proven to be Vigil's: $($runs.Unproven -join ' ')" }
     if (-not $Yes) {

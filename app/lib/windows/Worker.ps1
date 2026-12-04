@@ -641,6 +641,24 @@ function Get-VigilBootId {
 # built (dynamic code is not allowed everywhere): the job's output then goes
 # through pipes, as it did before. VIGIL_TEST_NO_DYNAMIC_CODE, set to
 # anything, makes it so for the tests (22.4.11).
+# Why a job's script at $Path cannot be started, or '' when it can be:
+# Windows starts a batch file, and powershell.exe a script, from a path
+# of 259 characters at most (16.5). The length is that of the path as it
+# is written, or with a short name in its folders written out
+# (C:\Users\RUNNER~1\...), if that is longer: Windows PowerShell goes by
+# that one. A local script past it was "file not found" on Windows
+# PowerShell, and "could not start" on PowerShell 7, where pre-flight
+# passed it (backlog 86).
+$Script:VigilScriptPathMax = 259
+function Get-VigilScriptTooFar {
+    param([string]$Path)
+    $n = $Path.Length
+    $dir = [System.IO.Path]::GetDirectoryName($Path)
+    if ($dir) { try { $n = [Math]::Max($n, [System.IO.Path]::GetFullPath($dir).Length + $Path.Length - $dir.Length) } catch { } }
+    if ($n -le $Script:VigilScriptPathMax) { return '' }
+    return "$Path cannot be started: its path is $n characters long, and on Windows a job's script is started from $($Script:VigilScriptPathMax) at most"
+}
+
 $Script:VigilStdCall = $null
 function Get-VigilStdCall {
     if ($env:VIGIL_TEST_NO_DYNAMIC_CODE) { return $null }
@@ -655,6 +673,12 @@ function Get-VigilStdCall {
         $set = $type.DefinePInvokeMethod('SetStdHandle', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
             [bool], [type[]]@([int], [IntPtr]), 'Winapi', 'Unicode')
         $set.SetImplementationFlags('PreserveSig')
+        $getInfo = $type.DefinePInvokeMethod('GetHandleInformation', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
+            [bool], [type[]]@([IntPtr], [uint32].MakeByRefType()), 'Winapi', 'Unicode')
+        $getInfo.SetImplementationFlags('PreserveSig')
+        $setInfo = $type.DefinePInvokeMethod('SetHandleInformation', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
+            [bool], [type[]]@([IntPtr], [uint32], [uint32]), 'Winapi', 'Unicode')
+        $setInfo.SetImplementationFlags('PreserveSig')
         $Script:VigilStdCall = $type.CreateType()
     }
     catch { return $null }
@@ -990,7 +1014,10 @@ function Invoke-VigilWorker {
             }
             else { $r = Invoke-VigilSend -Ctx $ctx -HostName $hostName -Root $Root }
         }
-        catch { $r = @{ Ok = $false; Reason = "$($Job.Substring(6)) error: $($_.Exception.Message)" } }
+        # What the system said, without PowerShell's wrapper around it
+        # (Exception calling "OpenRead" with "1" argument(s): ...; backlog
+        # 86).
+        catch { $r = @{ Ok = $false; Reason = "$($Job.Substring(6)) error: $($_.Exception.GetBaseException().Message)" } }
         $status = if ($r.Ok) { 'succeeded' } else { 'failed' }
         $now = Get-VigilNow
         $duration = $now.Epoch - $started
@@ -1090,6 +1117,7 @@ function Invoke-VigilWorker {
     elseif ($secretError) { $reason = $secretError }
     elseif ($missing.Count -gt 0) { $reason = "missing environment variable $($missing -join ' ')" }
     elseif (-not [System.IO.Directory]::Exists($cmd.Cwd)) { $reason = "working directory not found: $($cmd.Cwd)" }
+    elseif (Get-VigilScriptTooFar $filePath) { $reason = Get-VigilScriptTooFar $filePath }
     elseif (-not [System.IO.File]::Exists($filePath)) {
         $reason = "file not found: $filePath"
         # A pack's job: whether the pack is here, and has it (backlog 67).
@@ -1154,6 +1182,19 @@ function Invoke-VigilWorker {
                 $errEncoding = $outEncoding
                 # -11 and -12: this process's standard output and error.
                 $was = @($std::GetStdHandle(-11), $std::GetStdHandle(-12))
+                # This process's own standard handles are not the job's: for
+                # the instant of the start, none of the three is inherited.
+                # The job, and what it leaves running, had them too, and a
+                # caller that reads vigil run's output through a pipe waited
+                # for such a program to end (backlog 86). 1 is the flag that
+                # makes a handle inherited.
+                $mine = @()
+                foreach ($h in @($std::GetStdHandle(-10), $was[0], $was[1])) {
+                    $flags = [uint32]0
+                    if ($h -ne [IntPtr]::Zero -and $h -ne [IntPtr]-1 -and $std::GetHandleInformation($h, [ref]$flags) -and ($flags -band 1)) {
+                        if ($std::SetHandleInformation($h, 1, 0)) { $mine += $h }
+                    }
+                }
                 try {
                     if (-not ($std::SetStdHandle(-11, $outFile.SafeFileHandle.DangerousGetHandle()) -and $std::SetStdHandle(-12, $errFile.SafeFileHandle.DangerousGetHandle()))) {
                         throw 'the files for its output could not be made its standard output and error'
@@ -1163,6 +1204,7 @@ function Invoke-VigilWorker {
                 finally {
                     [void]$std::SetStdHandle(-11, $was[0])
                     [void]$std::SetStdHandle(-12, $was[1])
+                    foreach ($h in $mine) { [void]$std::SetHandleInformation($h, 1, 1) }
                 }
             }
             else {

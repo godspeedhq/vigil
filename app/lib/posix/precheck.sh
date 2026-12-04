@@ -420,7 +420,15 @@ vigil_precheck() {
     _vigil_pc_dir 'spool directory' "$_vw_dir"
     # Information, never a failure (8): how many jobs start in the
     # busiest minute, each with a worker of its own.
-    if [ -z "$only" ] && vigil_schedule_busiest "$(date '+%Y-%m-%dT%H:%M:%S%z')" && [ "$VIGIL_SCHED_BUSY_COUNT" -ge 2 ]; then
+    # Of the jobs that will run: one the configuration is refused for is
+    # left out (backlog 86).
+    local -a refused
+    refused=()
+    _vigil_pc_jobs
+    for id in ${_pc_jobs[@]+"${_pc_jobs[@]}"}; do
+        _vigil_pc_invalid "$id" && refused[${#refused[@]}]=$id
+    done
+    if [ -z "$only" ] && vigil_schedule_busiest "$(date '+%Y-%m-%dT%H:%M:%S%z')" ${refused[@]+"${refused[@]}"} && [ "$VIGIL_SCHED_BUSY_COUNT" -ge 2 ]; then
         printf '  note  busiest minute in the next 24 hours: %s, %d jobs start in it\n' "$VIGIL_SCHED_BUSY_AT" "$VIGIL_SCHED_BUSY_COUNT"
     fi
     # What those runs would keep busy, at what they took in the last hour: a

@@ -38,6 +38,14 @@ $repo = Split-Path -Parent $here
 $libDir = Join-Path $repo 'app\lib\windows'
 $script:pass = 0
 $script:fail = 0
+# An error the suite did not expect is a failure. It ends the statement it
+# is in, the whole try below among them: the suite went on to its summary,
+# which counted the checks run until then, and exited 0 (backlog 86).
+trap {
+    $script:fail++
+    Write-Host "  FAIL  an error the suite did not expect, at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    continue
+}
 
 function Get-Ast([string]$Path) {
     $tokens = $null; $errors = $null

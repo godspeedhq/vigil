@@ -56,6 +56,14 @@ public static string[] Split(string commandLine) {
 
 $pass = 0
 $fail = 0
+# An error the suite did not expect is a failure. It ends the statement it
+# is in, the whole try below among them: the suite went on to its summary,
+# which counted the checks run until then, and exited 0 (backlog 86).
+trap {
+    $script:fail++
+    Write-Host "  FAIL  an error the suite did not expect, at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    continue
+}
 $cases = Get-ChildItem -LiteralPath (Join-Path $here 'conformance\command') -Filter '*-windows.config' | Sort-Object Name
 foreach ($case in $cases) {
     $parsed = ConvertFrom-VigilConfig -Path $case.FullName

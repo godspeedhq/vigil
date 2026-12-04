@@ -297,6 +297,24 @@ function Remove-VigilTree {
     }
 }
 
+# Takes directory $Path out of the cache, and removes it: an entry is
+# complete or absent while it is removed too. Removed where it lay, a tree
+# of which a file was held stayed as a folder without the rest, and was
+# taken for the whole entry when its source named it again (backlog 86).
+# It is moved into $Staging first, which a fetch empties as it begins and
+# as it ends, and removed there. Where it cannot be moved, nothing of it
+# is removed, and what Windows said is thrown.
+$Script:VigilGone = 0
+function Remove-VigilCacheDir {
+    param([string]$Path, [string]$Staging)
+    if (-not [System.IO.Directory]::Exists($Path)) { return }
+    [void][System.IO.Directory]::CreateDirectory($Staging)
+    $Script:VigilGone++
+    $gone = Join-Path $Staging "gone.$PID.$($Script:VigilGone)"
+    [System.IO.Directory]::Move((ConvertTo-VigilLongPath $Path), (ConvertTo-VigilLongPath $gone))
+    try { Remove-VigilTree $gone } catch { }
+}
+
 # A source's settings from a parsed configuration.
 function Get-VigilFetchSource {
     param($Parsed, [string]$Name)
@@ -393,7 +411,11 @@ function Invoke-VigilFetchReconcile {
     $localPath = Join-Path $Root 'config\vigil.config'
     $f.Local = Get-VigilFileSha $localPath
     # What a fetch that was stopped left in staging goes first, however deep.
-    Remove-VigilTree $st
+    # What cannot be removed of it, a file another program has open, stays
+    # for the next fetch and fails nothing here, as in fetch.sh: it ended
+    # the fetcher, and nothing was fetched from any source for as long as
+    # the file was held. A copy looks at its own tree, below (backlog 86).
+    try { Remove-VigilTree $st } catch { }
     [void](New-Item -ItemType Directory -Force -Path $st, $configs, (Join-Path $state 'sources'))
 
     $note = {
@@ -443,6 +465,56 @@ function Invoke-VigilFetchReconcile {
         $text = "[source]`nidentity      = $($S.identity)`nchecked_epoch = $($S.checked_epoch)`nok_epoch      = $($S.ok_epoch)`nentry         = $($S.entry)`n" +
             "kind          = $($S.kind)`nfailures      = $($S.failures)`nerror         = $Why`n"
         Write-VigilFileAtomic -Path (Join-Path $state "sources\$Name.state") -Text $text
+    }
+
+    # Forgets a source: its cache first, and its state only once that has
+    # gone, since the state is what makes a later fetch try again (backlog
+    # 85). A cache that cannot be taken out now, as when a file of it is
+    # open in another program, stays whole, is said, and fails nothing.
+    # Returns whether it is gone.
+    $forget = {
+        param([string]$Name)
+        try { Remove-VigilCacheDir (Join-Path $cache $Name) $st }
+        catch {
+            & $note "WARN source.${Name}: no longer in the configuration, but its cache could not be removed ($(Get-VigilFirstLine $_.Exception.GetBaseException().Message)); the next fetch tries again"
+            # Its state stays to name it, without the time of its last
+            # successful check: the supervisor reports how long ago that
+            # was for every source with one (14.5), and this one is no
+            # longer checked.
+            $left = & $readState $Name
+            $left.ok_epoch = ''
+            & $writeState $Name $left 'no longer in the configuration; its cache could not be removed'
+            return $false
+        }
+        try { [System.IO.File]::Delete((Join-Path $state "sources\$Name.state")) } catch { }
+        return $true
+    }
+    # Forgets the sources the configuration $Parsed no longer names, but
+    # its own source $Own; every one where $Parsed is $null. Not while a
+    # run is in progress, which may be running from a cache (16.5): a
+    # later fetch forgets them then. A source is what has a state, or a
+    # directory in the cache: a cache whose state was gone was named by
+    # nothing, and stayed for good (backlog 86). Returns whether all of
+    # them are gone.
+    $forgetGone = {
+        param($Parsed, [string]$Own)
+        $names = New-Object 'System.Collections.Generic.List[string]'
+        foreach ($p in [System.IO.Directory]::GetFiles((Join-Path $state 'sources'), '*.state')) { $names.Add([System.IO.Path]::GetFileNameWithoutExtension($p)) }
+        if ([System.IO.Directory]::Exists($cache)) {
+            foreach ($d in [System.IO.Directory]::GetDirectories($cache)) {
+                $n = [System.IO.Path]::GetFileName($d)
+                if ($n -cne 'staging' -and -not $names.Contains($n)) { $names.Add($n) }
+            }
+        }
+        $all = $true
+        foreach ($name in $names) {
+            if ($Parsed) {
+                if (Test-VigilFetchRunning -State $state) { return $false }
+                if ($name -ceq $Own -or ($Parsed.Sections | Where-Object { $_.Name -ceq "source.$name" })) { continue }
+            }
+            if (-not (& $forget $name)) { $all = $false }
+        }
+        return $all
     }
 
     # Moves a staged directory into the cache as an entry, unless it is
@@ -516,8 +588,10 @@ function Invoke-VigilFetchReconcile {
         # What a copy that failed earlier in this fetch left there goes
         # first, as in fetch.sh: unpacking adds to what it finds, and the
         # entry of this commit would hold those files too, for as long as
-        # the commit is used (backlog 85).
-        Remove-VigilTree $tree
+        # the commit is used (backlog 85). Where it cannot be removed, this
+        # source fails, and nothing is unpacked into what is left: it ended
+        # the fetcher, for every source (backlog 86).
+        try { Remove-VigilTree $tree } catch { return @{ Why = "cannot empty $tree" } }
         $x = Invoke-VigilFetchProcess $git @("--git-dir=$mirror", '-c', 'core.autocrlf=false', 'archive', '--format=zip', '-o', $zip, $commit) $S.Secs
         if ($x.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($x.Code -ne 0) { return @{ Why = "cannot unpack ${commit}: $(Get-VigilFirstLine $x.Err)" } }
@@ -547,8 +621,10 @@ function Invoke-VigilFetchReconcile {
         $tree = Join-Path $st 'tree'
         # What a copy that failed earlier in this fetch left there goes
         # first, as in fetch.sh: robocopy adds to what it finds, and this
-        # source's entry would be of both (backlog 85).
-        Remove-VigilTree $tree
+        # source's entry would be of both (backlog 85). Where it cannot be
+        # removed, this source fails, and nothing is copied into what is
+        # left (backlog 86).
+        try { Remove-VigilTree $tree } catch { return @{ Why = "cannot empty $tree" } }
         $r = Invoke-VigilFetchProcess (Join-Path $env:SystemRoot 'System32\robocopy.exe') @($dir, $tree, '/E', '/R:0', '/W:0', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') $S.Secs
         if ($r.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out -Ends)" } }
@@ -683,6 +759,10 @@ function Invoke-VigilFetchReconcile {
         if ($ss.identity -cne $S.Identity -or -not $ss.entry -or
             -not [System.IO.Directory]::Exists((Join-Path $cache "$($S.Name)\$($ss.entry)")) -or
             ([long]$ss.checked_epoch + $S.Every) -le $f.Now) {
+            # What is thrown here fails this source, with what Windows said,
+            # and the fetch goes on to the others: it ended the fetcher, for
+            # every source (backlog 86).
+            try {
             switch -CaseSensitive ($S.Type) {
                 'git' { $r = & $syncGit $S $ss }
                 'local' { $r = & $syncLocal $S }
@@ -699,11 +779,13 @@ function Invoke-VigilFetchReconcile {
                     }
                 }
             }
+            }
+            catch { $r = @{ Why = Get-VigilFirstLine $_.Exception.GetBaseException().Message } }
             $ss.checked_epoch = [string]$f.Now
             if ($r.Why) {
                 $ss.failures = [string]([int]$ss.failures + 1)
-                & $writeState $S.Name $ss $r.Why
                 $result = @{ Why = $r.Why }
+                try { & $writeState $S.Name $ss $r.Why } catch { }
             }
             else {
                 if ($r.Kind -ceq 'branch' -and $r.Entry -cne $ss.entry) {
@@ -713,8 +795,9 @@ function Invoke-VigilFetchReconcile {
                     & $note "WARN source.$($S.Name): tag '$($S.Ref)' moved from $($r.Entry) to $($r.Moved); still using $($r.Entry); to use the new commit, set ref to it (W_TAG_MOVED)"
                 }
                 $ss.identity = $S.Identity; $ss.entry = $r.Entry; $ss.kind = $r.Kind; $ss.failures = '0'; $ss.ok_epoch = [string]$f.Now
-                & $writeState $S.Name $ss ''
                 $result = @{ Entry = $r.Entry }
+                try { & $writeState $S.Name $ss '' }
+                catch { $result = @{ Why = "cannot write its state: $(Get-VigilFirstLine $_.Exception.GetBaseException().Message)" } }
             }
         }
         & $next ([long]$ss.checked_epoch + $S.Every)
@@ -797,6 +880,34 @@ function Invoke-VigilFetchReconcile {
     $f.Record = if ($f.Active) { $f.Active } else { $Script:VigilActiveDamaged }
     $f.Tags = if ($f.Active) { & $tagsOf (ConvertFrom-VigilConfig -Path $f.Active.Config) } else { & $tagsOf $Ctx.Parsed }
 
+    # Local again (16.5): the configuration names no source any more, and
+    # is no pointer file. Nothing is fetched or activated, and what
+    # fetching left is cleared away: the activation records, every source
+    # with its cache, the entries and stored configurations nothing names.
+    # Nothing did that: the fetcher was no longer started, and the last
+    # source taken out left its cache and its state for good (backlog 86).
+    # Not while a run is in progress, which may be running from the cache:
+    # the fetcher comes back in five minutes then, as it does where
+    # anything could not be removed. With nothing left, it leaves no time
+    # to come back at.
+    if (-not (Test-VigilFetchMode -Parsed $Ctx.Parsed)) {
+        $left = $false
+        if (Test-VigilFetchRunning -State $state) { $left = $true }
+        else {
+            foreach ($r in @('config.active', 'config.previous')) { try { [System.IO.File]::Delete((Join-Path $state $r)) } catch { $left = $true } }
+            if (-not (& $forgetGone $null '')) { $left = $true }
+            Remove-VigilFetchGarbage -Root $Root -State $state
+        }
+        try { Remove-VigilTree $st } catch { }
+        if ([System.IO.Directory]::Exists($st)) { $left = $true }
+        if ($left) { Write-VigilFetchNext -State $state -F $f }
+        else {
+            [System.IO.File]::Delete((Join-Path $state 'fetch.next'))
+            $f.NextSaid = $true
+        }
+        return @{ Ok = $true; Reason = '' }
+    }
+
     # The candidate: the configuration from its source (6.8), or the local
     # file.
     $csrc = Get-VigilConfigValue $Ctx.Parsed 'vigil' 'config_source' ''
@@ -807,9 +918,14 @@ function Invoke-VigilFetchReconcile {
         $origin = "source.$csrc $cfile"
         $r = & $sync (Get-VigilFetchSource $Ctx.Parsed $csrc) $cfile
         $p = Join-Path $cache ("$csrc\$($r.Entry)\" + $cfile.Replace('/', '\'))
+        # Looked for, measured and read by a path taken at any length:
+        # nothing is started from this file, so the 259 characters of a
+        # script (below) are nothing to it. By a plain path Windows
+        # PowerShell said "not found" of one more than 260 characters down
+        # in the cache, where PowerShell 7 read it (backlog 86).
         if ($r.Why) { & $failed $csrc $r.Why }
-        elseif (-not [System.IO.File]::Exists($p)) { & $failed $csrc "$cfile not found" }
-        elseif ((New-Object System.IO.FileInfo $p).Length -gt $Script:VigilFetchConfigMax) { & $failed $csrc "$cfile is larger than $($Script:VigilFetchConfigMax) bytes" }
+        elseif (-not [System.IO.File]::Exists((ConvertTo-VigilLongPath $p))) { & $failed $csrc "$cfile not found" }
+        elseif ((New-Object System.IO.FileInfo (ConvertTo-VigilLongPath $p)).Length -gt $Script:VigilFetchConfigMax) { & $failed $csrc "$cfile is larger than $($Script:VigilFetchConfigMax) bytes" }
         else { $cand = $p }
     }
     else {
@@ -824,7 +940,7 @@ function Invoke-VigilFetchReconcile {
         # The candidate is read once: its digest and the copy kept under
         # that name are then of the same bytes, whatever is saved over the
         # file meanwhile.
-        try { $bytes = [System.IO.File]::ReadAllBytes($cand) } catch { $f.Failed = "cannot read $cand" }
+        try { $bytes = [System.IO.File]::ReadAllBytes((ConvertTo-VigilLongPath $cand)) } catch { $f.Failed = "cannot read $cand" }
     }
     if (-not $f.Failed) {
         $sha = Get-VigilBytesSha $bytes
@@ -925,7 +1041,10 @@ function Invoke-VigilFetchReconcile {
         }
         $lines = "config $sha`n"
         foreach ($x in $refs) {
-            $r = & $ref $parsed $x.Src $x.File $x.Want
+            # A cached script that cannot be read, for one, fails its source
+            # (backlog 86).
+            try { $r = & $ref $parsed $x.Src $x.File $x.Want }
+            catch { $r = @{ Why = "$($x.File): $(Get-VigilFirstLine $_.Exception.GetBaseException().Message)" } }
             if ($r.Why) { & $failed $x.Src $r.Why; continue }
             $body += "script         = $($x.Src) $($r.Entry) $($r.Sha) $($x.File)`n"
             $lines += "script $($x.Src) $($x.File) $($r.Sha)`n"
@@ -954,32 +1073,8 @@ function Invoke-VigilFetchReconcile {
             & $note "configuration revision $revision activated ($origin)"
             $f.Events.Add("$($f.Now) vigil.config.activated 1 count $($f.Tags) revision=$revision")
         }
-        # Sources no longer named are forgotten, with their cache: not while
-        # a run is in progress, which may be running from it (16.5). A later
-        # fetch forgets them. The cache goes first, and the source's state
-        # only once it is gone, since the state is what makes a later fetch
-        # try again. A cache that cannot be removed now, as when a file of
-        # it is open in another program, is said and fails nothing. Before,
-        # the state went first and the fetch then failed: nothing named the
-        # source any more, and its cache stayed (backlog 85).
-        foreach ($p in [System.IO.Directory]::GetFiles((Join-Path $state 'sources'), '*.state')) {
-            if (Test-VigilFetchRunning -State $state) { break }
-            $name = [System.IO.Path]::GetFileNameWithoutExtension($p)
-            if ($name -ceq $csrc -or ($parsed.Sections | Where-Object { $_.Name -ceq "source.$name" })) { continue }
-            try { Remove-VigilTree (Join-Path $cache $name) }
-            catch {
-                & $note "WARN source.${name}: no longer in the configuration, but its cache could not be removed ($(Get-VigilFirstLine $_.Exception.GetBaseException().Message)); the next fetch tries again"
-                # Its state stays to name it, without the time of its last
-                # successful check: the supervisor reports how long ago that
-                # was for every source with one (14.5), and this one is no
-                # longer checked.
-                $left = & $readState $name
-                $left.ok_epoch = ''
-                & $writeState $name $left 'no longer in the configuration; its cache could not be removed'
-                continue
-            }
-            [System.IO.File]::Delete($p)
-        }
+        # Sources no longer named are forgotten, with their cache.
+        [void](& $forgetGone $parsed $csrc)
         Remove-VigilFetchGarbage -Root $Root -State $state
     }
 
@@ -991,7 +1086,9 @@ function Invoke-VigilFetchReconcile {
         $own = Get-VigilOwnEventsPath -Dir $in -Epoch $f.Now -Name 'vigil_fetch'
         Write-VigilFileAtomic -Path $own -Text (Get-VigilOwnEventsText -Path $own -Epoch $f.Now -Events $f.Events)
     }
-    Remove-VigilTree $st
+    # Staging goes as it came; what cannot be removed of it is left for the
+    # next fetch, and does not fail this one (backlog 86).
+    try { Remove-VigilTree $st } catch { }
     if ($f.Failed) { return @{ Ok = $false; Reason = $f.Failed } }
     return @{ Ok = $true; Reason = '' }
 }
@@ -1046,7 +1143,9 @@ function Remove-VigilFetchGarbage {
             foreach ($d in [System.IO.Directory]::GetFileSystemEntries($s)) {
                 $e = [System.IO.Path]::GetFileName($d)
                 if ($e -ceq 'repo.git' -or $keep.Contains("$name\$e")) { continue }
-                try { if ([System.IO.Directory]::Exists($d)) { Remove-VigilTree $d } else { [System.IO.File]::Delete($d) } } catch { }
+                # An entry is taken out of the cache whole, or left whole for
+                # a later fetch (backlog 86).
+                try { if ([System.IO.Directory]::Exists($d)) { Remove-VigilCacheDir $d (Join-Path $cache 'staging') } else { [System.IO.File]::Delete($d) } } catch { }
             }
         }
     }

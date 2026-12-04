@@ -160,6 +160,7 @@ function Invoke-VigilPrecheck {
         if ($Cached) { $file = $Cached }
         $denied = Get-VigilDenied $file
         if ($denied) { & $fail "job.${Id}: cannot read $denied from this account" }
+        elseif (Get-VigilScriptTooFar $file) { & $fail "job.${Id}: $(Get-VigilScriptTooFar $file)" }
         elseif (-not [System.IO.File]::Exists($file)) {
             # A pack's job: whether the pack is here, and has it (backlog 67).
             $why = if ($Cached) { '' } else { Get-VigilPackMissing -Root $Root -File $jobFile }
@@ -310,7 +311,8 @@ function Invoke-VigilPrecheck {
     # busiest minute, each with a worker of its own.
     if (-not $Job -and $checkJobs) {
         $now = [DateTimeOffset]::Now
-        $busy = Get-VigilScheduleBusiest -Index $jobsIndex -Now ($now.ToString('yyyy-MM-ddTHH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + $now.ToString('zzz').Replace(':', ''))
+        $refused = @($jobsRecords | Where-Object { $_.Kind -ceq 'INVALID' } | ForEach-Object { [string]$_.Job })
+        $busy = Get-VigilScheduleBusiest -Index $jobsIndex -Skip $refused -Now ($now.ToString('yyyy-MM-ddTHH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + $now.ToString('zzz').Replace(':', ''))
         if ($busy.Count -ge 2) { $out.Add("  note  busiest minute in the next 24 hours: $($busy.At), $($busy.Count) jobs start in it") }
         # What those runs would keep busy, at what they took in the last
         # hour: a warning when it is above half the machine (8, 16.4).

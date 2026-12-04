@@ -28,6 +28,14 @@ $root = Join-Path ([System.IO.Path]::GetTempPath()) "vigil-pre.$PID"
 $shell = (Get-Process -Id $PID).Path
 $script:pass = 0
 $script:fail = 0
+# An error the suite did not expect is a failure. It ends the statement it
+# is in, the whole try below among them: the suite went on to its summary,
+# which counted the checks run until then, and exited 0 (backlog 86).
+trap {
+    $script:fail++
+    Write-Host "  FAIL  an error the suite did not expect, at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    continue
+}
 
 function Test-Equal {
     param([string]$Name, [string]$Expected, [string]$Actual)
@@ -171,6 +179,41 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'busiest minute: said' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')
     [void](Invoke-Vigil @('precheck', 'a'))
     Test-Equal 'busiest minute: not for one job' 'False' "$(@($script:lines | Where-Object { $_ -match 'busiest minute' }).Count -gt 0)"
+    # A job the configuration is refused for is not counted, and none of
+    # its settings is read: pre-flight worked the busiest minute out from
+    # every job, and for a run_every that is no duration it showed
+    # PowerShell's own error above its own message (backlog 86).
+    [System.IO.File]::AppendAllText($cfg, ("`n[job.g]`nfile        = scripts\ok.ps1`nrun_at      = 03:00`nmax_runtime = soon`n`n" +
+        "[job.h]`nfile      = scripts\ok.ps1`nrun_every = soon`n"))
+    $rc = Invoke-Vigil @('precheck')
+    $saidG = @($script:lines | Where-Object { $_ -cmatch '^  INVALID  job\.g, line \d+: .*: soon \(E_DURATION\)$' }).Count
+    $saidH = @($script:lines | Where-Object { $_ -cmatch "^  INVALID  job\.h, line \d+: 'run_every' must be a duration such as 30s, 5m, 2h or 7d: soon \(E_DURATION\)$" }).Count
+    Test-Equal 'busiest minute, jobs refused: pre-flight fails, and says each' '1|1|1' "$rc|$saidG|$saidH"
+    Test-Equal 'busiest minute, jobs refused: only the jobs that will run are counted' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')
+    Test-Equal 'busiest minute, jobs refused: nothing of the shell''s own is shown' '0' "$(@($script:lines | Where-Object { $_ -match 'Cannot convert|^At |CategoryInfo|FullyQualifiedErrorId|^\s*\+ |^Line \|' }).Count)"
+
+    # A local script too far down to be started (16.5; backlog 86): Windows
+    # starts a batch file from a path of 259 characters at most. Windows
+    # PowerShell said "file not found" of one at 260, and pre-flight
+    # failed; PowerShell 7 said "could not start", and pre-flight passed.
+    # Both say why now, alike, and so does vigil run.
+    # Lengths are counted with a short name in the root written out
+    # (C:\Users\RUNNER~1\...), as Windows PowerShell counts them.
+    $farDir = Join-Path ([System.IO.Path]::GetFullPath($root)) 'scripts\far'
+    $farName = 'f' * (259 - $farDir.Length - 5) + '.cmd'
+    $atLimit = Join-Path $farDir $farName
+    $past = Join-Path $farDir ('g' + $farName)
+    [void][System.IO.Directory]::CreateDirectory($farDir)
+    foreach ($f in @($atLimit, $past)) { [System.IO.File]::WriteAllText("\\?\$f", "@echo off`r`necho metric far 1`r`n") }
+    [System.IO.File]::WriteAllText($cfg, ("[job.at]`nfile      = scripts\far\$farName`nrun_every = 3650d`n`n" +
+        "[job.past]`nfile      = scripts\far\g$farName`nrun_every = 3650d`n"))
+    $rc = Invoke-Vigil @('precheck')
+    $why = "\\g$([regex]::Escape($farName)) cannot be started: its path is 260 characters long, and on Windows a job's script is started from 259 at most"
+    Test-Equal 'script too far down: pre-flight fails, and says why, of that job alone' '1|1|0' "$rc|$(@($script:lines | Where-Object { $_ -cmatch "^  FAIL  job\.past: .*$why$" }).Count)|$(@($script:lines | Where-Object { $_ -match 'FAIL  job\.at' }).Count)"
+    [void](Invoke-Vigil @('run', 'past'))
+    Test-Equal 'script too far down: vigil run refuses it with the same words' 'True' "$(@($script:lines | Where-Object { $_ -cmatch $why }).Count -gt 0)"
+    [void](Invoke-Vigil @('run', 'at'))
+    Test-Equal 'script too far down: at 259 characters it runs' 'True' "$(@($script:lines | Where-Object { $_ -cmatch '^at: succeeded' }).Count -gt 0)"
 
     # 7. The CPU the runs need (8, 16.4): each job's runs in the next 24
     # hours at what its runs took in the last hour, plus a sender each batch

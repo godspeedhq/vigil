@@ -617,7 +617,7 @@ _vigil_svc_runs() {
 # vigil uninstall (18.8): the service, the proven workers, then the root
 # (all of it, or all but config/, scripts/ and packs/), and the command link.
 vigil_uninstall() {
-    local root=$1 yes=$2 keep=$3 statedir=$root/state n link answer p i alive
+    local root=$1 yes=$2 keep=$3 statedir=$root/state n link answer p i alive scripts=scripts
     if [ ! -f "$root/app/vigil" ] || [ "$root" = / ] || [ "$root" = "$HOME" ]; then
         _vigil_svc_err "$root does not look like a Vigil install root (no app/vigil); nothing removed"
         return 1
@@ -631,15 +631,17 @@ vigil_uninstall() {
     # Counted by the NUL each name ends at: a file with a newline in its
     # name counted as two (backlog 85).
     n=$(find "$root/scripts" -type f -print0 2> /dev/null | LC_ALL=C tr -dc '\0' | wc -c | tr -d ' ')
+    # One is "1 script": it said "1 scripts" (backlog 86).
+    [ "$n" != 1 ] || scripts=script
 
     printf 'vigil uninstall will remove:\n'
     _vigil_svc_os 2> /dev/null && _vigil_svc_find "$root" && [ -n "$_vs_mode" ] &&
         printf '  the %s service registration (%s mode)\n' "$_vs_os" "$_vs_mode"
     [ -n "$_vs_pids" ] && printf '  running Vigil processes:%s\n' "$_vs_pids"
     if [ "$keep" = 1 ]; then
-        printf '  %s, except config/, scripts/ and packs/ (%s scripts kept)\n' "$root" "$n"
+        printf '  %s, except config/, scripts/ and packs/ (%s %s kept)\n' "$root" "$n" "$scripts"
     else
-        printf '  %s, including config/ and scripts/ (%s scripts)\n' "$root" "$n"
+        printf '  %s, including config/ and scripts/ (%s %s)\n' "$root" "$n" "$scripts"
     fi
     [ -n "$link" ] && printf '  the vigil command:%s\n' "$link"
     [ -n "$_vs_unproven" ] && printf 'and leave running, since they cannot be proven to be Vigil'"'"'s:%s\n' "$_vs_unproven"

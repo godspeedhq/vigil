@@ -28,6 +28,14 @@ $root = Join-Path ([System.IO.Path]::GetTempPath()) "vigil-it.$PID"
 $shell = (Get-Process -Id $PID).Path
 $script:pass = 0
 $script:fail = 0
+# An error the suite did not expect is a failure. It ends the statement it
+# is in, the whole try below among them: the suite went on to its summary,
+# which counted the checks run until then, and exited 0 (backlog 86).
+trap {
+    $script:fail++
+    Write-Host "  FAIL  an error the suite did not expect, at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    continue
+}
 
 function Test-Equal {
     param([string]$Name, [string]$Expected, [string]$Actual)
@@ -311,6 +319,26 @@ try {
     $rid2 = Get-StateValue $leaverState 'run_id'
     Test-Equal 'left running: the job is run again beside it' '0|succeeded|True' "$code|$(Get-StateValue $leaverState 'status')|$([bool]$rid2 -and $rid2 -cne $rid1)"
     Test-Equal 'left running: and the first program is still at it' 'True' "$((Wait-Wrote $rid1 $wrote2) -gt $wrote2)"
+    # A caller that reads vigil run's output through a pipe (backlog 86).
+    # The program had every handle the worker could pass on, the caller's
+    # pipe among them, and the caller's read ended only when the program
+    # did. It ends with the run now, on PowerShell 7. On Windows
+    # PowerShell another copy of that pipe, one the worker cannot see,
+    # still reaches the program, and the caller waits as before (24).
+    # The program here goes on for minutes.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $shell
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$vigil`" -Root `"$root`" run leaver"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $pp = [System.Diagnostics.Process]::Start($psi)
+    $readOut = $pp.StandardOutput.ReadToEndAsync()
+    $readErr = $pp.StandardError.ReadToEndAsync()
+    $done = $readOut.Wait(60000) -and $readErr.Wait(5000)
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
+        Test-Equal 'left running: a caller reading vigil run through a pipe has all of it when the run ends, not when the program does' 'True|True' "$done|$($done -and $readOut.Result -cmatch 'leaver: succeeded')"
+    }
+    else { Write-Host '  SKIP  left running, read through a pipe: on Windows PowerShell the caller waits for the program (24)' }
 }
 finally {
     # The programs end by themselves at their next look for this file. A
@@ -330,6 +358,20 @@ $pipedLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\ok') -Filter
 Test-Equal 'through pipes: the job runs, and succeeds' '0|succeeded' "$($r.Code)|$(Get-StateValue (Join-Path $root 'state\jobs\ok.state') 'status')"
 Test-Equal 'through pipes: its output and its error output are in its log' '1|1' "$(([regex]::Matches($pipedLog, "$pipedRun out metric rows 5 table=orders\r?`n")).Count)|$(([regex]::Matches($pipedLog, "$pipedRun err to stderr\r?`n")).Count)"
 Test-Equal 'through pipes: and its metric is in its events' 'True' "$((Get-Events 'ok') -match '(?m)^ok\.rows 5 gauge ')"
+# And a job that leaves a program running, through pipes (24; backlog 86):
+# the run lasts as long as the program, as it did before 1.5.13, and is
+# then recorded. Only an ordinary job was run this way.
+Remove-Item -LiteralPath (Join-Path $scripts 'stay.stop') -ErrorAction SilentlyContinue
+$env:VIGIL_TEST_NO_DYNAMIC_CODE = '1'
+try {
+    $pp = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $root 'piped.out') -RedirectStandardError (Join-Path $root 'piped.err') `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'leaver')
+    $waited = -not $pp.WaitForExit(10000)
+    [System.IO.File]::WriteAllText((Join-Path $scripts 'stay.stop'), '')
+    $ended = $pp.WaitForExit(30000)
+}
+finally { Remove-Item Env:\VIGIL_TEST_NO_DYNAMIC_CODE }
+Test-Equal 'through pipes, a program left running: the run lasts as long as the program, and is then recorded' 'True|True|succeeded' "$waited|$ended|$(Get-StateValue $leaverState 'status')"
 
 # Events that cannot be written to the spool do not cost the run its
 # outcome: the final state is written, and the job's log says it (V-06).
