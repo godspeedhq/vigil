@@ -985,6 +985,13 @@ EOF_REPORT
                 # This copy is the newest valid configuration again: nothing
                 # fetched has been in force since it was made (see below).
                 rm -f "$_su_statedir/config.fetched"
+                # Nor is anything fetched in force any more, and the
+                # activation records go too. They stayed, and a source
+                # added again later brought back the configuration last
+                # fetched, however old, until its first fetch, where the
+                # local one that was in force stays (16.5, backlog 86).
+                rm -f "$_su_statedir/config.active" "$_su_statedir/config.previous"
+                _su_local=$(_vigil_fetch_digest < "$_su_root/config/vigil.config")
                 # A purely local configuration has a revision too (16.5).
                 _su_revision=$(printf 'config %s\n' "$(_vigil_fetch_digest < "$_su_root/config/vigil.config")" | _vigil_fetch_digest)
                 _su_revision=${_su_revision:0:12}
@@ -1184,6 +1191,18 @@ _vigil_sup_fetch_due() {
     _vigil_sup_isnum "$next" || next=''
     [ "$local" != "$_su_local" ] && return 0
     [ -z "$next" ] || [ "$_su_epoch" -ge "$next" ]
+}
+
+# Whether anything is left of sources the configuration no longer has,
+# where it is local again: the fetcher is started until it has forgotten
+# them. It was not started any more, and the last source taken out left
+# its cache and its state for good (16.5, backlog 86).
+_vigil_sup_fetch_left() {
+    local f
+    for f in "$_su_statedir"/sources/*.state "$_su_root"/cache/*; do
+        [ -e "$f" ] && return 0
+    done
+    return 1
 }
 
 # Whether the forwarder should run: at each check_every, once any backoff is
@@ -1610,7 +1629,7 @@ _vigil_sup_tick() {
 
     # The fetcher (16.5): like the sender, one at a time, started apart from
     # the jobs, so a slow source never delays a tick.
-    if [ "$_su_mode" = fetch ]; then
+    if [ "$_su_mode" = fetch ] || _vigil_sup_fetch_left; then
         _vigil_sup_account vigil_fetch
         if [ "$_su_active" = - ] && _vigil_sup_fetch_due; then
             _vigil_sup_start vigil_fetch

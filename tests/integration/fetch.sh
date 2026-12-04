@@ -969,6 +969,163 @@ if printf '1\n' > "$root/odd/$odd_name" 2>/dev/null; then
     check "newline in a name: and its script reads what the file holds now" 'odd: succeeded|metric odd 2' "$(run odd)"
 fi
 
+# An entry that cannot be taken out of the cache (backlog 86). The fetcher
+# removed an entry nothing named any more where it lay: what could be
+# removed of it went, and where the folder itself could not go, it stayed
+# without its files. When its source held that content again, the folder
+# was taken for the whole entry, and its script was "not found" at every
+# fetch, until the cache was removed by hand. An entry is moved out of the
+# cache before it is removed now, and one that cannot be moved stays whole.
+# Here nothing can be taken out of cache/part during one fetch. An account
+# that may write anywhere is not told no, and has nothing to show.
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$root/part"
+    printf 'echo "metric part $(cat "$(dirname "$0")/data.txt")"\n' > "$root/part/part.sh"
+    printf '1\n' > "$root/part/data.txt"
+    part_entry() { sed -n 's|^script *= *part \([^ ]*\) .*|\1|p' "$root/state/config.active" | head -n 1; }
+    part_config() {
+        kept_config
+        printf '\n[source.part]\ntype = local\npath = part\ncheck_every = 1s\n\n[job.part]\nsource    = part\nfile      = part.sh\nrun_every = 3650d\n'
+    }
+    part_config > "$root/config/vigil.config"
+    fetch_only
+    p1=$(part_entry)
+    printf '2\n' > "$root/part/data.txt"
+    sleep 1
+    fetch_only
+    check "entry held: fetched, and fetched again when it changed" 'succeeded yes' "$(fetch_status) $([ -n "$p1" ] && [ "$(part_entry)" != "$p1" ] && echo yes || echo no)"
+    # A third revision, of the same content of the source: the first entry
+    # is then named by neither record, and the fetcher removes it.
+    chmod 555 "$root/cache/part"
+    {
+        part_config
+        printf '\n[job.part_again]\nsource    = part\nfile      = part.sh\nrun_every = 3650d\n'
+    } > "$root/config/vigil.config"
+    sleep 1
+    fetch_only
+    chmod 755 "$root/cache/part"
+    check "entry held: nothing of an entry that cannot be taken out of the cache is removed" 'succeeded yes yes' "$(fetch_status) $(yes_no test -f "$root/cache/part/$p1/part.sh") $(yes_no test -f "$root/cache/part/$p1/data.txt")"
+    printf '1\n' > "$root/part/data.txt"
+    sleep 1
+    fetch_only
+    check "entry held: its source holding that content again, the entry is used, and is whole" "succeeded $p1" "$(fetch_status) $(part_entry)"
+    check "entry held: and its script runs from it" 'part: succeeded|metric part 1' "$(run part)"
+fi
+
+# Local again (backlog 86). When the configuration no longer named a source,
+# nothing was fetched any more, and nothing cleared what fetching had left:
+# the sources' caches and state stayed for good, and so did the activation
+# records, so that a source added again later brought back the
+# configuration last fetched, however old, until its first fetch. The
+# supervisor deletes the records as it loads the local file, and starts the
+# fetcher until every source is forgotten.
+mkdir -p "$root/scripts"
+printf 'echo "metric plain 1"\n' > "$root/scripts/plain.sh"
+plain_config() {
+    base_config
+    printf '[job.plain]\nfile      = scripts/plain.sh\nrun_every = 3650d\n'
+}
+kept_config > "$root/config/vigil.config"
+fetch
+lrev=$(revision)
+check "local again: first a source, and its job runs" 'kept: succeeded|metric kept 8' "$(run kept)"
+n=$(fetches)
+plain_config > "$root/config/vigil.config"
+tick
+check "local again: the activation records go as the local file is loaded" 'no no' "$(yes_no test -e "$root/state/config.active") $(yes_no test -e "$root/state/config.previous")"
+i=0
+while [ -n "$(ls "$root/state/sources" 2>/dev/null)" ] && [ "$i" -lt 8 ]; do
+    tick
+    i=$((i + 1))
+done
+check "local again: every source is forgotten, with its cache and the stored configurations" '0 0 0' "$(ls "$root/state/sources" 2>/dev/null | wc -l | tr -d ' ') $(ls "$root/cache" 2>/dev/null | grep -c -v '^staging$') $(ls "$root/state/configs" 2>/dev/null | wc -l | tr -d ' ')"
+check "local again: the fetcher that cleared them succeeded, and left no time to come back at" 'succeeded no' "$(fetch_status) $(yes_no test -e "$root/state/fetch.next")"
+m=$(fetches)
+check "local again: it took a fetch" yes "$([ "$m" -gt "$n" ] && echo yes || echo no)"
+tick
+tick
+check "local again: the ticks that follow start no fetch" "$m" "$(fetches)"
+check "local again: the local job runs" 'plain: succeeded|metric plain 1' "$(run plain)"
+# A source is added again, one that cannot be reached: the local
+# configuration that was in force stays in force until its first fetch.
+{
+    plain_config
+    printf '\n[source.far]\ntype = git\nurl  = http://127.0.0.1:1/far.git\nref  = main\n\n[job.far]\nsource    = far\nfile      = far.sh\nrun_every = 3650d\n'
+} > "$root/config/vigil.config"
+tick
+tick
+check "local again, then a source that cannot be reached: the local configuration stays in force, not the one last fetched" 'yes 0' "$(yes_no grep -q '^  waiting for the first fetch: the last valid configuration stays active$' "$root/logs/supervisor/jobs.log") $(grep -c "revision $lrev" "$root/logs/supervisor/jobs.log")"
+# The last source taken out while a run from its cache is in progress: the
+# cache stays for the run, and goes at a later fetch.
+rm -f "$root/go"
+{
+    plain_config
+    printf '\n[source.slow]\ntype = local\npath = slow\n\n[job.slow]\nsource    = slow\nfile      = slow.sh\nrun_every = 3650d\n'
+} > "$root/config/vigil.config"
+fetch_only
+slow_entry=$root/cache/slow/$(sed -n 's/^script *= *slow \([^ ]*\) .*/\1/p' "$root/state/config.active")
+vigil run slow > "$root/slow2.out" 2>&1 &
+run_pid=$!
+i=0
+while ! grep -q '^status *= *running' "$root/state/jobs/slow.state" 2>/dev/null && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+plain_config > "$root/config/vigil.config"
+t0=$(date '+%s')
+tick
+tick
+next=$(sed -n 's/^next_epoch = //p' "$root/state/fetch.next" 2> /dev/null)
+check "local again, a run in progress: its cache stays, and the fetcher comes back in five minutes" 'yes yes' "$(yes_no test -f "$slow_entry/data.txt") $([ -n "$next" ] && [ "$next" -ge $((t0 + 300)) ] && [ "$next" -le $((t0 + 330)) ] && echo yes || echo no)"
+: > "$root/go"
+wait "$run_pid"
+out=$(cat "$root/slow2.out")
+check "local again, a run in progress: the run keeps its files" 'slow: succeeded|metric beside 9' "${out%% in *}|$(grep -h ' out metric ' "$root/logs/jobs/slow/"*.log 2>/dev/null | tail -1 | sed 's/.* out //')"
+rm -f "$root/state/fetch.next"
+tick
+tick
+check "local again, a run in progress: forgotten by a later fetch" 'no no' "$(yes_no test -e "$root/cache/slow") $(yes_no test -e "$root/state/sources/slow.state")"
+
+# A staging tree that cannot be emptied (backlog 86). It is removed before
+# every copy, and the fetcher did not look at whether it went: cp copies
+# into a directory that is there, so the source checked after a copy that
+# failed got an entry named by, and holding, what that copy left as well.
+# The source fails now, and says so. An rm that leaves the staging tree
+# where it is stands in for a file system that will not let it go; the
+# first source holds a file that cannot be read, and its copy fails
+# part-way. An account that may read anything has nothing to show.
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$root/first" "$root/second" "$root/shim"
+    printf 'echo "metric first 1"\n' > "$root/first/first.sh"
+    printf 'left by the copy that failed\n' > "$root/first/left.txt"
+    printf 'not to be read\n' > "$root/first/unreadable.txt"
+    chmod 000 "$root/first/unreadable.txt"
+    printf 'echo "metric second 1"\n' > "$root/second/second.sh"
+    cat > "$root/shim/rm" <<EOF
+#!/bin/sh
+if [ -e "$root/hold-tree" ]; then
+    for a in "\$@"; do
+        case \$a in "$root/cache/staging/tree") exit 1 ;; esac
+    done
+fi
+exec /bin/rm "\$@"
+EOF
+    chmod 755 "$root/shim/rm"
+    {
+        plain_config
+        printf '\n[source.first]\ntype = local\npath = first\ncheck_every = 1s\n\n[source.second]\ntype = local\npath = second\ncheck_every = 1s\n'
+        printf '\n[job.first]\nsource    = first\nfile      = first.sh\nrun_every = 3650d\n\n[job.second]\nsource    = second\nfile      = second.sh\nrun_every = 3650d\n'
+    } > "$root/config/vigil.config"
+    : > "$root/hold-tree"
+    rm -f "$root/state/fetch.next"
+    PATH="$root/shim:$PATH" vigil supervise --once > /dev/null 2>&1
+    settle
+    rm -f "$root/hold-tree"
+    check "staging held: the source after a copy that failed fails too, and says its staging tree could not be emptied" 'failed yes' "$(fetch_status) $(fetch_reason | grep -q "source.second: cannot empty $root/cache/staging/tree" && echo yes || echo no)"
+    check "staging held: and nothing went into its cache" 0 "$(ls "$root/cache/second" 2>/dev/null | wc -l | tr -d ' ')"
+    chmod 644 "$root/first/unreadable.txt"
+    sleep 1
+    fetch_only
+    check "staging held: let go, the next fetch succeeds, and both run" 'succeeded first: succeeded|metric first 1 second: succeeded|metric second 1' "$(fetch_status) $(run first) $(run second)"
+fi
+
 if [ "$fail" -gt 0 ]; then
     printf '\nfetch log:\n'
     cat "$root/logs/jobs/vigil_fetch/"*.log 2>/dev/null | tail -40

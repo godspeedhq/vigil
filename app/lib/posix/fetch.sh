@@ -205,6 +205,40 @@ _vigil_fetch_rmtree() {
     rm -rf "$1"
 }
 
+# Takes directory $1 out of the cache, and removes it: an entry is complete
+# or absent (above) while it is removed too. Removed where it lay, a tree
+# of which something could not go stayed as a folder without its files,
+# and was taken for the whole entry when its source named it again: "not
+# found" for its scripts, at every fetch, until the cache was removed by
+# hand (backlog 86). It is moved into staging first, which a fetch empties
+# as it begins and as it ends, and removed there. Where it cannot be
+# moved, nothing of it is removed: returns 1 then, with what mv said on
+# standard error. A directory is moved to another only where its owner
+# may write to it, so that is seen to first.
+_vigil_fetch_discard() {
+    local gone
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    _vf_gone=$((${_vf_gone:-0} + 1))
+    gone="$_vf_st/gone.$_vf_gone"
+    mkdir -p "$_vf_st" 2>/dev/null
+    [ -L "$1" ] || chmod u+w "$1" 2>/dev/null
+    mv "$1" "$gone" || return 1
+    _vigil_fetch_rmtree "$gone" 2>/dev/null
+    return 0
+}
+
+# Removes staging tree $1 before a copy is made in it. Returns 1, with
+# _vf_why, where something of it is left: cp and tar add to a directory
+# that is there, and the entry would be named by, and hold, what the copy
+# before it left as well. It was removed, and not looked at (backlog 86).
+_vigil_fetch_empty() {
+    _vigil_fetch_rmtree "$1" 2>/dev/null
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        _vf_why="cannot empty $1"
+        return 1
+    fi
+}
+
 # Source $1's settings from the parsed configuration, as _vfs_<key>.
 _vigil_fetch_source() {
     local sec="source.$1"
@@ -399,7 +433,7 @@ _vigil_fetch_git() {
         _vf_why="'$_vf_link' at $_vfs_ref is a symbolic link pointing outside the repository"
         return 1
     fi
-    _vigil_fetch_rmtree "$tree"
+    _vigil_fetch_empty "$tree" || return 1
     rm -f "$_vf_st/tree.tar"
     mkdir -p "$tree"
     _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" git --git-dir="$mirror" -c core.autocrlf=false archive --format=tar -o "$_vf_st/tree.tar" "$commit"
@@ -432,7 +466,7 @@ _vigil_fetch_local() {
         _vf_why="not a directory: $dir"
         return 1
     fi
-    _vigil_fetch_rmtree "$tree"
+    _vigil_fetch_empty "$tree" || return 1
     _vigil_fetch_exec "$_vfs_secs" "$_vf_st/out" "$_vf_st/err" cp -RL "$dir" "$tree"
     rc=$?
     if [ "$rc" -eq 124 ]; then
@@ -792,8 +826,97 @@ _vigil_fetch_gc() {
         e=${e#"$_vw_statedir"/}
         case $e in staging/* | */repo.git) continue ;; esac
         case $keep in *" $e "*) continue ;; esac
-        _vigil_fetch_rmtree "$d"
+        # An entry is taken out of the cache whole, or left whole for a
+        # later fetch; a stored configuration is one file.
+        if [ -d "$d" ] && [ ! -L "$d" ]; then
+            _vigil_fetch_discard "$d" 2>/dev/null
+        else
+            rm -f "$d"
+        fi
     done
+}
+
+# Forgets source $1: its cache first, and its state only once that has
+# gone. The state is all that still names the source, so with it gone
+# first, a cache that could not be removed at that moment was never tried
+# again, and stayed (backlog 85). Returns 1 where the cache is still
+# there: it is whole, and tried again at the next fetch.
+_vigil_fetch_forget() {
+    local why
+    if why=$(_vigil_fetch_discard "${_vw_root:?}/cache/$1" 2>&1); then
+        rm -f "$_vw_statedir/sources/$1.state"
+        return 0
+    fi
+    # Its state stays to name it, without the time of its last successful
+    # check: the supervisor reports how long ago that was for every
+    # source with one (14.5), and this one is no longer checked.
+    why=${why%%$'\n'*}
+    [ "${#why}" -le 200 ] || why=${why:0:200}
+    _vigil_wk_log "$_vw_run run WARN source.$1: no longer in the configuration, but its cache could not be removed ($why); the next fetch tries again"
+    _vigil_fetch_state_read "$1"
+    _vft_ok=''
+    _vigil_fetch_state_write "$1" 'no longer in the configuration; its cache could not be removed'
+    return 1
+}
+
+# Forgets the sources the configuration no longer names: every one, where
+# $1 is 'all'; otherwise but the configuration's own source $2 and those
+# it has a section for, and not while a run is in progress, which may be
+# running from a cache (16.5): a later fetch forgets them then. A source
+# is what has a state, or a directory in the cache: a cache whose state
+# was gone (deleted with the state directory, for one) was named by
+# nothing, and stayed for good (backlog 86). Returns 1 where a cache is
+# still there.
+_vigil_fetch_forget_gone() {
+    local f name seen=' ' rc=0
+    for f in "$_vw_statedir"/sources/*.state "$_vw_root"/cache/*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        name=${f##*/}
+        case $f in
+            "$_vw_statedir"/sources/*) name=${name%.state} ;;
+            *) [ "$name" != staging ] || continue ;;
+        esac
+        case $seen in *" $name "*) continue ;; esac
+        seen="$seen$name "
+        if [ "$1" != all ]; then
+            _vigil_fetch_running && break
+            [ "$name" = "$2" ] && continue
+            vigil_config_section "source.$name"
+            [ "$VIGIL_CFG_SEC" -ge 0 ] && continue
+        fi
+        _vigil_fetch_forget "$name" || rc=1
+    done
+    return "$rc"
+}
+
+# Local again (16.5): the configuration names no source any more, and is
+# no pointer file. Nothing is fetched or activated, and what fetching
+# left is cleared away: the activation records, every source with its
+# cache, the entries and stored configurations nothing names. Nothing
+# did that: the fetcher was no longer started, and the last source taken
+# out left its cache and its state for good (backlog 86). Not while a
+# run is in progress, which may be running from the cache: the fetcher
+# comes back in five minutes then, as it does where a cache could not be
+# removed. With nothing left, it leaves no time to come back at.
+_vigil_fetch_clear() {
+    local left=''
+    if _vigil_fetch_running; then
+        left=1
+    else
+        rm -f "$_vw_statedir/config.active" "$_vw_statedir/config.previous"
+        _vigil_fetch_forget_gone all || left=1
+        _vigil_fetch_gc
+    fi
+    # Staging goes as at the end of any fetch; what is left of it is tried
+    # again like the rest.
+    _vigil_fetch_rmtree "$_vf_st" 2>/dev/null
+    [ ! -e "$_vf_st" ] || left=1
+    if [ -n "$left" ]; then
+        printf 'next_epoch = %s\nlocal = %s\n' "$((_vf_now + 300))" "$_vf_local" > "$_vw_statedir/fetch.next.tmp.$$" &&
+            mv -f "$_vw_statedir/fetch.next.tmp.$$" "$_vw_statedir/fetch.next"
+    else
+        rm -f "$_vw_statedir/fetch.next"
+    fi
 }
 
 vigil_fetch() {
@@ -816,8 +939,12 @@ vigil_fetch() {
         return 1
     fi
     _vf_events=() _vf_sn=() _vf_se=() _vf_sw=()
-    _vf_failed='' _vf_failed_names='' _vf_next=''
+    _vf_failed='' _vf_failed_names='' _vf_next='' _vf_gone=0
     _vf_local=$(_vigil_fetch_digest < "$_vw_root/config/vigil.config")
+    if ! vigil_fetch_mode; then
+        _vigil_fetch_clear
+        return 0
+    fi
 
     # Event tags come from the active configuration, else the local file.
     if vigil_active_read "$_vw_statedir" && vigil_config_parse "$VIGIL_ACT_CONFIG"; then
@@ -996,36 +1123,8 @@ EOF_REPORT
             _vigil_wk_log "$_vw_run run configuration revision $revision activated ($origin)"
             _vf_events[${#_vf_events[@]}]="$_vf_now vigil.config.activated 1 count $_vf_tags revision=$revision"
         fi
-        # Sources no longer named are forgotten, with their cache: not while
-        # a run is in progress, which may be running from it (16.5). A later
-        # fetch forgets them. The cache goes first, and the source's state
-        # only once it has: the state is all that still names the source,
-        # so with it gone first, a cache that could not be removed at that
-        # moment was never tried again, and stayed (backlog 85).
-        for f in "$_vw_statedir"/sources/*.state; do
-            [ -f "$f" ] || continue
-            _vigil_fetch_running && break
-            name=${f##*/}
-            name=${name%.state}
-            [ "$name" = "$csrc" ] && continue
-            vigil_config_section "source.$name"
-            [ "$VIGIL_CFG_SEC" -ge 0 ] && continue
-            if why=$(_vigil_fetch_rmtree "${_vw_root:?}/cache/$name" 2>&1); then
-                rm -f "$f"
-            else
-                # What is left of it is tried again at the next fetch. Its
-                # state stays to name it, without the time of its last
-                # successful check: the supervisor reports how long ago
-                # that was for every source with one (14.5), and this
-                # one is no longer checked.
-                why=${why%%$'\n'*}
-                [ "${#why}" -le 200 ] || why=${why:0:200}
-                _vigil_wk_log "$_vw_run run WARN source.$name: no longer in the configuration, but its cache could not be removed ($why); the next fetch tries again"
-                _vigil_fetch_state_read "$name"
-                _vft_ok=''
-                _vigil_fetch_state_write "$name" 'no longer in the configuration; its cache could not be removed'
-            fi
-        done
+        # Sources no longer named are forgotten, with their cache.
+        _vigil_fetch_forget_gone named "$csrc"
         _vigil_fetch_gc
     fi
 
