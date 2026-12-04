@@ -209,7 +209,7 @@ require_env = VIGIL_IT_SURELY_UNSET
         "[job.past]`nfile      = scripts\far\g$farName`nrun_every = 3650d`n"))
     $rc = Invoke-Vigil @('precheck')
     $why = "\\g$([regex]::Escape($farName)) cannot be started: its path is 260 characters long, and on Windows a job's script is started from 259 at most"
-    Test-Equal 'script too far down: pre-flight fails, and says why, of that job alone' '1|1|0' "$rc|$(@($script:lines | Where-Object { $_ -cmatch "^  FAIL  job\.past: .*$why$" }).Count)|$(@($script:lines | Where-Object { $_ -match 'job\.at' }).Count)"
+    Test-Equal 'script too far down: pre-flight fails, and says why, of that job alone' '1|1|0' "$rc|$(@($script:lines | Where-Object { $_ -cmatch "^  FAIL  job\.past: .*$why$" }).Count)|$(@($script:lines | Where-Object { $_ -match 'FAIL  job\.at' }).Count)"
     [void](Invoke-Vigil @('run', 'past'))
     Test-Equal 'script too far down: vigil run refuses it with the same words' 'True' "$(@($script:lines | Where-Object { $_ -cmatch $why }).Count -gt 0)"
     [void](Invoke-Vigil @('run', 'at'))
