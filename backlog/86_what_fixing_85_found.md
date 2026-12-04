@@ -1,9 +1,9 @@
 # 86. What fixing backlog 85 found
 
-Eighteen findings from fixing backlog 85, left for a branch of their
+Nineteen findings from fixing backlog 85, left for a branch of their
 own. Six came from an independent read of that branch (1, 3 to 6, 13),
-six from the helper that did the Windows fetcher's part (7 to 12), six
-from the work itself (2, 14 to 18). Three follow from the fixes of
+six from the helper that did the Windows fetcher's part (7 to 12),
+seven from the work itself (2, 14 to 19). Three follow from the fixes of
 backlog 85 themselves (3, 4, 14), and are new in 1.5.13; of the check
 that failed once in 17 that is not known; the others were there before.
 Some were run or seen, and say so; the others were read in the code, and
@@ -136,7 +136,20 @@ affected, and the specification is to say which.
     many checks ran. Seen: `Fetch.ps1`, started where `Get-FileHash`
     was not to be found, said `1 passed, 0 failed` and exited 0. The
     round of 17 that ended on an error was `Logs.ps1`, which is built
-    the same way. The structure read in the others.
+    the same way. The structure read in the others. Until it is
+    fixed a green run is to be read: the checks of backlog 85 were,
+    for such errors, and every suite's count was compared with the
+    run before, which is how 19 was found.
+19. **Windows: `vigil precheck` shows PowerShell's own error for a
+    duration it cannot read.** For `run_every = soon` pre-flight says
+    what it should, `'run_every' must be a duration such as 30s, 5m,
+    2h or 7d: soon (E_DURATION)`, and above it the shell's error for
+    making a number of `soo`, with the file and line in
+    `Schedule.ps1`: something builds the job's schedule from a value
+    that has not been validated. Seen on Windows PowerShell 5.1, in
+    the tour the checks run after an install, on `main` before
+    backlog 85 as after it: it is in 1.5.12. PowerShell 7 not looked
+    at.
 
 ## Done when
 
