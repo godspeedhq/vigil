@@ -352,6 +352,20 @@ $pipedLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\ok') -Filter
 Test-Equal 'through pipes: the job runs, and succeeds' '0|succeeded' "$($r.Code)|$(Get-StateValue (Join-Path $root 'state\jobs\ok.state') 'status')"
 Test-Equal 'through pipes: its output and its error output are in its log' '1|1' "$(([regex]::Matches($pipedLog, "$pipedRun out metric rows 5 table=orders\r?`n")).Count)|$(([regex]::Matches($pipedLog, "$pipedRun err to stderr\r?`n")).Count)"
 Test-Equal 'through pipes: and its metric is in its events' 'True' "$((Get-Events 'ok') -match '(?m)^ok\.rows 5 gauge ')"
+# And a job that leaves a program running, through pipes (24; backlog 86):
+# the run lasts as long as the program, as it did before 1.5.13, and is
+# then recorded. Only an ordinary job was run this way.
+Remove-Item -LiteralPath (Join-Path $scripts 'stay.stop') -ErrorAction SilentlyContinue
+$env:VIGIL_TEST_NO_DYNAMIC_CODE = '1'
+try {
+    $pp = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $root 'piped.out') -RedirectStandardError (Join-Path $root 'piped.err') `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'leaver')
+    $waited = -not $pp.WaitForExit(10000)
+    [System.IO.File]::WriteAllText((Join-Path $scripts 'stay.stop'), '')
+    $ended = $pp.WaitForExit(30000)
+}
+finally { Remove-Item Env:\VIGIL_TEST_NO_DYNAMIC_CODE }
+Test-Equal 'through pipes, a program left running: the run lasts as long as the program, and is then recorded' 'True|True|succeeded' "$waited|$ended|$(Get-StateValue $leaverState 'status')"
 
 # Events that cannot be written to the spool do not cost the run its
 # outcome: the final state is written, and the job's log says it (V-06).
