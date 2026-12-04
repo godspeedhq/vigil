@@ -600,6 +600,31 @@ Invoke-TickAlone
 Test-Equal 'x: a replaced run whose worker ended it, its token marked and still held: it is over' '1' "$(Get-LogCount "job x: uncertain run $x1 is over \(ended by its worker\)")"
 Test-Equal 'x: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'x.recovery'))"
 Test-Equal 'x: not counted crashed, and its token still there, held' '0|True' "$(Get-LogCount "job x: run $x1 crashed")|$(Test-Path -LiteralPath (Join-Path $locks "x.$x1.token"))"
+# A mark whose token went another way (backlog 86): vigil resolve marked
+# it, and its worker then deleted its own token; or the worker's delete
+# failed on a moment's open of the token, and the supervisor then deleted
+# the token by its ordinary path. The mark stayed for good. A mark of the
+# job with no token beside it goes at a tick.
+$x2 = '20260103T000000Z-9-x'
+[System.IO.File]::WriteAllText((Join-Path $locks "x.$x2.resolved"), '')
+Invoke-TickAlone
+Test-Equal 'x: a mark with no token beside it goes, and the held one stays' 'False|True' "$(Test-Path -LiteralPath (Join-Path $locks "x.$x2.resolved"))|$(Test-Path -LiteralPath (Join-Path $locks "x.$x1.resolved"))"
+# A held token its worker did not mark (backlog 86): the worker was ended
+# between its final state and the mark, or the mark could not be written.
+# The token was then held and not marked, and the run was alive for as
+# long as the program that holds it lived. Its final state is there and no
+# process carries its run id: the supervisor marks it, as its worker
+# would have.
+$x3 = '20260104T000000Z-9-x'
+$holders['x3'] = New-FakeRun 'x' $x3
+[System.IO.File]::WriteAllText((Join-Path $root 'state\jobs\x.state'),
+    "[state]`nschema_version = 1`njob = x`nrun_id = $x3`nstatus = succeeded`nboot_id = $boot`nstarted_epoch = $now`nended_epoch = $now`nduration_seconds = 0`n")
+for ($i = 0; $i -lt 120; $i++) {
+    try { $h = [System.IO.File]::Open((Join-Path $locks "x.$x3.token"), 'Open', 'Read', 'ReadWrite'); $h.Dispose() } catch { break }
+    Start-Sleep -Milliseconds 500
+}
+Invoke-TickAlone
+Test-Equal 'x: a held token whose final state is there, its worker gone, is marked by the supervisor, and the run stays as it ended' 'True|succeeded' "$(Test-Path -LiteralPath (Join-Path $locks "x.$x3.resolved"))|$(Get-StateValue (Join-Path $root 'state\jobs\x.state') 'status')"
 Remove-Item Env:\VIGIL_TEST_SENDER_BATCH
 
 # A state file another process is reading, as the supervisor does for a

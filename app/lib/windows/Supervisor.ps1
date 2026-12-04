@@ -731,7 +731,21 @@ function Invoke-VigilSupervisor {
         if ($rec.Policy -ceq 'replace' -and $rec.Conclusion -ceq 'uncertain') { $aside = $rec.RunId }
         if ([System.IO.Directory]::Exists($locks)) {
             $launch = @([System.IO.Directory]::GetFiles($locks, "$Job.*.launch"))[0]
+            $fin = $null
             foreach ($t in [System.IO.Directory]::GetFiles($locks, "$Job.*.token")) {
+                # A held token its worker did not mark: the worker was ended
+                # between its final state and the mark, or could not write the
+                # mark. Its run's final state is there and no process carries
+                # its run id: it is marked here, as its worker would have, and
+                # is then a concluded run's (4.3). It held the run for as long
+                # as the program that has it lived (backlog 86).
+                if (-not [System.IO.File]::Exists(($t -replace '\.token$', '.resolved'))) {
+                    if ($null -eq $fin) { $fin = Read-VigilRunState (Join-Path $sv.State "jobs\$Job.state") }
+                    $trid = [System.IO.Path]::GetFileName($t).Substring($Job.Length + 1) -replace '\.token$', ''
+                    if ($fin.Kind -ceq 'final' -and $fin.RunId -ceq $trid -and (Test-VigilRunProcess $trid) -ceq 'no' -and (Test-VigilFileHeld $t) -ceq 'yes') {
+                        try { [System.IO.File]::WriteAllText(($t -replace '\.token$', '.resolved'), '') } catch { }
+                    }
+                }
                 # The token of a run vigil resolve concluded while its worker
                 # still held it (11.4): never concluded again, and deleted with
                 # its mark once let go.
@@ -742,6 +756,15 @@ function Invoke-VigilSupervisor {
                 }
                 if ($aside -and [System.IO.Path]::GetFileName($t) -ceq "$Job.$aside.token") { $own = $t; continue }
                 if (-not $token) { $token = $t }
+            }
+            # A mark whose token went another way is nobody's, and goes: vigil
+            # resolve marked a token its worker then deleted itself, or a
+            # worker's delete failed on a moment's open of the token, which
+            # the supervisor then deleted by its ordinary path. Such a mark
+            # stayed for good (backlog 86). A mark is written only beside a
+            # token that is there.
+            foreach ($m in [System.IO.Directory]::GetFiles($locks, "$Job.*.resolved")) {
+                if (-not [System.IO.File]::Exists(($m -replace '\.resolved$', '.token'))) { try { [System.IO.File]::Delete($m) } catch { } }
             }
         }
         $st = Read-VigilRunState (Join-Path $sv.State "jobs\$Job.state")
