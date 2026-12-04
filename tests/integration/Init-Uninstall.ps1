@@ -157,7 +157,7 @@ New-Root $r
 [System.IO.File]::WriteAllText((Join-Path $r 'scripts\a.ps1'), 'x')
 [void](Invoke-Vigil $r @('init', '--no-pack'))
 Test-Equal 'uninstall --keep-config succeeds' '0' "$(Invoke-Vigil $r @('uninstall', '--yes', '--keep-config'))"
-Test-Equal 'it says it will keep the packs too' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (1 scripts kept)")"
+Test-Equal 'it says it will keep the packs too' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (1 script kept)")"
 for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath (Join-Path $r 'app')); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'keeps config, scripts and packs' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 Test-Equal 'keeps the configuration itself' 'True' "$(Test-Path -LiteralPath (Join-Path $r 'config\vigil.config'))"
@@ -177,6 +177,14 @@ $far = "$r\scripts\" + ((('d' * 50) + '\') * 5)
 Test-Equal 'uninstall counts a script too far down for a plain path' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, including config and scripts (2 scripts)")"
 [void](Invoke-Vigil $r @('uninstall', '--keep-config'))
 Test-Equal 'and with --keep-config, among those it keeps' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (2 scripts kept)")"
+
+# One script is "1 script": uninstall said "1 scripts" (backlog 86).
+$r = Join-Path $work 'one'
+New-Root $r
+[void](New-Item -ItemType Directory -Force -Path (Join-Path $r 'scripts'))
+[System.IO.File]::WriteAllText((Join-Path $r 'scripts\a.ps1'), 'x')
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall says one script as one' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, including config and scripts (1 script)")"
 
 # A run whose token is marked concluded (4.3, 11.4; backlog 85): its worker
 # and its job have gone, and whatever has their recorded pids by now was

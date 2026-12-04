@@ -295,6 +295,27 @@ check "401: reported" yes "$(reason | grep -q 'permission denied' && echo yes ||
 rm -f "$root/mock/status"
 forward
 
+# An answer that is no text at all, where the account's locale is UTF-8
+# (backlog 86). The answer's blanks are taken out by tr in that locale, and
+# BSD tr stops at a byte that is no character there: read in the code, an
+# answer that began with such a byte looked as if it would be empty, and
+# an empty answer is a success (13.4.5). Run on macOS 12 and Fedora 44, it
+# is refused as it should be: this check keeps it so.
+utf8=''
+for l in en_US.UTF-8 C.UTF-8; do
+    [ -n "$utf8" ] || [ "$(LC_ALL=$l locale charmap 2> /dev/null)" != UTF-8 ] || utf8=$l
+done
+if [ -n "$utf8" ]; then
+    log=$root/logs/jobs/chatty/$(ls "$root/logs/jobs/chatty" | tail -1)
+    printf '2026-10-30T15:07:34Z 20261030T150733Z-1 out before an answer that is no text\n' >> "$log"
+    printf 'fffe3c68746d6c3e\n' > "$root/mock/reply.hex"
+    LC_ALL=$utf8 forward
+    check "an answer that is no text, in a UTF-8 locale: a failure, never a success" 'failed yes' "$(status) $(reason | grep -q 'an answer from .* that is not ' && echo yes || echo no)"
+    rm -f "$root/mock/reply.hex"
+    forward
+    check "an answer that is no text: its lines are sent again once the destination answers as it should" 'succeeded 2' "$(status) $(received 'before an answer that is no text')"
+fi
+
 # Accepted in part: only the leading records count.
 log=$root/logs/jobs/chatty/$(ls "$root/logs/jobs/chatty" | tail -1)
 printf '2026-10-30T15:07:35Z 20261030T150733Z-1 out part one\n2026-10-30T15:07:35Z 20261030T150733Z-1 out part two\n' >> "$log"

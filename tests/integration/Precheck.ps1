@@ -171,6 +171,18 @@ require_env = VIGIL_IT_SURELY_UNSET
     Test-Equal 'busiest minute: said' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')
     [void](Invoke-Vigil @('precheck', 'a'))
     Test-Equal 'busiest minute: not for one job' 'False' "$(@($script:lines | Where-Object { $_ -match 'busiest minute' }).Count -gt 0)"
+    # A job the configuration is refused for is not counted, and none of
+    # its settings is read: pre-flight worked the busiest minute out from
+    # every job, and for a run_every that is no duration it showed
+    # PowerShell's own error above its own message (backlog 86).
+    [System.IO.File]::AppendAllText($cfg, ("`n[job.g]`nfile        = scripts\ok.ps1`nrun_at      = 03:00`nmax_runtime = soon`n`n" +
+        "[job.h]`nfile      = scripts\ok.ps1`nrun_every = soon`n"))
+    $rc = Invoke-Vigil @('precheck')
+    $saidG = @($script:lines | Where-Object { $_ -cmatch '^  INVALID  job\.g, line \d+: .*: soon \(E_DURATION\)$' }).Count
+    $saidH = @($script:lines | Where-Object { $_ -cmatch "^  INVALID  job\.h, line \d+: 'run_every' must be a duration such as 30s, 5m, 2h or 7d: soon \(E_DURATION\)$" }).Count
+    Test-Equal 'busiest minute, jobs refused: pre-flight fails, and says each' '1|1|1' "$rc|$saidG|$saidH"
+    Test-Equal 'busiest minute, jobs refused: only the jobs that will run are counted' 'True' (Test-Has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')
+    Test-Equal 'busiest minute, jobs refused: nothing of the shell''s own is shown' '0' "$(@($script:lines | Where-Object { $_ -match 'Cannot convert|^At |CategoryInfo|FullyQualifiedErrorId|^\s*\+ |^Line \|' }).Count)"
 
     # 7. The CPU the runs need (8, 16.4): each job's runs in the next 24
     # hours at what its runs took in the last hour, plus a sender each batch

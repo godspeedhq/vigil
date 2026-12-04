@@ -595,9 +595,11 @@ vigil_schedule_decide() {
 # and its number of runs in those 24 hours. A job counts once per minute in
 # the busiest minute. Local slots are taken at the current UTC offset.
 # run_every slots are stepped through directly: one every minute is 1440 of
-# them.
+# them. The jobs named after <now> are left out: those the configuration
+# is refused for. They will not run, and a setting that did not pass
+# validation is not one to work a schedule out from (backlog 86).
 vigil_schedule_busiest() {
-    local now_e off end s name c idx last best=0 bidx=-1 i count
+    local now_e off end s name c idx last best=0 bidx=-1 i count skip=' '
     local -a bucket
     bucket=()
     VIGIL_SCHED_BUSY_COUNT=0
@@ -607,11 +609,14 @@ vigil_schedule_busiest() {
     _vigil_sched_parse "$1" || return 1
     now_e=$_vs_secs off=$_vs_off
     end=$((now_e + 86400))
+    shift
+    for name; do skip="$skip$name "; done
     s=0
     while [ "$s" -lt "${#VIGIL_CFG_SEC_NAME[@]}" ]; do
         name=${VIGIL_CFG_SEC_NAME[$s]}
         s=$((s + 1))
         case $name in job.*) ;; *) continue ;; esac
+        case $skip in *" ${name#job.} "*) continue ;; esac
         _vigil_sched_job "${name#job.}" || continue
         [ "$_vs_enabled" = true ] || continue
         last=-1

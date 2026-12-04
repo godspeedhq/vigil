@@ -492,8 +492,13 @@ function Get-VigilScheduleDecision {
 # those 24 hours. A job counts once per minute in the busiest minute. Local
 # slots are taken at the current UTC offset. run_every slots are stepped through inline: one
 # every minute is 1440 of them, too many for a function call each.
+# The jobs named in $Skip are left out: those the configuration is refused
+# for. They will not run, and a setting that did not pass validation is
+# not one to work a schedule out from: for a run_every that is no
+# duration, pre-flight showed PowerShell's own error above its own
+# message (backlog 86).
 function Get-VigilScheduleBusiest {
-    param([Parameter(Mandatory = $true)]$Index, [Parameter(Mandatory = $true)][string]$Now)
+    param([Parameter(Mandatory = $true)]$Index, [Parameter(Mandatory = $true)][string]$Now, [string[]]$Skip = @())
     $none = @{ Count = 0; At = ''; Runs = @{} }
     $n = ConvertFrom-VigilScheduleTime $Now
     if (-not $n) { return $none }
@@ -505,6 +510,7 @@ function Get-VigilScheduleBusiest {
     $runs = @{}
     foreach ($name in @($Index.Sections.Keys)) {
         if (-not $name.StartsWith('job.', [System.StringComparison]::Ordinal)) { continue }
+        if ($Skip -ccontains $name.Substring(4)) { continue }
         $job = Get-VigilScheduleJob -Index $Index -Id $name.Substring(4)
         if (-not $job -or $job.Enabled -cne 'true') { continue }
         $last = [long]-1

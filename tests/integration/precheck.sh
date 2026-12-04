@@ -182,6 +182,24 @@ check "busiest minute: exit code" 0 "$?"
 check "busiest minute: said" yes "$(has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')"
 out=$(vigil precheck a 2>&1)
 check "busiest minute: not for one job" no "$(printf '%s\n' "$out" | grep -q 'busiest minute' && echo yes || echo no)"
+# A job the configuration is refused for is not counted, and none of its
+# settings is read: pre-flight worked the busiest minute out from every
+# job (backlog 86).
+cat >> "$root/config/vigil.config" <<EOF
+
+[job.g]
+file        = scripts/ok.sh
+run_at      = 03:00
+max_runtime = soon
+
+[job.h]
+file      = scripts/ok.sh
+run_every = soon
+EOF
+out=$(vigil precheck 2> "$root/precheck.err")
+check "busiest minute, jobs refused: pre-flight fails, and says each" '1 1 1' "$? $(printf '%s\n' "$out" | grep -c "^  INVALID  job\.g, line [0-9]*: .*: soon (E_DURATION)$") $(printf '%s\n' "$out" | grep -c "^  INVALID  job\.h, line [0-9]*: 'run_every' must be a duration such as 30s, 5m, 2h or 7d: soon (E_DURATION)$")"
+check "busiest minute, jobs refused: only the jobs that will run are counted" yes "$(has '  note  busiest minute in the next 24 hours: 03:00, 4 jobs start in it')"
+check "busiest minute, jobs refused: nothing of the shell's own is shown" '' "$(cat "$root/precheck.err")"
 
 # 7. The CPU the runs need (8, 16.4): each job's runs in the next 24 hours
 # at what its runs took in the last hour, plus a sender each batch (every

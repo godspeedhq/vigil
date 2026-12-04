@@ -17,7 +17,8 @@ free port written to <dir>/port once it listens. Every request is appended
 to <dir>/requests.log as one JSON line: method, path, headers and body. It
 is answered with the status in <dir>/status (default 202 for Datadog and
 200 for OTLP, read again for every request so a test can make the backend
-fail) and the body in <dir>/reply (default {}). With <dir>/delay, it waits
+fail) and the body in <dir>/reply (default {}), or the bytes written as hex
+in <dir>/reply.hex. With <dir>/delay, it waits
 that many seconds before answering, as a backend that hangs.
 
 Test only: never use it for anything else.
@@ -53,6 +54,10 @@ class Handler(BaseHTTPRequestHandler):
         status = int(read("status", "202" if self.path.startswith("/api/") else "200"))
         hec = self.path.startswith("/services/collector")
         reply = read("reply", '{"text":"Success","code":0}' if hec else "{}").encode()
+        # <dir>/reply.hex: the body as bytes, for an answer that is no text.
+        raw = read("reply.hex", "")
+        if raw:
+            reply = bytes.fromhex(raw)
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
