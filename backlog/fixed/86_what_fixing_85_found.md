@@ -155,3 +155,110 @@ affected, and the specification is to say which.
 
 Each is either fixed with a test that failed before it, or shown not to
 need a change, and the specification says which.
+
+## Closed
+
+2026-12-04, in #340. All nineteen, in one branch, with no backlog
+after it: what the work found was settled in it. Fourteen are fixed, each
+with checks that failed before the fix; four needed no change in the
+engine, and the specification says why; one (16) is fixed on PowerShell 7
+and is a limitation, said in 24, on Windows PowerShell 5.1. "Before" is
+the `app/` of `main` at #339 under the new tests: on Fedora 44 and macOS
+12 for bash, and on fresh GitHub runners for both PowerShell editions.
+
+- **1, 2**: no change. A store that keeps one value for a series at one
+  time keeps the first of two ticks of one second; the supervisor's
+  gauges are sent again at every tick, so what the later tick found
+  arrives with the next, one tick late, and nothing stays wrong. Two runs
+  of one job that end in the same second are equally the job's latest,
+  so either value kept is right. Said in 24.
+- **3**: fixed (Windows). The supervisor marks a held token whose run's
+  final state is there and whose run id no process carries, as its
+  worker would have. Where the final state itself could not be written,
+  nothing records that the run ended, and the token holds it, as 21
+  says. `Uncertain.ps1`: 1 check, failing before on both editions.
+- **4**: fixed (Windows). A job's mark with no token beside it goes at a
+  tick. `Uncertain.ps1`: 1 check, failing before on both.
+- **5**: fixed, both engines. What the fetcher removes from the cache is
+  moved into staging first and removed there; what cannot be moved stays
+  whole. A directory of the cache with no state is a source like the
+  others. `fetch.sh`: 4 checks of an entry held, 3 failing before on
+  both shells; `Fetch.ps1`: the same 4, and the forgotten source's check
+  "stays whole", 4 failing before on both editions.
+- **6**: fixed, both engines. Local again: the supervisor deletes the
+  activation records as it loads the local file, and starts the fetcher
+  until every source is forgotten. `fetch.sh`: 11 checks, 7 failing
+  before; `Fetch.ps1`: 8, 5 failing before.
+- **7**: fixed (Windows). A configuration file from a source is read by a
+  path taken at any length. On a Windows 11 with long paths not
+  enabled, at 407 characters, Windows PowerShell 5.1 said `not found`
+  with the engine of `main` and fetches it now; PowerShell 7 fetched it
+  with either. `Fetch.ps1`: 2 checks; the runners enable long paths, and
+  pass them with either engine.
+- **8**: fixed (Windows). A local script more than 259 characters down is
+  refused alike by `vigil run`, the supervisor's runs and pre-flight on
+  both editions. `Precheck.ps1`: 3 checks, 2 failing before.
+- **9**: fixed (Windows). What goes wrong with one source fails that
+  source, is counted for it, and the fetch goes on; no reason carries
+  PowerShell's wrapper. What can still end a fetcher on an error happens
+  before any source is looked at or after the last count, so nothing
+  counted is lost: the third part needed no change once the first was
+  made. `Fetch.ps1`: 3 checks, failing before.
+- **10**: fixed, both engines. A staging tree that cannot be emptied fails
+  its source, `cannot empty <path>`, and nothing is copied into it.
+  `fetch.sh`: 3 checks, 2 failing before; `Fetch.ps1`: 4 (the helper's),
+  2 failing before.
+- **11**: fixed (the suite). `Doctor.ps1` no longer fails on a machine
+  whose shells start slowly, nor where the suite's own runs cost more,
+  nor across midnight.
+- **12**: fixed, both engines. `(1 script kept)`. 2 checks in each
+  engine's suite, failing before.
+- **13**: no change. An answer that is no text, in a UTF-8 locale, is
+  refused by the forwarder on macOS 12 and Fedora 44 with the engine of
+  `main`, as it should be; 2 checks keep it so. Every other use of a
+  tool on names (the count of scripts, the digest's sort) is in C since
+  backlog 85.
+- **14**: fixed (the tests). Under the stand-in, a job that leaves a
+  program running is run through pipes, and its run lasts as long as the
+  program, as 24 says. That a machine which allows no dynamic code takes
+  that route by itself is the same path as the stand-in's (the building
+  of the two calls fails, and nothing else is looked at); trying it needs
+  an application control policy set by an administrator. The Server 2016
+  machine is a Server 2025 one now; what 24 says of 2016 stands.
+- **15**: no change. `max_runtime` is held at ticks, and 10.3 says what
+  the first ending of a tree in a process costs.
+- **16**: fixed on PowerShell 7, a limitation on Windows PowerShell 5.1.
+  The worker's own three standard handles are not inherited by the job.
+  On 5.1 a caller reading `vigil run` through a pipe still waits for a
+  program the job left running: a copy of the pipe the worker cannot see
+  reaches it. Said in 4.3 and 24. `Run-Job.ps1`: 1 check, failing before
+  on PowerShell 7, a SKIP on 5.1.
+- **17**: the half that was seen is fixed (the shared read, in #338);
+  the check that failed once now waits up to three more ticks and says
+  how many it took, so a recurrence says whether the count was lost or
+  late. It did not recur.
+- **18**: fixed. A trap in each of the 31 Windows suites counts an error
+  the suite did not expect as a failure, with its line. `Fetch.ps1`
+  started where `Get-FileHash` cannot be found: before, `1 passed, 0
+  failed`, exit 0; now `1 passed, 1 failed`, exit 1.
+- **19**: fixed, both engines. Pre-flight works the busiest minute out
+  from the jobs that will run. `Precheck.ps1`: 3 checks, 2 failing before
+  on both editions; `precheck.sh` the same 3, 2 failing before on Fedora
+  44, where bash's own error showed too (`10#soo: value too great for
+  base`).
+
+On the branch, bash: 18 suites, 1,239 checks, none failed, on Fedora 44
+(bash 5.3) and on macOS 12 (bash 3.2). Windows: every suite in the
+checks of the pull request, both editions.
+
+**What a release's notes should say changed:**
+
+- A source taken out of the configuration is gone whole or stays whole;
+  and when the configuration names no source any more, everything
+  fetching left is cleared away, the activation records first.
+- Windows: what goes wrong with one source fails that source only.
+- Windows: a local script too far down to be started is refused by
+  pre-flight and by every run, with the reason, on both editions.
+- Windows: `vigil run` read through a pipe returns when the run ends, on
+  PowerShell 7.
+- Pre-flight's busiest minute counts the jobs that will run.
