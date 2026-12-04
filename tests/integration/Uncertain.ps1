@@ -357,6 +357,11 @@ on_uncertain = replace
 file         = scripts\first.cmd
 run_every    = 3s
 on_uncertain = replace
+
+[job.x]
+file         = scripts\quick.cmd
+run_every    = 3650d
+on_uncertain = replace
 "@
 function Get-LogCount { param([string]$Pattern) return ([regex]::Matches((Get-SupervisorLog), $Pattern)).Count }
 function Get-Beside { param([string]$Job) return (Get-LogCount "job ${Job}: run \S+ started beside an uncertain run") }
@@ -563,6 +568,30 @@ Invoke-TickAlone
 Test-Equal 'g: what it measured is delivered' '1' (Get-Prom 'g_first')
 Test-Equal 'unrelated process never killed by any of it' 'False' "$($unrelated.HasExited)"
 Test-Equal 'no tick failed in this root either' 'False' "$((Get-SupervisorLog) -match 'tick failed')"
+
+# x: a run that was replaced, and whose worker has ended it since, as g's
+# did, but with a token it could not delete: a program the job left running
+# holds it, so the worker marked it concluded (4.3; backlog 85). What holds
+# a marked token is no evidence of the run: it is over as soon as its
+# worker has gone, as on Linux and macOS, where the token is deleted. It
+# stayed uncertain for as long as that program lived. Staged: the record of
+# the replaced run, its token held by a stand-in for the program, the mark
+# beside it, and the job's state a later run's.
+$x1 = '20260101T000000Z-9-x'
+$holders['x'] = New-FakeRun 'x' $x1
+[System.IO.File]::WriteAllText((Join-Path $locks "x.$x1.resolved"), '')
+Set-ReplacedRecord 'x' $x1
+[System.IO.File]::WriteAllText((Join-Path $root 'state\jobs\x.state'),
+    "[state]`nschema_version = 1`njob = x`nrun_id = 20260102T000000Z-9-x`nstatus = succeeded`nboot_id = $boot`nstarted_epoch = $now`nended_epoch = $now`nduration_seconds = 0`n")
+# Until the stand-in has the token: one that can be opened is not held yet.
+for ($i = 0; $i -lt 120; $i++) {
+    try { $h = [System.IO.File]::Open((Join-Path $locks "x.$x1.token"), 'Open', 'Read', 'ReadWrite'); $h.Dispose() } catch { break }
+    Start-Sleep -Milliseconds 500
+}
+Invoke-TickAlone
+Test-Equal 'x: a replaced run whose worker ended it, its token marked and still held: it is over' '1' "$(Get-LogCount "job x: uncertain run $x1 is over \(ended by its worker\)")"
+Test-Equal 'x: released, record gone' 'False' "$(Test-Path -LiteralPath (Join-Path $recovery 'x.recovery'))"
+Test-Equal 'x: not counted crashed, and its token still there, held' '0|True' "$(Get-LogCount "job x: run $x1 crashed")|$(Test-Path -LiteralPath (Join-Path $locks "x.$x1.token"))"
 Remove-Item Env:\VIGIL_TEST_SENDER_BATCH
 
 # A state file another process is reading, as the supervisor does for a

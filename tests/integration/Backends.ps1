@@ -232,9 +232,13 @@ run_every   = 3650d
     # mock answers after 60 s, and each request may wait 30 s for it, as in
     # backends.sh; the test's limit is 3 s (22.4.7), not 5 minutes. With 5 s
     # a request, the sender gave up by itself after 15, and was recorded
-    # failed where its ending came later than that: the first ending of a
-    # tree in a supervisor process compiles the helper that reads the tree
-    # (11.6), which took 13 seconds on a busy machine (backlog 85).
+    # failed where its ending came later than that. It came 13 seconds or
+    # more after it was announced, twice, in the checks: the first ending
+    # of a tree in a supervisor process compiles the helper that reads
+    # the tree first (11.6), which takes 3.4 to 5.0 seconds on a fresh
+    # runner with PowerShell 7 (backlog 85). The ending may be late by a
+    # tick and that compile, and the check says how late: a minute at
+    # most, where the sender would give up by itself after 90 seconds.
     [System.IO.File]::WriteAllText("$root\mock\delay", '60')
     $cfgPath = Join-Path $root 'config\vigil.config'
     [System.IO.File]::WriteAllText($cfgPath, ([System.IO.File]::ReadAllText($cfgPath) -replace '(?m)^timeout  = 5s(\r?)$', 'timeout  = 30s$1'))
@@ -253,11 +257,14 @@ run_every   = 3650d
     finally { Remove-Item Env:\VIGIL_TEST_SENDER_LIMIT }
     # A new sender run, then until it is concluded.
     for ($i = 0; $i -lt 60 -and (Get-StateValue $senderState 'run_id') -ceq $before; $i++) { Start-Sleep -Milliseconds 500 }
+    $hungLimit = [long]"0$(Get-StateValue $senderState 'started_epoch')" + 3
     for ($i = 0; $i -lt 30 -and (Get-StateValue $senderState 'status') -ceq 'running'; $i++) {
         Start-Sleep -Seconds 2
         & $tickAlone
     }
     Test-Equal 'hung sender: recorded timed_out' 'timed_out' (Get-StateValue $senderState 'status')
+    $hungLate = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $hungLimit
+    Test-Equal 'hung sender: over within a minute of its limit' 'True' "$($hungLimit -gt 3 -and $hungLate -le 60)"
     [System.IO.File]::WriteAllText($cfgPath, ([System.IO.File]::ReadAllText($cfgPath) -replace '(?m)^timeout  = 30s(\r?)$', 'timeout  = 5s$1'))
     $supLog =(Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
     Test-Equal 'hung sender: ended for its limit' 'True' ([string]($supLog -match 'job vigil_sender: run \S+ passed max_runtime'))

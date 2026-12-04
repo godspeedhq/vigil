@@ -451,12 +451,19 @@ _vigil_fetch_local() {
     # Names end at a NUL, not at a newline: a file with a newline in its
     # name was read as two names, neither of them a file, and what it held
     # was not in the digest, so a change to it was not seen (backlog 85).
-    # The digest of every other tree is what it was.
-    digest=$(
+    # The digest of every other tree is what it was. A listing that fails
+    # (a sort that does not end names at a NUL, for one) fails the copy:
+    # it would give every tree the digest of nothing, and no change
+    # would ever be seen.
+    if ! digest=$(
+        set -o pipefail
         cd "$tree" && find . -type f -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
             printf '%s %s\n' "$(_vigil_fetch_digest < "$f")" "$f"
         done | _vigil_fetch_digest
-    )
+    ); then
+        _vf_why="cannot list the copy of $dir"
+        return 1
+    fi
     _vf_entry=$digest
     if [ -d "$_vw_root/cache/$1/$digest" ]; then
         _vigil_fetch_rmtree "$tree"
@@ -791,12 +798,23 @@ _vigil_fetch_gc() {
 
 vigil_fetch() {
     local cfile csrc origin cand sha i s name src file want body revision lines old line f
-    local kept='' restored='' epoch
+    local kept='' restored='' epoch why
     local -a rsrc rfile rwant
     _vf_now=$(date '+%s')
     _vf_st="$_vw_root/cache/staging"
     _vigil_fetch_rmtree "$_vf_st"
-    mkdir -p "$_vf_st" "$_vw_statedir/configs" || { _vw_reason="cannot write $_vf_st"; return 1; }
+    if ! mkdir -p "$_vf_st" "$_vw_statedir/configs"; then
+        # A fetcher that cannot begin comes back in five minutes, as one
+        # that ends on an error before it has looked at a source does on
+        # Windows. It left no fetch.next, and the supervisor, finding
+        # none, started a fetch at every tick for as long as the cache
+        # could not be written (backlog 85).
+        _vf_local=$(_vigil_fetch_digest < "$_vw_root/config/vigil.config")
+        printf 'next_epoch = %s\nlocal = %s\n' "$((_vf_now + 300))" "$_vf_local" > "$_vw_statedir/fetch.next.tmp.$$" 2> /dev/null &&
+            mv -f "$_vw_statedir/fetch.next.tmp.$$" "$_vw_statedir/fetch.next"
+        _vw_reason="cannot write $_vf_st"
+        return 1
+    fi
     _vf_events=() _vf_sn=() _vf_se=() _vf_sw=()
     _vf_failed='' _vf_failed_names='' _vf_next=''
     _vf_local=$(_vigil_fetch_digest < "$_vw_root/config/vigil.config")
@@ -992,11 +1010,20 @@ EOF_REPORT
             [ "$name" = "$csrc" ] && continue
             vigil_config_section "source.$name"
             [ "$VIGIL_CFG_SEC" -ge 0 ] && continue
-            if _vigil_fetch_rmtree "${_vw_root:?}/cache/$name" 2> "$_vf_st/err"; then
+            if why=$(_vigil_fetch_rmtree "${_vw_root:?}/cache/$name" 2>&1); then
                 rm -f "$f"
             else
-                _vigil_fetch_first "$_vf_st/err"
-                _vigil_wk_log "$_vw_run run WARN source.$name: no longer in the configuration, but its cache could not be removed ($_vf_line); the next fetch tries again"
+                # What is left of it is tried again at the next fetch. Its
+                # state stays to name it, without the time of its last
+                # successful check: the supervisor reports how long ago
+                # that was for every source with one (14.5), and this
+                # one is no longer checked.
+                why=${why%%$'\n'*}
+                [ "${#why}" -le 200 ] || why=${why:0:200}
+                _vigil_wk_log "$_vw_run run WARN source.$name: no longer in the configuration, but its cache could not be removed ($why); the next fetch tries again"
+                _vigil_fetch_state_read "$name"
+                _vft_ok=''
+                _vigil_fetch_state_write "$name" 'no longer in the configuration; its cache could not be removed'
             fi
         done
         _vigil_fetch_gc

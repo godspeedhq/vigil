@@ -1048,7 +1048,7 @@ static class Git {
     $longConfig = $base + "[runner.ps]`ncommand = powershell.exe`narg     = -NoProfile`narg     = -NonInteractive`narg     = -ExecutionPolicy`narg     = Bypass`narg     = -File`n`n" +
         "[source.long]`ntype = local`npath = long`n`n" + (& $longJob 'at_cmd' $atCmd '') + (& $longJob 'at_ps' $atPs1 'ps')
     # What the fetch says of a file of the source that is too far down.
-    $tooLong = { param([string]$File) "source.long: $File cannot be started from the cache: its path there is $($before + $File.Length) characters long, and Windows starts a script from 259 at most" }
+    $tooLong = { param([string]$File) "source.long: $File cannot be started from the cache: its path there is $($before + $File.Length) characters long, and on Windows a job's script is started from 259 at most" }
     Write-Text $cfg $longConfig
     Invoke-FetchOnly
     $longRev = Get-Revision
@@ -1121,8 +1121,19 @@ static class Git {
     $said = @(Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } |
             Where-Object { $_ -cmatch ' run WARN source\.held: no longer in the configuration, but its cache could not be removed \(.+\); the next fetch tries again$' })
     Test-Equal 'forgotten source, a file of its cache held open: the fetcher says so, once, with the reason' '1' "$($said.Count)"
-    Invoke-FetchOnly
-    Test-Equal 'forgotten source, the file let go: the next fetch removes its cache, and then its state' 'succeeded False False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\held") $(Test-Path -LiteralPath "$root\state\sources\held.state")"
+    # The supervisor reports how long ago every source with a last
+    # successful check was checked (14.5): this one is no longer checked.
+    Test-Equal 'forgotten source, a file of its cache held open: its state no longer says when it was last checked' '' "$(Get-Field "$root\state\sources\held.state" 'ok_epoch')"
+    # A token marked concluded is no run in progress (4.3): a program a
+    # job left running holds such a token for as long as it lives, and
+    # the fetcher forgot nothing and removed nothing meanwhile. One is
+    # held here through the fetch that forgets.
+    $ghost = "$root\state\locks\ghost.20260101T000000Z-1-1.token"
+    [System.IO.File]::WriteAllText($ghost, '')
+    [System.IO.File]::WriteAllText(($ghost -replace '\.token$', '.resolved'), '')
+    $heldToken = [System.IO.File]::Open($ghost, 'Open', 'Read', 'None')
+    try { Invoke-FetchOnly } finally { $heldToken.Dispose() }
+    Test-Equal 'forgotten source, the file let go: the next fetch removes its cache, and then its state, a token marked concluded being held all the while' 'succeeded False False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\held") $(Test-Path -LiteralPath "$root\state\sources\held.state")"
 
     # A fetcher that throws (backlog 85). What the fetcher does not expect
     # ends it with an error, and it then left no fetch.next: the supervisor,

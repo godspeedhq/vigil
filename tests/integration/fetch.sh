@@ -912,10 +912,36 @@ if [ "$(id -u)" -ne 0 ]; then
     chmod 555 "$root/cache"
     fetch_only
     chmod 755 "$root/cache"
-    check "forgotten source, cache held: the fetch succeeds, and its cache and its state are both still there" 'succeeded yes yes' "$(fetch_status) $(yes_no test -d "$root/cache/stuck") $(yes_no test -e "$root/state/sources/stuck.state")"
+    check "forgotten source, cache held: the fetch succeeds, and what could not be removed of its cache is still there, and so is its state" 'succeeded yes yes' "$(fetch_status) $(yes_no test -d "$root/cache/stuck") $(yes_no test -e "$root/state/sources/stuck.state")"
     check "forgotten source, cache held: the fetcher's log says so" 1 "$(cat "$root/logs/jobs/vigil_fetch/"*.log 2>/dev/null | grep -c 'WARN source.stuck: no longer in the configuration, but its cache could not be removed (.*); the next fetch tries again')"
+    # The supervisor reports how long ago every source with a last
+    # successful check was checked (14.5): this one is no longer checked.
+    check "forgotten source, cache held: its state no longer says when it was last checked" '' "$(sed -n 's/^ok_epoch *= *//p' "$root/state/sources/stuck.state" 2> /dev/null)"
     fetch_only
     check "forgotten source, cache held: the next fetch removes both" 'succeeded no no' "$(fetch_status) $(yes_no test -e "$root/cache/stuck") $(yes_no test -e "$root/state/sources/stuck.state")"
+fi
+
+# A fetcher that cannot begin (backlog 85): its staging folder cannot be
+# made. It left no fetch.next, and the supervisor, finding none, started a
+# fetch at every tick for as long as the cache could not be written. It
+# comes back in five minutes now, as on Windows a fetcher that ends on an
+# error before it has looked at a source. An account that may write
+# anywhere is not told no, and has nothing to show.
+if [ "$(id -u)" -ne 0 ]; then
+    rm -rf "$root/cache/staging"
+    chmod 555 "$root/cache"
+    n=$(fetches)
+    t0=$(date '+%s')
+    fetch_only
+    next=$(sed -n 's/^next_epoch = //p' "$root/state/fetch.next" 2> /dev/null)
+    check "a fetcher that cannot begin: the fetch fails, and says why" 'failed yes' "$(fetch_status) $(fetch_reason | grep -q 'cannot write .*/cache/staging' && echo yes || echo no)"
+    check "a fetcher that cannot begin: it leaves fetch.next all the same, five minutes on" yes "$([ -n "$next" ] && [ "$next" -ge $((t0 + 300)) ] && [ "$next" -le $((t0 + 330)) ] && echo yes || echo no)"
+    tick
+    tick
+    check "a fetcher that cannot begin: the ticks that follow start no fetch before then" $((n + 1)) "$(fetches)"
+    chmod 755 "$root/cache"
+    fetch_only
+    check "a fetcher that cannot begin: once the cache can be written, the next fetch succeeds" succeeded "$(fetch_status)"
 fi
 
 # A file with a newline in its name, in a local source (backlog 85). The

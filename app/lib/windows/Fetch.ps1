@@ -63,7 +63,8 @@ $Script:VigilFetchConfigMax = 1048576
 # at most (260 with the one that ends it), whatever is long in it: past
 # that a batch file cannot be started at all, and a script only by a runner
 # that takes such a path itself, as pwsh.exe does and powershell.exe does
-# not (backlog 85).
+# not. One rule for every runner, so that a configuration is taken or
+# refused alike on every host (backlog 85).
 $Script:VigilFetchPathMax = 259
 # The record Read-VigilActive last found naming a stored configuration that
 # is missing or is not the one its name says, as VIGIL_ACT_WHY tells it in
@@ -751,7 +752,7 @@ function Invoke-VigilFetchReconcile {
         param([string]$File, [string]$Path)
         $n = [Math]::Max($Path.Length, $cacheLong.Length + $Path.Length - $cache.Length)
         if ($n -le $Script:VigilFetchPathMax) { return '' }
-        return "$File cannot be started from the cache: its path there is $n characters long, and Windows starts a script from $($Script:VigilFetchPathMax) at most"
+        return "$File cannot be started from the cache: its path there is $n characters long, and on Windows a job's script is started from $($Script:VigilFetchPathMax) at most"
     }
 
     # One script reference: returns @{ Entry; Sha } or @{ Why }.
@@ -968,6 +969,13 @@ function Invoke-VigilFetchReconcile {
             try { Remove-VigilTree (Join-Path $cache $name) }
             catch {
                 & $note "WARN source.${name}: no longer in the configuration, but its cache could not be removed ($(Get-VigilFirstLine $_.Exception.GetBaseException().Message)); the next fetch tries again"
+                # Its state stays to name it, without the time of its last
+                # successful check: the supervisor reports how long ago that
+                # was for every source with one (14.5), and this one is no
+                # longer checked.
+                $left = & $readState $name
+                $left.ok_epoch = ''
+                & $writeState $name $left 'no longer in the configuration; its cache could not be removed'
                 continue
             }
             [System.IO.File]::Delete($p)
@@ -997,7 +1005,13 @@ function Test-VigilFetchRunning {
     if ([System.IO.Directory]::Exists($locks)) {
         foreach ($l in [System.IO.Directory]::GetFiles($locks)) {
             $n = [System.IO.Path]::GetFileName($l)
-            if ($n -cmatch '\.(token|launch)$' -and $n -cnotmatch '^vigil_(fetch|sender)\.') { return $true }
+            if ($n -cnotmatch '\.(token|launch)$' -or $n -cmatch '^vigil_(fetch|sender)\.') { continue }
+            # A token with its mark beside it is a concluded run's, held by
+            # a program its job left running (4.3): no run. On Linux and
+            # macOS such a token is deleted, and nothing waits for the
+            # program there either (backlog 85).
+            if ($n.EndsWith('.token', [System.StringComparison]::Ordinal) -and [System.IO.File]::Exists(($l -replace '\.token$', '.resolved'))) { continue }
+            return $true
         }
     }
     return $false

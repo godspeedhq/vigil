@@ -129,7 +129,11 @@ _vigil_wk_own() {
 # gauge for one, was lost there (backlog 85).
 _vigil_wk_own_stamp() {
     [ "$_vw_own_epoch" = "$2" ] && return 0
-    sed "s/^$2 /$_vw_own_epoch /" "$1" > "$1.s" && mv -f "$1.s" "$1"
+    if sed "s/^$2 /$_vw_own_epoch /" "$1" > "$1.s" && mv -f "$1.s" "$1"; then return 0; fi
+    # Not written (a full disk): nothing of it is left, and the file
+    # is not put in place by the caller.
+    rm -f "$1.s"
+    return 1
 }
 
 # Whether run $3 of job $2 is not concluded yet, in state directory $1: its

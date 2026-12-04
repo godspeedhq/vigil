@@ -630,7 +630,7 @@ vigil_uninstall() {
     done
     # Counted by the NUL each name ends at: a file with a newline in its
     # name counted as two (backlog 85).
-    n=$(find "$root/scripts" -type f -print0 2> /dev/null | tr -dc '\0' | wc -c | tr -d ' ')
+    n=$(find "$root/scripts" -type f -print0 2> /dev/null | LC_ALL=C tr -dc '\0' | wc -c | tr -d ' ')
 
     printf 'vigil uninstall will remove:\n'
     _vigil_svc_os 2> /dev/null && _vigil_svc_find "$root" && [ -n "$_vs_mode" ] &&

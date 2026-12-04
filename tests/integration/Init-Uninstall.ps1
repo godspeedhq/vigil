@@ -178,6 +178,25 @@ Test-Equal 'uninstall counts a script too far down for a plain path' 'True' "$($
 [void](Invoke-Vigil $r @('uninstall', '--keep-config'))
 Test-Equal 'and with --keep-config, among those it keeps' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (2 scripts kept)")"
 
+# A run whose token is marked concluded (4.3, 11.4; backlog 85): its worker
+# and its job have gone, and whatever has their recorded pids by now was
+# never the run's. uninstall listed it among what it leaves running "since
+# they cannot be proven to be Vigil's". Staged: a token and a state that
+# names this test's own process as the run's worker and its job, without
+# the mark, and then with it.
+$r = Join-Path $work 'marked'
+New-Root $r
+[void](New-Item -ItemType Directory -Force -Path (Join-Path $r 'state\locks'), (Join-Path $r 'state\jobs'))
+$rid = '20260101T000000Z-1-1'
+[System.IO.File]::WriteAllText((Join-Path $r "state\locks\j.$rid.token"), '')
+[System.IO.File]::WriteAllText((Join-Path $r 'state\jobs\j.state'),
+    "[state]`nschema_version = 1`njob = j`nrun_id = $rid`nstatus = succeeded`nworker_pid = $PID`njob_pid = $PID`njob_name = other.exe`njob_start = 1`n")
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall, a token with no mark: what has its run''s pids is listed as not proven' 'True' "$($script:lastOut -match "cannot be proven to be Vigil's: .*\b$PID\b")"
+[System.IO.File]::WriteAllText((Join-Path $r "state\locks\j.$rid.resolved"), '')
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall, the token marked concluded: it is not listed' 'False' "$($script:lastOut -match 'cannot be proven')"
+
 # A tree too deep for a plain path, as a fetch that is killed while it copies
 # a link that loops leaves one in cache\staging (16.5; backlog 84). Windows
 # PowerShell's Remove-Item removes nothing past 260 characters, and cmd's
