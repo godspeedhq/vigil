@@ -635,6 +635,32 @@ function Get-VigilBootId {
     return ''
 }
 
+# The two kernel calls that give a job files for its output (4.3):
+# GetStdHandle and SetStdHandle, built in memory as the boot id's call is
+# above, since every run of every job asks. $null where they cannot be
+# built (dynamic code is not allowed everywhere): the job's output then goes
+# through pipes, as it did before. VIGIL_TEST_NO_DYNAMIC_CODE, set to
+# anything, makes it so for the tests (22.4.11).
+$Script:VigilStdCall = $null
+function Get-VigilStdCall {
+    if ($env:VIGIL_TEST_NO_DYNAMIC_CODE) { return $null }
+    if ($Script:VigilStdCall) { return $Script:VigilStdCall }
+    try {
+        $name = New-Object System.Reflection.AssemblyName 'VigilStd'
+        $asm = [System.Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($name, [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
+        $type = $asm.DefineDynamicModule('VigilStd').DefineType('VigilStd', 'Public, Class, Abstract, Sealed')
+        $get = $type.DefinePInvokeMethod('GetStdHandle', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
+            [IntPtr], [type[]]@([int]), 'Winapi', 'Unicode')
+        $get.SetImplementationFlags('PreserveSig')
+        $set = $type.DefinePInvokeMethod('SetStdHandle', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard',
+            [bool], [type[]]@([int], [IntPtr]), 'Winapi', 'Unicode')
+        $set.SetImplementationFlags('PreserveSig')
+        $Script:VigilStdCall = $type.CreateType()
+    }
+    catch { return $null }
+    return $Script:VigilStdCall
+}
+
 # The first value of a key in a section, or a default.
 function Get-VigilConfigValue {
     param($Parsed, [string]$Section, [string]$Key, [string]$Default)
@@ -671,6 +697,16 @@ function Get-VigilLogFile {
     return $f
 }
 
+# A reader of a file of a job's output, with the encoding given; byte order
+# marks are honoured, as the console's own reader does. The file is read
+# beside whatever still has it open: a program the job started and left
+# running has, and goes on writing to it (4.3).
+function Open-VigilJobOutput {
+    param([string]$Path, $Encoding)
+    $stream = New-Object System.IO.FileStream -ArgumentList $Path, ([System.IO.FileMode]::Open), ([System.IO.FileAccess]::Read), ([System.IO.FileShare]'ReadWrite, Delete')
+    return New-Object System.IO.StreamReader($stream, $Encoding, $true)
+}
+
 # Decodes a job's raw output with the encoding its console used, and writes
 # it to a file as UTF-8, a piece at a time. With no raw file (the job never
 # started), the file is written empty.
@@ -679,8 +715,7 @@ function Copy-VigilJobText {
     $writer = New-Object System.IO.StreamWriter($To, $false, (New-Object System.Text.UTF8Encoding $false))
     try {
         if (-not $Encoding -or -not [System.IO.File]::Exists($Raw)) { return }
-        # Byte order marks are honoured, as the console's own reader does.
-        $reader = New-Object System.IO.StreamReader($Raw, $Encoding, $true)
+        $reader = Open-VigilJobOutput -Path $Raw -Encoding $Encoding
         try {
             $buf = New-Object char[] 65536
             while (($n = $reader.Read($buf, 0, $buf.Length)) -gt 0) { $writer.Write($buf, 0, $n) }
@@ -696,7 +731,7 @@ function Copy-VigilJobText {
 function Write-VigilJobLines {
     param([string]$Path, $Encoding, [string]$Prefix, $Writer)
     if (-not $Encoding -or -not [System.IO.File]::Exists($Path)) { return }
-    $reader = New-Object System.IO.StreamReader($Path, $Encoding, $true)
+    $reader = Open-VigilJobOutput -Path $Path -Encoding $Encoding
     try {
         $buf = New-Object char[] 65536
         $carry = ''
@@ -1042,8 +1077,6 @@ function Invoke-VigilWorker {
     $jobCpu = 0
     $outcome = 'failed'
     $reason = ''
-    $ended = $null
-    $leftOpen = $false
     $rawOut = Join-Path $jobLogs "$RunId.out.raw"
     $rawErr = Join-Path $jobLogs "$RunId.err.raw"
     $outEncoding = $null
@@ -1075,8 +1108,9 @@ function Invoke-VigilWorker {
         $psi.WorkingDirectory = $cmd.Cwd
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
+        # No input: a job that asks for some gets end of file at once
+        # instead of waiting for ever (its pipe is closed once it has
+        # started).
         $psi.RedirectStandardInput = $true
         $psi.EnvironmentVariables['VIGIL_RUN_ID'] = $RunId
         foreach ($k in $freshEnv.Keys) { $psi.EnvironmentVariables[$k] = $freshEnv[$k] }
@@ -1090,26 +1124,76 @@ function Invoke-VigilWorker {
         $p = New-Object System.Diagnostics.Process
         $p.StartInfo = $psi
         $startError = ''
-        try { [void]$p.Start() }
+        # The job's output goes straight to two files, as on Linux and
+        # macOS (4.3), so a job that prints a lot never costs the worker
+        # that much memory, and one stream filling cannot block the other.
+        # The files are made this process's own standard output and error
+        # for the instant the job is started: that is what a process is
+        # given whose output is not redirected. The bytes are kept as they
+        # are, and decoded once the job ends with the encoding its console
+        # would have used. A program the job starts and leaves running
+        # (start /b, a service started by hand) has the files too, as it
+        # has on Linux and macOS: it does not keep the run, and what it
+        # writes still has somewhere to go once the worker has gone. With
+        # pipes, as it was, the worker waited for that program to end before
+        # it recorded the run; and a pipe whose reader has gone fails
+        # whoever still writes to it, which ends a batch file at its next
+        # line (backlog 85).
+        $std = Get-VigilStdCall
+        $outFile = $null
+        $errFile = $null
+        $outTask = $null
+        $errTask = $null
+        try {
+            if ($std) {
+                $share = [System.IO.FileShare]'ReadWrite, Delete, Inheritable'
+                $outFile = New-Object System.IO.FileStream -ArgumentList $rawOut, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write), $share
+                $errFile = New-Object System.IO.FileStream -ArgumentList $rawErr, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write), $share
+                # What a pipe from the job would have been read with.
+                $outEncoding = [Console]::OutputEncoding
+                $errEncoding = $outEncoding
+                # -11 and -12: this process's standard output and error.
+                $was = @($std::GetStdHandle(-11), $std::GetStdHandle(-12))
+                try {
+                    if (-not ($std::SetStdHandle(-11, $outFile.SafeFileHandle.DangerousGetHandle()) -and $std::SetStdHandle(-12, $errFile.SafeFileHandle.DangerousGetHandle()))) {
+                        throw 'the files for its output could not be made its standard output and error'
+                    }
+                    [void]$p.Start()
+                }
+                finally {
+                    [void]$std::SetStdHandle(-11, $was[0])
+                    [void]$std::SetStdHandle(-12, $was[1])
+                }
+            }
+            else {
+                # Where the two kernel calls cannot be built: through pipes,
+                # as before. A program the job leaves running then keeps the
+                # run until it ends (24).
+                $psi.RedirectStandardOutput = $true
+                $psi.RedirectStandardError = $true
+                [void]$p.Start()
+            }
+        }
         catch { $startError = $_.Exception.InnerException.Message; if (-not $startError) { $startError = $_.Exception.Message } }
+        finally {
+            # The job has the files by now: they are read by name once it
+            # has ended.
+            if ($outFile) { $outFile.Dispose() }
+            if ($errFile) { $errFile.Dispose() }
+        }
         if ($startError) { $reason = "could not start: $startError" }
         else {
-            # No input: a job that asks for some gets end of file at once instead of
-            # waiting for ever.
             $p.StandardInput.Close()
-            # Output goes to files as it comes, as on Linux and macOS, so a job
-            # that prints a lot never costs the worker that much memory. Both
-            # streams are copied at once, so a job filling one cannot block on
-            # the other. The bytes are kept as they are and decoded once the job
-            # ends, with the encoding the console would have used.
-            $outEncoding = $p.StandardOutput.CurrentEncoding
-            $errEncoding = $p.StandardError.CurrentEncoding
-            # No buffer of their own: closing one has nothing left to write, so
-            # it can be closed while its copy is still going (below).
-            $outFile = New-Object System.IO.FileStream -ArgumentList $rawOut, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write), ([System.IO.FileShare]::Read), 1
-            $errFile = New-Object System.IO.FileStream -ArgumentList $rawErr, ([System.IO.FileMode]::Create), ([System.IO.FileAccess]::Write), ([System.IO.FileShare]::Read), 1
-            $outTask = $p.StandardOutput.BaseStream.CopyToAsync($outFile)
-            $errTask = $p.StandardError.BaseStream.CopyToAsync($errFile)
+            if (-not $std) {
+                # Both pipes are copied to the files at once, so a job
+                # filling one cannot block on the other.
+                $outEncoding = $p.StandardOutput.CurrentEncoding
+                $errEncoding = $p.StandardError.CurrentEncoding
+                $outFile = [System.IO.File]::Open($rawOut, 'Create', 'Write', 'Read')
+                $errFile = [System.IO.File]::Open($rawErr, 'Create', 'Write', 'Read')
+                $outTask = $p.StandardOutput.BaseStream.CopyToAsync($outFile)
+                $errTask = $p.StandardError.BaseStream.CopyToAsync($errFile)
+            }
             $state.job_pid = $p.Id
             # The process's own name (cmd.exe for a .cmd file), which is what
             # ownership is checked against before any kill (11.5).
@@ -1117,24 +1201,14 @@ function Invoke-VigilWorker {
             try { $state.job_start = ConvertTo-VigilEpoch $p.StartTime } catch { $state.job_start = '' }
             # Not written, the job is still waited for, as worker.sh waits.
             try { Write-VigilStateFile -Path $statePath -Fields $state; $stateWritten = $true } catch { }
-            $p.WaitForExit()
             # The run ends when the job's own process does (4.3), as on Linux
-            # and macOS: its time is taken here.
-            $ended = Get-VigilNow
+            # and macOS.
+            $p.WaitForExit()
             try { $jobCpu = $p.TotalProcessorTime.TotalSeconds } catch { }
-            # What the job wrote is in the pipes, or out of them already, and
-            # the copies end when the pipes do: at once, as a rule. A program
-            # the job started and left running (start /b, a service started
-            # by hand) has the pipes too, and holds them open for as long as
-            # it lives. The run is not held for it: the copies are given two
-            # seconds for what the job itself wrote, and what that program
-            # writes after them is not read (backlog 85).
-            try {
-                $leftOpen = -not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($outTask, $errTask), 2000)
-                # A copy that failed is said, as it was when both were waited for.
-                foreach ($t in @($outTask, $errTask)) { if ($t.IsFaulted) { throw $t.Exception.GetBaseException() } }
+            if ($outTask) {
+                try { $outTask.Wait(); $errTask.Wait() }
+                finally { $outFile.Dispose(); $errFile.Dispose() }
             }
-            finally { $outFile.Dispose(); $errFile.Dispose() }
             $code = "$($p.ExitCode)"
             $outcome = Get-VigilOutcome -ExitCodes $exitCodes -Code $code
             if ($outcome -cne 'succeeded') { $reason = "exit code $code" }
@@ -1144,7 +1218,7 @@ function Invoke-VigilWorker {
         }
     }
 
-    $now = if ($ended) { $ended } else { Get-VigilNow }
+    $now = Get-VigilNow
     $duration = $now.Epoch - $started
 
     # Standard output as UTF-8 text, for the metrics parser and the job log.
@@ -1212,7 +1286,6 @@ function Invoke-VigilWorker {
     try {
         Write-VigilJobLines -Path $out -Encoding (New-Object System.Text.UTF8Encoding $false) -Prefix "$($now.Iso) $RunId out" -Writer $writer
         Write-VigilJobLines -Path $rawErr -Encoding $errEncoding -Prefix "$($now.Iso) $RunId err" -Writer $writer
-        if ($leftOpen) { $writer.Write("$($now.Iso) $RunId a program the job left running holds its output: the run ended with the job's own process, and what that program writes from here on is not read`r`n") }
         if ($stateLost) { $writer.Write("$($now.Iso) $RunId final state not written (a full disk?): the outcome is in the spool file`r`n") }
         if ($stateTaken) { $writer.Write("$($now.Iso) $RunId final state not written: the job's state file is a later run's (11.4); the outcome is in the spool file`r`n") }
         $cpu = ", cpu $($state.cpu_seconds)s"
@@ -1220,7 +1293,12 @@ function Invoke-VigilWorker {
         else { $writer.Write("$($now.Iso) $RunId run end $outcome in ${duration}s$cpu`r`n") }
     }
     finally { $writer.Dispose() }
-    foreach ($f in @($out, $rawOut, $rawErr)) { if ([System.IO.File]::Exists($f)) { [System.IO.File]::Delete($f) } }
+    # A program the job left running may have the two raw files open still:
+    # they are deleted all the same, as on Linux and macOS, and are gone
+    # when it lets go. One that cannot be deleted goes with the logs (13.1).
+    foreach ($f in @($out, $rawOut, $rawErr)) {
+        if ([System.IO.File]::Exists($f)) { try { [System.IO.File]::Delete($f) } catch { } }
+    }
     if ([System.IO.File]::Exists($timeoutMarker)) { [System.IO.File]::Delete($timeoutMarker) }
 
     # Release the token: close it, then delete it (4.3, step 9).

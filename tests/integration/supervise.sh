@@ -1128,14 +1128,17 @@ check "its events of the second it was made in carry the name's, and no other do
 
 printf 'A job that leaves a program running keeps neither its run nor its job (backlog 85)\n'
 # A job that starts a program and leaves it running (&, a service started
-# by hand) gives it the job's output and the run's token. The run is the
-# job's own process all the same: it is recorded when that ends, the job is
-# due again beside the program, which is left alone, and nothing is
-# uncertain, though the job has a max_runtime that the program outlives. So
-# it has always been here, where the job's output goes to files and the
-# token is deleted while the program still has it open; on Windows it was
-# not (Supervise.ps1). The job leaves a program the first time it runs, for
-# five minutes, and is due every two seconds.
+# by hand) gives it what it had itself: its output and the run's token. The
+# run is the job's own process all the same: it is recorded when that ends,
+# the job is due again beside the program, the program is left alone, its
+# output too, and nothing is uncertain or times out, though the job has a
+# max_runtime that the program outlives. So it has always been here, where
+# the job's output is two files and the token is deleted while the program
+# still has it open; on Windows it was not (Supervise.ps1). The job leaves a
+# program the first time it runs, and is due every two seconds, with a
+# max_runtime of four. The program writes a line to its output every second
+# and then notes that it has, until stay.stop appears, five minutes at
+# most; it stops at a line it cannot write.
 vnew 1s
 printf '\n[job.leaver]\nfile        = scripts/leave.sh\nrun_every   = 2s\nmax_runtime = 4s\n' >> "$vcfg"
 cat > "$vroot/scripts/leave.sh" <<'EOF'
@@ -1143,24 +1146,61 @@ echo "metric ran 1"
 d=$(dirname "$0")
 [ -e "$d/left.once" ] && exit 0
 echo "$VIGIL_RUN_ID" > "$d/left.once"
-sleep 300 &
-echo $! > "$d/left.pid"
+sh "$d/stay.sh" &
 EOF
+cat > "$vroot/scripts/stay.sh" <<'EOF'
+d=$(dirname "$0")
+n=0
+while [ ! -e "$d/stay.stop" ] && [ "$n" -lt 300 ]; do
+    n=$((n + 1))
+    echo "still here $n" || exit 1
+    echo "$n" > "$d/stay.wrote"
+    sleep 1
+done
+EOF
+# How many lines the program has written to its output so far: what its
+# note says, 0 while there is none.
+vwrote() {
+    local n
+    n=$(cat "$vroot/scripts/stay.wrote" 2> /dev/null)
+    echo "${n:-0}"
+}
+# Waits, 20 seconds at most, for it to have written more than $1 lines;
+# prints how many it has.
+vwait_wrote() {
+    local i=0
+    while [ "$(vwrote)" -le "$1" ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+    vwrote
+}
 vlast() { state_value "$vroot/state/jobs/leaver.state" run_id; }
-i=0; while [ ! -s "$vroot/scripts/left.pid" ] && [ "$i" -lt 40 ]; do vtick; sleep 1; i=$((i + 1)); done
+i=0; while [ ! -s "$vroot/scripts/left.once" ] && [ "$i" -lt 40 ]; do vtick; sleep 1; i=$((i + 1)); done
 x1=$(cat "$vroot/scripts/left.once" 2> /dev/null)
-left=$(cat "$vroot/scripts/left.pid" 2> /dev/null)
 i=0; while ! grep -q "$x1 run end " "$vroot"/logs/jobs/leaver/2*.log 2> /dev/null && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
-check "left running: the first run is recorded when its own process ends, and the program is still running" '1 0' \
-    "$(cat "$vroot"/logs/jobs/leaver/2*.log 2> /dev/null | grep -c "$x1 run end succeeded in [0-9]s") $(kill -0 "$left" 2> /dev/null; echo $?)"
-# Past the job's max_runtime, with the program still running.
-i=0; while { [ "$(vlast)" = "$x1" ] || [ "$(vstatus leaver)" != succeeded ] || [ "$i" -lt 6 ]; } && [ "$i" -lt 40 ]; do vtick; sleep 1; i=$((i + 1)); done
-check "left running: the job runs again beside it" 'yes succeeded' "$([ -n "$(vlast)" ] && [ "$(vlast)" != "$x1" ] && echo yes || echo no) $(vstatus leaver)"
-check "left running: nothing was uncertain, nothing timed out, and the program was left alone" '0 0 0 0' \
-    "$(vlog | grep -c ' is uncertain ') $(ls "$vroot/state/recovery" 2> /dev/null | grep -c .) $(vlog | grep -c 'passed max_runtime') $(kill -0 "$left" 2> /dev/null; echo $?)"
+w1=$(vwait_wrote 0)
+check "left running: the first run is recorded when its own process ends, and the program writes on" '1 yes' \
+    "$(cat "$vroot"/logs/jobs/leaver/2*.log 2> /dev/null | grep -c "$x1 run end succeeded in [0-9]s") $([ "$w1" -ge 1 ] && [ "$(vwait_wrote "$w1")" -gt "$w1" ] && echo yes || echo no)"
+# Until a later run has been recorded, and the first run's max_runtime is
+# well behind: what is seen then is kept, since the job runs on.
+past=$(($(date '+%s') + 6))
+seen=''
+i=0
+while [ "$i" -lt 40 ]; do
+    r=$(vlast)
+    s=$(vstatus leaver)
+    if [ -n "$r" ] && [ "$r" != "$x1" ] && [ "$s" = succeeded ]; then seen="yes $s"; fi
+    if [ -n "$seen" ] && [ "$(date '+%s')" -ge "$past" ]; then break; fi
+    vtick
+    sleep 1
+    i=$((i + 1))
+done
+check "left running: the job runs again beside it" 'yes succeeded' "$seen"
+w2=$(vwrote)
+check "left running: past its max_runtime nothing is uncertain and nothing has timed out, and the program writes on" '0 0 0 yes' \
+    "$(vlog | grep -c ' is uncertain ') $(ls "$vroot/state/recovery" 2> /dev/null | grep -c .) $(vlog | grep -c 'passed max_runtime') $([ "$(vwait_wrote "$w2")" -gt "$w2" ] && echo yes || echo no)"
 check "left running: no lock of the first run is left for as long as the program lives" 0 "$(ls "$vroot/state/locks" 2> /dev/null | grep -c "^leaver\.$x1\.")"
-# The program is this test's own: its pid is the one its job wrote.
-[ -n "$left" ] && kill "$left" 2> /dev/null
+# The program ends by itself at its next look for this file.
+: > "$vroot/scripts/stay.stop"
+sleep 2
 
 # Let a sender started by the last tick finish before cleaning up.
 sleep 3
