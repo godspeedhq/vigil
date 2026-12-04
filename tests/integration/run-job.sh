@@ -173,6 +173,11 @@ run_every   = 5m
 [job.missing]
 file      = scripts/missing.sh
 run_every = 5m
+
+[job.leaver]
+file      = scripts/leave.sh
+runner    = sh
+run_every = 5m
 EOF
 
 # run <job> <expected exit code> <expected status> <expected reason>
@@ -240,6 +245,69 @@ check "trailing: the empty lines at the end are logged" "last||" \
     "$(sed -n 's/^[^ ]* [^ ]* out \{0,1\}//p' "$root/logs/jobs/trailing/"*.log | tr '\n' '|' | sed 's/|$//')"
 run cr 0 succeeded ''
 check "cr: one of the two carriage returns is kept" 1 "$(grep -c " out cr$(printf '\r')\$" "$root/logs/jobs/cr/"*.log)"
+
+# A job that starts a program and leaves it running (backlog 85). The run
+# is the job's own process: it is recorded when that ends, with what the job
+# printed, the job can be run again beside the program, and the program is
+# left alone, its output too. So it has always been here, where the job's
+# output is two files and its token can be deleted while the program still
+# has it open; on Windows it was not (Run-Job.ps1). The program writes a
+# line to its output every second and then notes that it has, in a file
+# named by its run, until stay.stop appears, five minutes at most; it stops
+# at a line it cannot write.
+cat > "$root/scripts/leave.sh" <<'EOF'
+echo "metric before 1"
+sh "$(dirname "$0")/stay.sh" &
+echo "metric after 1"
+EOF
+cat > "$root/scripts/stay.sh" <<'EOF'
+d=$(dirname "$0")
+n=0
+while [ ! -e "$d/stay.stop" ] && [ "$n" -lt 300 ]; do
+    n=$((n + 1))
+    echo "still here $n" || exit 1
+    echo "$n" > "$d/stay.$VIGIL_RUN_ID.wrote"
+    sleep 1
+done
+EOF
+# How many lines the program run $1 left has written to its output so far:
+# what its note says, 0 while there is none.
+wrote() {
+    local n
+    n=$(cat "$root/scripts/stay.$1.wrote" 2> /dev/null)
+    echo "${n:-0}"
+}
+# Waits, 20 seconds at most, for it to have written more than $2 lines;
+# prints how many it has.
+wait_wrote() {
+    local i=0
+    while [ "$(wrote "$1")" -le "$2" ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+    wrote "$1"
+}
+"$BASH" "$vigil_cmd" --root "$root" run leaver > /dev/null 2>&1
+rc=$?
+st="$root/state/jobs/leaver.state"
+rid1=$(state_value "$st" run_id)
+took=$(state_value "$st" duration_seconds)
+check "left running: the run is recorded when the job's own process ends" "0 succeeded yes 2" \
+    "$rc $(state_value "$st" status) $([ -n "$took" ] && [ "$took" -le 10 ] && echo yes || echo no) $(state_value "$st" metric_lines)"
+check "left running: what the job printed before and after starting it is the run's" "1 1" \
+    "$(events leaver | grep -c '^leaver\.before 1 gauge') $(events leaver | grep -c '^leaver\.after 1 gauge')"
+# The worker has gone by now: the program writes on, to the output it was
+# given.
+w1=$(wait_wrote "$rid1" 0)
+w2=$(wait_wrote "$rid1" $((w1 + 1)))
+check "left running: the program goes on, and what it writes to its output still has somewhere to go" yes \
+    "$([ "$w1" -ge 1 ] && [ "$w2" -gt $((w1 + 1)) ] && echo yes || echo no)"
+check "left running: no lock is left for as long as it lives" "" "$(ls "$root/state/locks" 2>/dev/null | grep '^leaver\.' || true)"
+"$BASH" "$vigil_cmd" --root "$root" run leaver > /dev/null 2>&1
+rc=$?
+rid2=$(state_value "$st" run_id)
+check "left running: the job is run again beside it" "0 succeeded yes" "$rc $(state_value "$st" status) $([ -n "$rid2" ] && [ "$rid2" != "$rid1" ] && echo yes || echo no)"
+check "left running: and the first program is still at it" yes "$([ "$(wait_wrote "$rid1" "$w2")" -gt "$w2" ] && echo yes || echo no)"
+# The programs end by themselves at their next look for this file.
+: > "$root/scripts/stay.stop"
+sleep 2
 
 # A run of a job that is in progress is refused.
 touch "$root/state/locks/ok.20260101T000000Z-1.token"

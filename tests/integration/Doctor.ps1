@@ -16,8 +16,10 @@
 .DESCRIPTION
     Builds a throwaway install root, runs a job that does work, and checks
     its state and what doctor reports: its cost, the cores its runs keep busy
-    (ok, and WARN from a made-up history), the shell start, a log folder
-    no one may read, a root with no runs, and the Windows checks. .NET's
+    (ok, and WARN from a made-up history), the shell start, a script that
+    others may change, also one too far down for a plain path (backlog
+    85), a log folder no one may read, a root with no runs, and the
+    Windows checks. .NET's
     native images are present on CI's runners, so their absence is tested
     with the stand-in of 22.4.6, in doctor (WARN), precheck (a note),
     status and the supervisor's log; and vigil doctor --fix, with an
@@ -133,6 +135,29 @@ Test-Equal 'open: exit code' '1' "$($r.Code)"
 Test-Line 'open: WARN' $r.Output '^  WARN  1 of its files and folders can be written by others than their owner, SYSTEM and Administrators, who can then change what Vigil runs'
 Test-Line 'open: names it, and who' $r.Output "^        $([regex]::Escape($open)): .+"
 Remove-Item -Recurse -Force (Join-Path $root 'packs')
+
+Write-Host '== scripts Users may change, too far down for a plain path (backlog 85)'
+# Windows PowerShell lists a tree by a plain path without what is in a
+# folder past 260 characters, and finds no file that far down to read its
+# permissions: a script there that Users may change was not counted, and
+# doctor said that only owners could change what Vigil runs. So the tree is
+# listed and read by \\?\ paths, as the fetcher lists a copy. One file here
+# is in such a folder, and the other's own name takes it past them.
+$far = (('d' * 50) + '\') * 5
+$deepOpen = "$root\scripts\${far}far.ps1"
+$longOpen = "$root\scripts\$('n' * 250).ps1"
+[void][System.IO.Directory]::CreateDirectory("\\?\$root\scripts\$far")
+foreach ($f in $deepOpen, $longOpen) {
+    [System.IO.File]::WriteAllText("\\?\$f", "'x'`n")
+    [void](& icacls.exe "\\?\$f" /grant '*S-1-5-32-545:(M)')
+}
+$r = Invoke-Vigil @('doctor')
+Test-Equal 'open, far down: exit code' '1' "$($r.Code)"
+Test-Line 'open, far down: WARN, both counted' $r.Output '^  WARN  2 of its files and folders can be written by others than their owner, SYSTEM and Administrators, who can then change what Vigil runs'
+Test-Line 'open, far down: names the one in a folder past 260 characters, and who' $r.Output "^        $([regex]::Escape($deepOpen)): .+"
+Test-Line 'open, far down: and the one whose own name takes it past them' $r.Output "^        $([regex]::Escape($longOpen)): .+"
+[System.IO.Directory]::Delete("\\?\$root\scripts\$('d' * 50)", $true)
+[System.IO.File]::Delete("\\?\$longOpen")
 
 Write-Host '== above half a core'
 $hl = Join-Path $root 'logs\jobs\heavy'

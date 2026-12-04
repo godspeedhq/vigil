@@ -495,6 +495,12 @@ function Get-VigilServiceRuns {
         if ($i -lt 1) { continue }
         $job = $base.Substring(0, $i)
         $rid = $base.Substring($i + 1)
+        # A token with its mark beside it is a concluded run's (4.3, 11.4):
+        # its worker and its job have gone, unless vigil resolve overtook a
+        # worker that lives on, which is proven as any is. A process that
+        # only has one of the run's recorded pids by now was never the
+        # run's, and is not listed as one that cannot be proven.
+        $marked = [System.IO.File]::Exists(($t -replace '\.token$', '.resolved'))
         $st = Join-Path $State "jobs\$job.state"
         if ((Read-VigilServiceStateValue $st 'run_id') -cne $rid) { continue }
         $wpid = Read-VigilServiceStateValue $st 'worker_pid'
@@ -508,7 +514,7 @@ function Get-VigilServiceRuns {
         # A start time that cannot be read leaves nothing to check the pid
         # against when it is ended: not proven.
         $wStart = if ($wOk) { try { ConvertTo-VigilEpoch $w.Created } catch { 0 } } else { 0 }
-        if ($w) { if ($wOk -and $wStart -gt 0) { $r.Proven.Add([int]$wpid); $r.Started[[int]$wpid] = [long]$wStart } else { $r.Unproven.Add([int]$wpid) } }
+        if ($w) { if ($wOk -and $wStart -gt 0) { $r.Proven.Add([int]$wpid); $r.Started[[int]$wpid] = [long]$wStart } elseif (-not $marked) { $r.Unproven.Add([int]$wpid) } }
         if ($jpid) {
             $p = try { Get-VigilProcessInfo ([int]$jpid) } catch { $null }
             if ($p) {
@@ -519,7 +525,7 @@ function Get-VigilServiceRuns {
                 # a name alone could be another program by now.
                 $ok = $wOk -and $name -and $p.Name -ieq $name -and $p.Parent -eq [int]$wpid -and
                     $start -and [Math]::Abs((ConvertTo-VigilEpoch $p.Created) - [long]$start) -le 1
-                if ($ok) { $r.Proven.Add([int]$jpid); $r.Started[[int]$jpid] = [long]$start } else { $r.Unproven.Add([int]$jpid) }
+                if ($ok) { $r.Proven.Add([int]$jpid); $r.Started[[int]$jpid] = [long]$start } elseif (-not $marked) { $r.Unproven.Add([int]$jpid) }
             }
         }
     }
@@ -545,7 +551,10 @@ function Invoke-VigilUninstall {
             if ($v -and @($v.Split(';') | Where-Object { & $ours $_ }).Count -gt 0) { $scope }
         })
     $scripts = Join-Path $Root 'scripts'
-    $n = if ([System.IO.Directory]::Exists($scripts)) { @([System.IO.Directory]::GetFiles($scripts, '*', 'AllDirectories')).Count } else { 0 }
+    # Counted by its \\?\ path, as the fetcher lists a copy (Fetch.ps1): by
+    # a plain one Windows PowerShell leaves out the scripts of a folder past
+    # 260 characters, and says nothing (backlog 85).
+    $n = if ([System.IO.Directory]::Exists($scripts)) { @([System.IO.Directory]::GetFiles((ConvertTo-VigilLongPath $scripts), '*', 'AllDirectories')).Count } else { 0 }
 
     Write-Output 'vigil uninstall will remove:'
     if ($found.Mode) { Write-Output "  the Vigil $(if ($found.Mode -ceq 'system') { 'service' } else { 'Run entry' }) ($($found.Mode) mode)" }

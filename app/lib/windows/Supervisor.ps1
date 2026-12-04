@@ -634,8 +634,14 @@ function Invoke-VigilSupervisor {
         $policy = 'wait'
         foreach ($row in (Get-VigilEffectiveJob -Index $sv.Index -Id $Job)) { if ($row.Key -ceq 'on_uncertain') { $policy = $row.Value } }
         $over = ''
+        # Its worker ended the run, and marked the token it could not delete
+        # as concluded: a program the job left running holds it (4.3). What
+        # holds a marked token is no evidence of the run, so it is over as
+        # soon as its worker has gone, as it is on Linux and macOS, where the
+        # token is deleted (backlog 85).
+        $marked = [System.IO.File]::Exists(($token -replace '\.token$', '.resolved'))
         if ($Rec.ResolvedAt) { $over = 'resolved' }
-        elseif ((Test-VigilFileHeld $token) -ceq 'no' -and (Test-VigilRunProcess $RunId) -ceq 'no') { $over = 'evidence' }
+        elseif (($marked -or (Test-VigilFileHeld $token) -ceq 'no') -and (Test-VigilRunProcess $RunId) -ceq 'no') { $over = 'evidence' }
         # The state file can still be this run's for a moment: the run
         # started beside it has not written its own yet. Nothing is
         # concluded then, or the conclusion and that run's first write would
@@ -655,10 +661,11 @@ function Invoke-VigilSupervisor {
         $spool = Find-VigilSpoolOutcome $sv.Spool $Job $RunId
         $marker = Join-Path $sv.State "locks\$Job.$RunId.timeout"
         if ($St.Kind -ceq 'final' -and $St.RunId -ceq $RunId) { $how = $St.Status }
-        elseif (-not [System.IO.File]::Exists($token)) {
-            # A worker removes its token as the last thing it does (4.3):
-            # this one ended its run itself, and counted it in its own
-            # events. It did not write its state over the later run's (12.3).
+        elseif ($marked -or -not [System.IO.File]::Exists($token)) {
+            # A worker removes its token as the last thing it does (4.3), or
+            # marks one it cannot remove: this one ended its run itself, and
+            # counted it in its own events. It did not write its state over
+            # the later run's (12.3).
             $how = 'ended by its worker'
         }
         # Its token is still there, so its events are too (4.5).
@@ -1442,7 +1449,7 @@ function Invoke-VigilSupervisor {
         # nothing else (VIGIL-009).
         if ($toSend) {
             $own = Get-VigilOwnEventsPath -Dir $incoming -Epoch $sv.Epoch -Name 'vigil_supervisor'
-            try { Write-VigilFileAtomic -Path $own -Text (($sv.Events | ForEach-Object { "$_`n" }) -join '') }
+            try { Write-VigilFileAtomic -Path $own -Text (Get-VigilOwnEventsText -Path $own -Epoch $sv.Epoch -Events $sv.Events) }
             catch { & $log 'WARN' "the supervisor's own events could not be written (a full disk?): $own" }
         }
 

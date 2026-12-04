@@ -810,7 +810,8 @@ function Invoke-VigilLogs {
     $g.Events.Add("$($g.Now) vigil.logs.pending_bytes $pending gauge $tags")
     $in = Join-Path $Ctx.Spool 'incoming'
     [void](New-Item -ItemType Directory -Force -Path $in)
-    Write-VigilFileAtomic -Path (Get-VigilOwnEventsPath -Dir $in -Epoch $g.Now -Name 'vigil_logs') -Text (($g.Events | ForEach-Object { "$_`n" }) -join '')
+    $own = Get-VigilOwnEventsPath -Dir $in -Epoch $g.Now -Name 'vigil_logs'
+    Write-VigilFileAtomic -Path $own -Text (Get-VigilOwnEventsText -Path $own -Epoch $g.Now -Events $g.Events)
     Write-VigilFileAtomic -Path $statePath -Text "[forwarder]`ndestination = $dest`nfailures = $failures`nnext_try = $nextTry`nchecked_epoch = $($g.Now)`ntotal = $total`n"
     if ($g.Failed) { return @{ Ok = $false; Reason = "delivery to $dest failed: $($g.Failed)" } }
     return @{ Ok = $true; Reason = '' }

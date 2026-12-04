@@ -96,7 +96,8 @@ _vigil_wk_put() {
 # They are looked at in the order a file moves, so one that moves meanwhile
 # is still seen. One process writes a given name at a time, the supervisor
 # under its lock and a worker under its token, so a name found free stays
-# free until it is written (backlog 84).
+# free until it is written (backlog 84). The second the file is named by is
+# left in _vw_own_epoch.
 _vigil_wk_own() {
     local e=$2 spool=${1%/*} d taken
     while :; do
@@ -115,6 +116,24 @@ _vigil_wk_own() {
         e=$((e + 1))
     done
     _vw_own="$1/$e-$3.events"
+    _vw_own_epoch=$e
+}
+
+# The events of a file of Vigil's own carry the second the file is named
+# by (4.5). Where that is not the second they were made in ($2), those in
+# file $1, written and not yet put in place, are given it: every other
+# file in the spool is named by the second of its events, and so is this
+# one. Two files of one kind then never say two things of one second. They
+# did: a store that keeps one value for a series at one time kept the
+# first, and what the later tick said of that second, a zero that lowers a
+# gauge for one, was lost there (backlog 85).
+_vigil_wk_own_stamp() {
+    [ "$_vw_own_epoch" = "$2" ] && return 0
+    if sed "s/^$2 /$_vw_own_epoch /" "$1" > "$1.s" && mv -f "$1.s" "$1"; then return 0; fi
+    # Not written (a full disk): nothing of it is left, and the file
+    # is not put in place by the caller.
+    rm -f "$1.s"
+    return 1
 }
 
 # Whether run $3 of job $2 is not concluded yet, in state directory $1: its

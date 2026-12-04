@@ -61,11 +61,19 @@ function Get-VigilDoctorOpen {
         $p = Join-Path $Root $d
         if (-not [System.IO.Directory]::Exists($p)) { continue }
         $items.Add($p)
-        try { foreach ($e in [System.IO.Directory]::GetFileSystemEntries($p, '*', 'AllDirectories')) { $items.Add($e) } }
+        # Listed by its \\?\ path, as the fetcher lists a copy (Fetch.ps1).
+        # By a plain one Windows PowerShell leaves out what is in a folder
+        # past 260 characters, and says nothing: a script there that others
+        # may change was not counted (backlog 85). Each is kept by its
+        # plain path, which is what doctor shows.
+        $long = ConvertTo-VigilLongPath $p
+        try { foreach ($e in [System.IO.Directory]::GetFileSystemEntries($long, '*', 'AllDirectories')) { $items.Add($p + $e.Substring($long.Length)) } }
         catch { $r.Hidden.Add($p) }
     }
     foreach ($i in $items) {
-        try { $acl = Get-Acl -LiteralPath $i -ErrorAction Stop }
+        # Read by its \\?\ path too: by a plain one Windows PowerShell finds
+        # no file past 260 characters, and passed it over.
+        try { $acl = Get-Acl -LiteralPath (ConvertTo-VigilLongPath $i) -ErrorAction Stop }
         catch { continue }
         $who = @()
         foreach ($a in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {

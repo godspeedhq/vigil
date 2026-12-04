@@ -42,19 +42,23 @@ VIGIL_DOCTOR_SHELLS=' bash sh dash zsh ksh '
 # others than their owner. A group named as its owner (a user private
 # group, as Fedora makes) is the owner's. Into _dr_open, one
 # "<path>: <who>" a line; into _dr_hidden, the folders this account could
-# not look into, one a line. $2 is a temporary file.
+# not look into, one a line. $2 is a temporary file. Names end at a NUL as
+# they are listed: a file with a newline in its name was read as two, and
+# neither was looked at (backlog 85); it is shown with a ? for the newline,
+# so that it is still one line.
 vigil_doctor_open() {
     local root=$1 tmp=$2 p d
     _dr_open='' _dr_hidden=''
     {
-        find "$root" -maxdepth 0 ! -type l \( -perm -020 -o -perm -002 \) -print
+        find "$root" -maxdepth 0 ! -type l \( -perm -020 -o -perm -002 \) -print0
         for d in app vendor packs scripts config; do
-            [ ! -e "$root/$d" ] || find "$root/$d" ! -type l \( -perm -020 -o -perm -002 \) -print
+            [ ! -e "$root/$d" ] || find "$root/$d" ! -type l \( -perm -020 -o -perm -002 \) -print0
         done
-    } 2> "$tmp" | while IFS= read -r p; do
+    } 2> "$tmp" | while IFS= read -r -d '' p; do
         # shellcheck disable=SC2046
         set -- $(ls -ld -- "$p" 2> /dev/null)
         [ "$#" -ge 4 ] || continue
+        p=${p//$'\n'/?}
         case $1 in
             ????????w*) printf '%s: anyone\n' "$p" ;;
             ?????w*) [ "$4" = "$3" ] || printf '%s: group %s\n' "$p" "$4" ;;

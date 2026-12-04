@@ -184,8 +184,12 @@ switch ($Command) {
         $ctx = Get-VigilWorkerContext -Root $Root -Job $Job
         $locks = if ($ctx.Error) { Join-Path $Root 'state\locks' } else { Join-Path $ctx.State 'locks' }
         if (Test-Path -LiteralPath $locks) {
+            # A token with its mark beside it is a concluded run's, still held
+            # by a program that run's job left running, or by a worker vigil
+            # resolve overtook (11.4): not a run in progress.
             $busy = Get-ChildItem -LiteralPath $locks -File | Where-Object {
-                $_.Name.StartsWith("$Job.", [System.StringComparison]::Ordinal) -and ($_.Name.EndsWith('.launch') -or $_.Name.EndsWith('.token'))
+                $_.Name.StartsWith("$Job.", [System.StringComparison]::Ordinal) -and ($_.Name.EndsWith('.launch') -or
+                    ($_.Name.EndsWith('.token') -and -not [System.IO.File]::Exists(($_.FullName -replace '\.token$', '.resolved'))))
             } | Select-Object -First 1
             if ($busy) {
                 [Console]::Error.WriteLine("vigil: a run of $Job may be in progress ($($busy.FullName)); not starting")

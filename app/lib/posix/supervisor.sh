@@ -1533,6 +1533,11 @@ _vigil_sup_tick() {
         # A spool that cannot be written costs this tick's own metrics, and
         # nothing else (VIGIL-009).
         _vigil_wk_own "$_su_spooldir/incoming" "$_su_epoch" vigil_supervisor
+        # In a file named by a later second, its events carry that second
+        # (_vigil_wk_own_stamp, 4.5).
+        if [ "$_vw_own_epoch" != "$_su_epoch" ]; then
+            i=$(printf '%s' "$i" | sed "s/^$_su_epoch /$_vw_own_epoch /")$'\n'
+        fi
         _vigil_sup_put "the supervisor's own events" "$_vw_own" "$i"
     fi
 

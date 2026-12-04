@@ -628,7 +628,9 @@ vigil_uninstall() {
     for p in /usr/local/bin/vigil "$HOME/.local/bin/vigil"; do
         if [ -L "$p" ] && [ "$(readlink "$p")" = "$root/app/vigil" ]; then link="$link $p"; fi
     done
-    n=$(find "$root/scripts" -type f 2> /dev/null | wc -l | tr -d ' ')
+    # Counted by the NUL each name ends at: a file with a newline in its
+    # name counted as two (backlog 85).
+    n=$(find "$root/scripts" -type f -print0 2> /dev/null | LC_ALL=C tr -dc '\0' | wc -c | tr -d ' ')
 
     printf 'vigil uninstall will remove:\n'
     _vigil_svc_os 2> /dev/null && _vigil_svc_find "$root" && [ -n "$_vs_mode" ] &&

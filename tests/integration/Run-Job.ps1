@@ -161,6 +161,10 @@ run_every   = 5m
 [job.missing]
 file      = scripts\missing.ps1
 run_every = 5m
+
+[job.leaver]
+file      = scripts\leave.cmd
+run_every = 5m
 "@
 
 function Test-Run {
@@ -247,6 +251,85 @@ Test-Equal 'run refused while a token exists' '4' "$((Invoke-Vigil @('run', 'ok'
 # A worker whose launch record is gone does not run the job.
 Test-Equal 'abandoned launch is not run' '4' "$((Invoke-Vigil @('worker', 'ok', '--run-id', '20260101T000000Z-2')).Code)"
 Test-Equal 'unknown job is not run' '4' "$((Invoke-Vigil @('run', 'nosuchjob')).Code)"
+
+# A job that starts a program and leaves it running (backlog 85): start /b,
+# a service started by hand. The program has what the job had: its output
+# and the run's token. The run is the job's own process all the same, as on
+# Linux and macOS: it is recorded when that ends, not when the program
+# does, with what the job itself printed; the job can be run again beside
+# the program; and the program is left alone, its output too. The job's
+# output was two pipes. The worker waited for them to end, so the run
+# stayed "running" for as long as the program lived, and counted its time.
+# And a pipe whose reader has gone fails whoever still writes to it, which
+# ends a batch file at its next line: so the output is two files now, as on
+# Linux and macOS. The program here is a batch file that writes a line to
+# its output every two seconds and then notes that it has, in a file named
+# by its run, until stay.stop appears, five minutes at most. vigil run's own
+# output goes to files here: a caller that reads it through a pipe waits
+# for that pipe to end, and the program has it too.
+Set-Content -LiteralPath (Join-Path $scripts 'leave.cmd') -Value @(
+    '@echo off', 'echo metric before 1', 'start "" /b cmd /c "%~dp0stay.cmd"', 'echo metric after 1')
+Set-Content -LiteralPath (Join-Path $scripts 'stay.cmd') -Value @(
+    '@echo off', 'set n=0', ':w', 'if exist "%~dp0stay.stop" exit /b 0', 'set /a n+=1', 'echo still here %n%',
+    '>"%~dp0stay.%VIGIL_RUN_ID%.wrote" echo %n%', 'if %n% geq 150 exit /b 0', 'ping -n 3 127.0.0.1 >nul', 'goto w')
+function Invoke-RunAlone {
+    $p = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $root 'run.out') -RedirectStandardError (Join-Path $root 'run.err') `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$vigil`"", '-Root', "`"$root`"", 'run', 'leaver')
+    # Its exit code is read from this handle once it has ended.
+    [void]$p.Handle
+    if ($p.WaitForExit(90000)) { return "$($p.ExitCode)" }
+    return 'still running'
+}
+# How many lines the program a run left has written to its output so far:
+# what its note says, 0 while there is none.
+function Get-Wrote {
+    param([string]$RunId)
+    try { return [int]([System.IO.File]::ReadAllText((Join-Path $scripts "stay.$RunId.wrote")).Trim()) } catch { return 0 }
+}
+# Waits, 20 seconds at most, for that program to have written more than
+# $Than lines; returns how many it has.
+function Wait-Wrote {
+    param([string]$RunId, [int]$Than)
+    for ($i = 0; $i -lt 40 -and (Get-Wrote $RunId) -le $Than; $i++) { Start-Sleep -Milliseconds 500 }
+    return (Get-Wrote $RunId)
+}
+$leaverState = Join-Path $root 'state\jobs\leaver.state'
+try {
+    $code = Invoke-RunAlone
+    $rid1 = Get-StateValue $leaverState 'run_id'
+    $took = Get-StateValue $leaverState 'duration_seconds'
+    Test-Equal "left running: the run is recorded when the job's own process ends" '0|succeeded|True|2' "$code|$(Get-StateValue $leaverState 'status')|$("$took" -cmatch '^[0-9]+$' -and [long]$took -le 10)|$(Get-StateValue $leaverState 'metric_lines')"
+    $leaverEvents = if ($code -ceq '0') { (Get-Events 'leaver') -split "`n" } else { @() }
+    Test-Equal "left running: what the job printed before and after starting it is the run's" '1|1' "$(@($leaverEvents | Where-Object { $_ -clike 'leaver.before 1 gauge *' }).Count)|$(@($leaverEvents | Where-Object { $_ -clike 'leaver.after 1 gauge *' }).Count)"
+    # The worker has gone by now, where the run was recorded: the program
+    # writes on, to the output it was given.
+    $wrote1 = Wait-Wrote $rid1 0
+    $wrote2 = Wait-Wrote $rid1 ($wrote1 + 1)
+    Test-Equal 'left running: the program goes on, and what it writes to its output still has somewhere to go' 'True|True' "$($code -ceq '0')|$($wrote1 -ge 1 -and $wrote2 -gt ($wrote1 + 1))"
+    Test-Equal 'left running: the token it holds is marked concluded' 'True|True' "$(Test-Path -LiteralPath "$root\state\locks\leaver.$rid1.token")|$(Test-Path -LiteralPath "$root\state\locks\leaver.$rid1.resolved")"
+    $code = Invoke-RunAlone
+    $rid2 = Get-StateValue $leaverState 'run_id'
+    Test-Equal 'left running: the job is run again beside it' '0|succeeded|True' "$code|$(Get-StateValue $leaverState 'status')|$([bool]$rid2 -and $rid2 -cne $rid1)"
+    Test-Equal 'left running: and the first program is still at it' 'True' "$((Wait-Wrote $rid1 $wrote2) -gt $wrote2)"
+}
+finally {
+    # The programs end by themselves at their next look for this file. A
+    # worker that was still waiting for one of them ends its run then.
+    [System.IO.File]::WriteAllText((Join-Path $scripts 'stay.stop'), '')
+    Start-Sleep -Seconds 6
+}
+
+# Where the two kernel calls that give a job its files cannot be built
+# (dynamic code is not allowed everywhere), its output goes through pipes,
+# as it always had (22.4.11): a job runs the same, and its output is the
+# run's.
+$env:VIGIL_TEST_NO_DYNAMIC_CODE = '1'
+try { $r = Invoke-Vigil @('run', 'ok') } finally { Remove-Item Env:\VIGIL_TEST_NO_DYNAMIC_CODE }
+$pipedRun = Get-StateValue (Join-Path $root 'state\jobs\ok.state') 'run_id'
+$pipedLog = (Get-ChildItem -LiteralPath (Join-Path $root 'logs\jobs\ok') -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+Test-Equal 'through pipes: the job runs, and succeeds' '0|succeeded' "$($r.Code)|$(Get-StateValue (Join-Path $root 'state\jobs\ok.state') 'status')"
+Test-Equal 'through pipes: its output and its error output are in its log' '1|1' "$(([regex]::Matches($pipedLog, "$pipedRun out metric rows 5 table=orders\r?`n")).Count)|$(([regex]::Matches($pipedLog, "$pipedRun err to stderr\r?`n")).Count)"
+Test-Equal 'through pipes: and its metric is in its events' 'True' "$((Get-Events 'ok') -match '(?m)^ok\.rows 5 gauge ')"
 
 # Events that cannot be written to the spool do not cost the run its
 # outcome: the final state is written, and the job's log says it (V-06).

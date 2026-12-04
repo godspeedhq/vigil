@@ -45,10 +45,18 @@ function New-Root {
     Get-ChildItem -LiteralPath (Join-Path $repo 'packs\base\windows') -File | Copy-Item -Destination (Join-Path $Root 'packs\base')
 }
 
-# Runs vigil with stdin redirected, as deployment tooling would.
+# Runs vigil with stdin redirected, as deployment tooling would. -Held is a
+# file a check holds open while uninstall runs: it is let go when uninstall
+# says that the last files go once it has exited, which is when it starts
+# the cleanup that removes them, three seconds on. Let go only once vigil
+# had exited, the file was still open when that cleanup ran wherever
+# PowerShell took longer than those seconds to exit (backlog 85).
 function Invoke-Vigil {
-    param([string]$Root, [string[]]$Arguments)
-    $out = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'app\vigil.ps1') -Root $Root @Arguments 2>&1
+    param([string]$Root, [string[]]$Arguments, $Held)
+    $out = '' | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'app\vigil.ps1') -Root $Root @Arguments 2>&1 | ForEach-Object {
+        if ($Held -and "$_".Contains('the last files go in a few seconds')) { $Held.Dispose() }
+        $_
+    }
     $script:lastOut = ($out | ForEach-Object { "$_" }) -join "`n"
     return $LASTEXITCODE
 }
@@ -154,6 +162,41 @@ for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath (Join-Path $r 'app')); $i++)
 Test-Equal 'keeps config, scripts and packs' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 Test-Equal 'keeps the configuration itself' 'True' "$(Test-Path -LiteralPath (Join-Path $r 'config\vigil.config'))"
 
+# The scripts uninstall says it will remove, or keep, are counted wherever
+# they are (18.8; backlog 85). Windows PowerShell lists a tree by a plain
+# path without what is in a folder past 260 characters, and counted one
+# script here where there are two. Without --yes and away from a console,
+# uninstall lists what it would remove, and removes nothing.
+$r = Join-Path $work 'count'
+New-Root $r
+$far = "$r\scripts\" + ((('d' * 50) + '\') * 5)
+[void][System.IO.Directory]::CreateDirectory("\\?\$far")
+[System.IO.File]::WriteAllText((Join-Path $r 'scripts\a.ps1'), 'x')
+[System.IO.File]::WriteAllText("\\?\${far}far.ps1", 'x')
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall counts a script too far down for a plain path' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, including config and scripts (2 scripts)")"
+[void](Invoke-Vigil $r @('uninstall', '--keep-config'))
+Test-Equal 'and with --keep-config, among those it keeps' 'True' "$($script:lastOut.Split("`n") -ccontains "  $r, except config, scripts and packs (2 scripts kept)")"
+
+# A run whose token is marked concluded (4.3, 11.4; backlog 85): its worker
+# and its job have gone, and whatever has their recorded pids by now was
+# never the run's. uninstall listed it among what it leaves running "since
+# they cannot be proven to be Vigil's". Staged: a token and a state that
+# names this test's own process as the run's worker and its job, without
+# the mark, and then with it.
+$r = Join-Path $work 'marked'
+New-Root $r
+[void](New-Item -ItemType Directory -Force -Path (Join-Path $r 'state\locks'), (Join-Path $r 'state\jobs'))
+$rid = '20260101T000000Z-1-1'
+[System.IO.File]::WriteAllText((Join-Path $r "state\locks\j.$rid.token"), '')
+[System.IO.File]::WriteAllText((Join-Path $r 'state\jobs\j.state'),
+    "[state]`nschema_version = 1`njob = j`nrun_id = $rid`nstatus = succeeded`nworker_pid = $PID`njob_pid = $PID`njob_name = other.exe`njob_start = 1`n")
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall, a token with no mark: what has its run''s pids is listed as not proven' 'True' "$($script:lastOut -match "cannot be proven to be Vigil's: .*\b$PID\b")"
+[System.IO.File]::WriteAllText((Join-Path $r "state\locks\j.$rid.resolved"), '')
+[void](Invoke-Vigil $r @('uninstall'))
+Test-Equal 'uninstall, the token marked concluded: it is not listed' 'False' "$($script:lastOut -match 'cannot be proven')"
+
 # A tree too deep for a plain path, as a fetch that is killed while it copies
 # a link that loops leaves one in cache\staging (16.5; backlog 84). Windows
 # PowerShell's Remove-Item removes nothing past 260 characters, and cmd's
@@ -171,16 +214,17 @@ for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Mi
 Test-Equal 'the root is gone, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
 
 # The same with a file of that tree open elsewhere while uninstall runs: the
-# tree is left to the cleanup that follows, and the file is let go here
-# before that starts.
+# tree is left to the cleanup that follows, and the file is let go here when
+# uninstall says so, which is before that cleanup removes anything
+# (Invoke-Vigil). The cleanup is then waited for, two minutes at most.
 $r = Join-Path $work 'held'
 New-Root $r
 $deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
 [void][System.IO.Directory]::CreateDirectory("\\?\$deep")
 $held = [System.IO.File]::Open("\\?\${deep}far.txt", 'Create', 'ReadWrite', 'None')
-try { $code = Invoke-Vigil $r @('uninstall', '--yes') } finally { $held.Dispose() }
+try { $code = Invoke-Vigil $r @('uninstall', '--yes') -Held $held } finally { $held.Dispose() }
 Test-Equal 'uninstall with a file of such a tree held open succeeds, and says the rest goes later' '0 True' "$code $($script:lastOut.Contains('the last files go in a few seconds'))"
-for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath $r); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'the root is gone once the file is let go, that tree with it' 'False' "$(Test-Path -LiteralPath $r)"
 
 # And with --keep-config, where the cleanup is told of each thing left, not
@@ -192,9 +236,9 @@ New-Root $r
 $deep = "$r\cache\staging\tree\" + ('v1\up\' * 50)
 [void][System.IO.Directory]::CreateDirectory("\\?\$deep")
 $held = [System.IO.File]::Open("\\?\${deep}far.txt", 'Create', 'ReadWrite', 'None')
-try { $code = Invoke-Vigil $r @('uninstall', '--yes', '--keep-config') } finally { $held.Dispose() }
+try { $code = Invoke-Vigil $r @('uninstall', '--yes', '--keep-config') -Held $held } finally { $held.Dispose() }
 Test-Equal 'uninstall --keep-config with a file of such a tree held open succeeds' '0' "$code"
-for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath (Join-Path $r 'cache')); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath (Join-Path $r 'cache')); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'that tree is gone once the file is let go, and config, scripts and packs are kept' 'config packs scripts' ((@(Get-ChildItem -LiteralPath $r -Force | ForEach-Object { $_.Name } | Sort-Object)) -join ' ')
 
 $nr = Join-Path $work 'notroot'

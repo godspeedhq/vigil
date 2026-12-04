@@ -356,6 +356,7 @@ function Invoke-VigilPrecheck {
     if ($env:VIGIL_TEST_SENDER_BATCH) { & $fail 'VIGIL_TEST_SENDER_BATCH is set: the sender''s shorter wait is for tests only (22.4.8)' }
     if ($env:VIGIL_TEST_SENDER_LIMIT) { & $fail 'VIGIL_TEST_SENDER_LIMIT is set: the sender''s shorter limit is for tests only (22.4.7)' }
     if ($env:VIGIL_TEST_WRITE_FAIL) { & $fail 'VIGIL_TEST_WRITE_FAIL is set: writes made to fail are for tests only (22.4.10)' }
+    if ($env:VIGIL_TEST_NO_DYNAMIC_CODE) { & $fail 'VIGIL_TEST_NO_DYNAMIC_CODE is set: the stand-in for a machine that allows no dynamic code is for tests only (22.4.11)' }
 
     $out.Add('')
     if ($n.Failed -gt 0) { $out.Add("precheck failed: $($n.Failed) problem(s)") }

@@ -22,6 +22,8 @@
         in the context. Fetches what the candidate configuration needs,
         verifies it, and activates it by writing state\config.active.
         Returns @{ Ok; Reason }; on failure nothing that is active changes.
+        Whatever becomes of it, also when it throws, it leaves
+        state\fetch.next: when the supervisor is to start the next.
     Test-VigilFetchMode -Parsed <parsed>
         Whether the configuration needs the fetcher: it is a pointer file
         (6.8) or defines a source (6.9).
@@ -47,13 +49,23 @@
     are assembled under cache\staging\ and renamed into place, so each is
     complete or absent. Staging is removed when a fetch starts and when it
     ends, however deep what a failed copy left in it, and whatever in it is
-    read-only (Remove-VigilTree).
+    read-only (Remove-VigilTree). A job's script is started from where it
+    lies in the cache: one whose path there is longer than Windows starts
+    a script from is refused by the fetch, which says so.
 
     Requires Config.ps1, Validate.ps1, Worker.ps1, Secrets.ps1, Stores.ps1
     and Precheck.ps1.
 #>
 
 $Script:VigilFetchConfigMax = 1048576
+# The longest path a job's script may have in the cache, where it is started
+# from. Windows starts a program or a script from a path of 259 characters
+# at most (260 with the one that ends it), whatever is long in it: past
+# that a batch file cannot be started at all, and a script only by a runner
+# that takes such a path itself, as pwsh.exe does and powershell.exe does
+# not. One rule for every runner, so that a configuration is taken or
+# refused alike on every host (backlog 85).
+$Script:VigilFetchPathMax = 259
 # The record Read-VigilActive last found naming a stored configuration that
 # is missing or is not the one its name says, as VIGIL_ACT_WHY tells it in
 # fetch.sh.
@@ -331,23 +343,58 @@ function Get-VigilValidatorStamp {
     return $Script:VigilValidatorStamp
 }
 
+<#
+    One run of the fetcher (16.5). Invoke-VigilFetchReconcile does the
+    work, and whatever becomes of it, state\fetch.next says when to come
+    back. A fetch that throws left none before, and the supervisor,
+    finding none, started a fetch at every tick for as long as the cause
+    lasted (backlog 85). It now comes back when a fetch that failed
+    would: at the earliest next check of the sources it had looked at by
+    then, or in five minutes when it had looked at none.
+#>
 function Invoke-VigilFetch {
     param($Ctx, [string]$HostName, [string]$Root, [string]$Log, [string]$RunId)
-    $state = $Ctx.State
-    $cache = Join-Path $Root 'cache'
-    $st = Join-Path $cache 'staging'
-    $configs = Join-Path $state 'configs'
+    # What one fetch knows as it goes. Now, Next (the earliest next check
+    # so far) and Local (the digest of the local file) are what fetch.next
+    # holds; NextSaid, that it has been written.
     $f = @{
-        Now = [DateTimeOffset]::Now.ToUnixTimeSeconds(); Next = $null; Failed = ''
+        Now = [DateTimeOffset]::Now.ToUnixTimeSeconds(); Next = $null; Local = ''; NextSaid = $false; Failed = ''
         FailedNames = New-Object 'System.Collections.Generic.HashSet[string]'
         Events = New-Object 'System.Collections.Generic.List[string]'
         Synced = @{}; Tags = ''
     }
+    try { return Invoke-VigilFetchReconcile -F $f -Ctx $Ctx -HostName $HostName -Root $Root -Log $Log -RunId $RunId }
+    finally {
+        # Only where the fetch did not come to it. What was thrown is what
+        # the worker reports: an error made here would take its place.
+        if (-not $f.NextSaid) { try { Write-VigilFetchNext -State $Ctx.State -F $f } catch { } }
+    }
+}
+
+# Writes state\fetch.next (16.5): when the fetcher is next due, the earliest
+# next check of any source it looked at, or in five minutes when it looked
+# at none; and the digest of the local file it read.
+function Write-VigilFetchNext {
+    param([string]$State, $F)
+    if ($null -eq $F.Next) { $F.Next = $F.Now + 300 }
+    Write-VigilFileAtomic -Path (Join-Path $State 'fetch.next') -Text "next_epoch = $($F.Next)`nlocal = $($F.Local)`n"
+    $F.NextSaid = $true
+}
+
+# The fetching itself, for Invoke-VigilFetch: $F is what that made.
+function Invoke-VigilFetchReconcile {
+    param($F, $Ctx, [string]$HostName, [string]$Root, [string]$Log, [string]$RunId)
+    $state = $Ctx.State
+    $cache = Join-Path $Root 'cache'
+    $st = Join-Path $cache 'staging'
+    $configs = Join-Path $state 'configs'
+    # The local file's digest before anything else: fetch.next holds it,
+    # whatever follows.
+    $localPath = Join-Path $Root 'config\vigil.config'
+    $f.Local = Get-VigilFileSha $localPath
     # What a fetch that was stopped left in staging goes first, however deep.
     Remove-VigilTree $st
     [void](New-Item -ItemType Directory -Force -Path $st, $configs, (Join-Path $state 'sources'))
-    $localPath = Join-Path $Root 'config\vigil.config'
-    $local = Get-VigilFileSha $localPath
 
     $note = {
         param([string]$Text)
@@ -370,7 +417,7 @@ function Invoke-VigilFetch {
         if ($Why.Contains('timed out')) { $reason = 'timeout' }
         elseif ($Why -cmatch 'permission denied|Permission denied|Host key verification failed|Authentication failed|could not read Username') { $reason = 'auth' }
         elseif ($Why.Contains('does not match its sha256')) { $reason = 'digest' }
-        elseif ($Why -cmatch '(has errors| not found|not found \(HTTP 404\))$|symbolic link|larger than') { $reason = 'invalid' }
+        elseif ($Why -cmatch '(has errors| not found|not found \(HTTP 404\))$|symbolic link|larger than|cannot be started from the cache') { $reason = 'invalid' }
         $f.Events.Add("$($f.Now) vigil.source.failures 1 count $($f.Tags) source=$Name reason=$reason")
         & $note "source.${Name}: $Why"
     }
@@ -466,6 +513,11 @@ function Invoke-VigilFetch {
         }
         $zip = Join-Path $st 'tree.zip'
         $tree = Join-Path $st 'tree'
+        # What a copy that failed earlier in this fetch left there goes
+        # first, as in fetch.sh: unpacking adds to what it finds, and the
+        # entry of this commit would hold those files too, for as long as
+        # the commit is used (backlog 85).
+        Remove-VigilTree $tree
         $x = Invoke-VigilFetchProcess $git @("--git-dir=$mirror", '-c', 'core.autocrlf=false', 'archive', '--format=zip', '-o', $zip, $commit) $S.Secs
         if ($x.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($x.Code -ne 0) { return @{ Why = "cannot unpack ${commit}: $(Get-VigilFirstLine $x.Err)" } }
@@ -493,6 +545,10 @@ function Invoke-VigilFetch {
         if (-not [System.IO.Path]::IsPathRooted($dir)) { $dir = Join-Path $Root $dir }
         if (-not [System.IO.Directory]::Exists($dir)) { return @{ Why = "not a directory: $dir" } }
         $tree = Join-Path $st 'tree'
+        # What a copy that failed earlier in this fetch left there goes
+        # first, as in fetch.sh: robocopy adds to what it finds, and this
+        # source's entry would be of both (backlog 85).
+        Remove-VigilTree $tree
         $r = Invoke-VigilFetchProcess (Join-Path $env:SystemRoot 'System32\robocopy.exe') @($dir, $tree, '/E', '/R:0', '/W:0', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') $S.Secs
         if ($r.TimedOut) { return @{ Why = "timed out after $($S.Timeout)" } }
         if ($r.Code -ge 8) { return @{ Why = "cannot copy ${dir}: $(Get-VigilFirstLine $r.Out -Ends)" } }
@@ -681,6 +737,24 @@ function Invoke-VigilFetch {
         return $null
     }
 
+    # Why a job's script cannot be run from this path in the cache, or ''.
+    # One too far down to be started is refused, with its length and the
+    # limit, before it is looked for there: Windows PowerShell does not
+    # find a file that far down, and the fetch said "not found" of one that
+    # was there, while PowerShell 7 found it and let the fetch through, and
+    # every run of the job failed (backlog 85). The length is that of the
+    # path as it is written, which is what Windows is given to start; or,
+    # where the cache's own path is written with a short name in it
+    # (C:\Users\RUNNER~1\...), of the path with that name written out, if
+    # that is longer: Windows PowerShell and powershell.exe go by that one.
+    $cacheLong = [System.IO.Path]::GetFullPath($cache)
+    $tooLong = {
+        param([string]$File, [string]$Path)
+        $n = [Math]::Max($Path.Length, $cacheLong.Length + $Path.Length - $cache.Length)
+        if ($n -le $Script:VigilFetchPathMax) { return '' }
+        return "$File cannot be started from the cache: its path there is $n characters long, and on Windows a job's script is started from $($Script:VigilFetchPathMax) at most"
+    }
+
     # One script reference: returns @{ Entry; Sha } or @{ Why }.
     $ref = {
         param($Parsed, [string]$Src, [string]$File, [string]$Want)
@@ -689,6 +763,8 @@ function Invoke-VigilFetch {
         if ($S.Type -ceq 'https' -or $S.Type -ceq 'sftp') {
             # Pinned by digest (6.9): a cached copy that verifies is final.
             $p = Join-Path $cache "$Src\$Want\$rel"
+            $why = & $tooLong $File $p
+            if ($why) { return @{ Why = $why } }
             if ([System.IO.File]::Exists($p) -and (Get-VigilFileSha $p) -ceq $Want) { return @{ Entry = $Want; Sha = $Want } }
             $tmp = Join-Path $st 'script'
             $why = & $download $S $File $tmp 0
@@ -701,6 +777,8 @@ function Invoke-VigilFetch {
         $r = & $sync $S ''
         if ($r.Why) { return $r }
         $p = Join-Path $cache "$Src\$($r.Entry)\$rel"
+        $why = & $tooLong $File $p
+        if ($why) { return @{ Why = $why } }
         if (-not [System.IO.File]::Exists($p)) { return @{ Why = "$File not found" } }
 
         $sha = Get-VigilFileSha $p
@@ -878,24 +956,40 @@ function Invoke-VigilFetch {
         }
         # Sources no longer named are forgotten, with their cache: not while
         # a run is in progress, which may be running from it (16.5). A later
-        # fetch forgets them.
+        # fetch forgets them. The cache goes first, and the source's state
+        # only once it is gone, since the state is what makes a later fetch
+        # try again. A cache that cannot be removed now, as when a file of
+        # it is open in another program, is said and fails nothing. Before,
+        # the state went first and the fetch then failed: nothing named the
+        # source any more, and its cache stayed (backlog 85).
         foreach ($p in [System.IO.Directory]::GetFiles((Join-Path $state 'sources'), '*.state')) {
             if (Test-VigilFetchRunning -State $state) { break }
             $name = [System.IO.Path]::GetFileNameWithoutExtension($p)
             if ($name -ceq $csrc -or ($parsed.Sections | Where-Object { $_.Name -ceq "source.$name" })) { continue }
+            try { Remove-VigilTree (Join-Path $cache $name) }
+            catch {
+                & $note "WARN source.${name}: no longer in the configuration, but its cache could not be removed ($(Get-VigilFirstLine $_.Exception.GetBaseException().Message)); the next fetch tries again"
+                # Its state stays to name it, without the time of its last
+                # successful check: the supervisor reports how long ago that
+                # was for every source with one (14.5), and this one is no
+                # longer checked.
+                $left = & $readState $name
+                $left.ok_epoch = ''
+                & $writeState $name $left 'no longer in the configuration; its cache could not be removed'
+                continue
+            }
             [System.IO.File]::Delete($p)
-            Remove-VigilTree (Join-Path $cache $name)
         }
         Remove-VigilFetchGarbage -Root $Root -State $state
     }
 
     # When to come back: the earliest next check of any source used.
-    if ($null -eq $f.Next) { $f.Next = $f.Now + 300 }
-    Write-VigilFileAtomic -Path (Join-Path $state 'fetch.next') -Text "next_epoch = $($f.Next)`nlocal = $local`n"
+    Write-VigilFetchNext -State $state -F $f
     if ($f.Events.Count -gt 0) {
         $in = Join-Path $Ctx.Spool 'incoming'
         [void](New-Item -ItemType Directory -Force -Path $in)
-        Write-VigilFileAtomic -Path (Get-VigilOwnEventsPath -Dir $in -Epoch $f.Now -Name 'vigil_fetch') -Text (($f.Events | ForEach-Object { "$_`n" }) -join '')
+        $own = Get-VigilOwnEventsPath -Dir $in -Epoch $f.Now -Name 'vigil_fetch'
+        Write-VigilFileAtomic -Path $own -Text (Get-VigilOwnEventsText -Path $own -Epoch $f.Now -Events $f.Events)
     }
     Remove-VigilTree $st
     if ($f.Failed) { return @{ Ok = $false; Reason = $f.Failed } }
@@ -911,7 +1005,13 @@ function Test-VigilFetchRunning {
     if ([System.IO.Directory]::Exists($locks)) {
         foreach ($l in [System.IO.Directory]::GetFiles($locks)) {
             $n = [System.IO.Path]::GetFileName($l)
-            if ($n -cmatch '\.(token|launch)$' -and $n -cnotmatch '^vigil_(fetch|sender)\.') { return $true }
+            if ($n -cnotmatch '\.(token|launch)$' -or $n -cmatch '^vigil_(fetch|sender)\.') { continue }
+            # A token with its mark beside it is a concluded run's, held by
+            # a program its job left running (4.3): no run. On Linux and
+            # macOS such a token is deleted, and nothing waits for the
+            # program there either (backlog 85).
+            if ($n.EndsWith('.token', [System.StringComparison]::Ordinal) -and [System.IO.File]::Exists(($l -replace '\.token$', '.resolved'))) { continue }
+            return $true
         }
     }
     return $false

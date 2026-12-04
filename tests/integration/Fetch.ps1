@@ -26,7 +26,12 @@
     tests 45, 46 and 48): a file too deep for a plain path is in the
     entry's digest, a local source that holds read-only files is fetched
     at every check, a forgotten git source's mirror goes, and a link that
-    stops a copy is named however deep it is. The twin of fetch.sh.
+    stops a copy is named however deep it is. And (backlog 85): a job's
+    script too far down in the cache to be started is refused, with its
+    length and the limit; what a copy that failed left in staging is not
+    in the next source's entry; a forgotten source whose cache cannot be
+    removed is forgotten by a later fetch; and a fetcher that throws
+    still leaves fetch.next. The twin of fetch.sh.
 
     Needs git and Python; sshd for the sftp part.
 
@@ -1012,6 +1017,163 @@ static class Git {
     Invoke-FetchOnly
     Test-Equal 'forgotten git source: the fetch that forgets it succeeds' 'succeeded' (Get-FetchStatus)
     Test-Equal 'forgotten git source: its mirror goes with its cache and its state' 'False False' "$(Test-Path -LiteralPath "$root\cache\gone") $(Test-Path -LiteralPath "$root\state\sources\gone.state")"
+
+    # A job's own script too far down in the cache to be started (backlog
+    # 85). Windows starts a program or a script from a path of 259
+    # characters at most, whatever is long in it. A batch file past that
+    # cannot be started at all, and a script only by a runner that takes
+    # such a path itself, which powershell.exe does not. Windows PowerShell
+    # did not find a file that far down, and the fetch said "not found" of
+    # a file that was there; PowerShell 7 found it and let the fetch
+    # through, and every run then failed. So the fetch refuses it, in both,
+    # and its reason says the file, how long its path is in the cache, and
+    # the limit. That path is <root>\cache\<source>\<the entry, 64
+    # digits>\<file>, as it is written or, if that is longer, with any
+    # short name in the root's own path written out (a temp folder is
+    # often C:\Users\RUNNER~1\...), which is the path Windows PowerShell
+    # and powershell.exe go by: $before is what of it comes before the
+    # file, and $room what that leaves the file at 259.
+    $before = [Math]::Max($root.Length, [System.IO.Path]::GetFullPath($root).Length) + '\cache\long\'.Length + 65
+    $room = 259 - $before
+    $atCmd = ('a' * ($room - 4)) + '.cmd'
+    $atPs1 = ('b' * ($room - 4)) + '.ps1'
+    $pastCmd = ('c' * ($room - 3)) + '.cmd'
+    $deepPs1 = ((('d' * 40) + '/') * 6) + 'deep.ps1'
+    [void][System.IO.Directory]::CreateDirectory("\\?\$root\long\" + ((('d' * 40) + '\') * 6))
+    Write-Text "$root\long\$atCmd" "@echo off`necho metric at 1`n"
+    Write-Text "$root\long\$atPs1" "Write-Output 'metric at 2'`n"
+    Write-Text "\\?\$root\long\$pastCmd" "@echo off`necho metric past 3`n"
+    Write-Text "\\?\$root\long\$($deepPs1.Replace('/', '\'))" "Write-Output 'metric deep 4'`n"
+    $longJob = { param([string]$Id, [string]$File, [string]$Runner) "[job.$Id]`nsource    = long`nfile      = $File`n$(if ($Runner) { "runner    = $Runner`n" })run_every = 3650d`n`n" }
+    $longConfig = $base + "[runner.ps]`ncommand = powershell.exe`narg     = -NoProfile`narg     = -NonInteractive`narg     = -ExecutionPolicy`narg     = Bypass`narg     = -File`n`n" +
+        "[source.long]`ntype = local`npath = long`n`n" + (& $longJob 'at_cmd' $atCmd '') + (& $longJob 'at_ps' $atPs1 'ps')
+    # What the fetch says of a file of the source that is too far down.
+    $tooLong = { param([string]$File) "source.long: $File cannot be started from the cache: its path there is $($before + $File.Length) characters long, and on Windows a job's script is started from 259 at most" }
+    Write-Text $cfg $longConfig
+    Invoke-FetchOnly
+    $longRev = Get-Revision
+    Test-Equal 'long script: a batch file and a script with a runner, each 259 characters down in the cache, are fetched' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'long script: at 259 characters the batch file runs' 'at_cmd: succeeded|metric at 1' (Invoke-Run 'at_cmd')
+    Test-Equal 'long script: and so does the script with a runner' 'at_ps: succeeded|metric at 2' (Invoke-Run 'at_ps')
+    Write-Text $cfg ($longConfig + (& $longJob 'past_cmd' $pastCmd ''))
+    Invoke-FetchOnly
+    Test-Equal 'long script: at 260 the fetch fails, and says the file, its length in the cache and the limit' "failed $(& $tooLong $pastCmd)" "$(Get-FetchStatus) $(Get-FetchReason)"
+    Test-Equal 'long script: the file is in the cache, so "not found" it is not' 'True' ([string][System.IO.File]::Exists("\\?\$root\cache\long\$(Get-Field "$root\state\sources\long.state" 'entry')\$pastCmd"))
+    Test-Equal 'long script: revision unchanged' $longRev (Get-Revision)
+    Invoke-Tick
+    $prom = [System.IO.File]::ReadAllText("$root\metrics\vigil.prom")
+    Test-Equal 'long script: counted as invalid, as a file that is not there is' 'True' ([string]($prom -cmatch '(?m)^vigil_source_failures_total\{.*(reason="invalid".*source="long"|source="long".*reason="invalid")'))
+    Write-Text $cfg ($longConfig + (& $longJob 'deep_ps' $deepPs1 'ps'))
+    Invoke-FetchOnly
+    Test-Equal 'long script, six directories down, with a runner: refused the same way' "failed $(& $tooLong $deepPs1)" "$(Get-FetchStatus) $(Get-FetchReason)"
+    Test-Equal 'long script: what was active stays, and runs' "$longRev at_cmd: succeeded|metric at 1" "$(Get-Revision) $(Invoke-Run 'at_cmd')"
+
+    # What a copy that failed left in staging (backlog 85). Every copy is
+    # made in cache\staging\tree, and robocopy and the unpacking of a git
+    # archive both add to what is there. A copy that fails part-way leaves
+    # what it had copied, and the source checked next in the same fetch got
+    # an entry that held those files too: a local one under the digest of
+    # both, a git one under its commit, by which it is trusted from then
+    # on. So the tree is removed before every copy, as fetch.sh does. Here
+    # two sources of one directory cannot be copied whole while a file of
+    # it is held open, and each is followed by a source that can.
+    [void](New-Item -ItemType Directory -Force -Path "$root\part", "$root\beside")
+    Write-Text "$root\part\part.cmd" "@echo off`necho metric part 1`n"
+    Write-Text "$root\part\left.txt" "left`n"
+    Write-Text "$root\beside\beside.cmd" "@echo off`necho metric beside 1`n"
+    $partJob = { param([string]$Source, [string]$File) "[job.$Source]`nsource    = $Source`nfile      = $File`nrun_every = 3650d`n`n" }
+    Write-Text $cfg ($base + "[source.part1]`ntype = local`npath = part`n`n[source.after1]`ntype = local`npath = beside`n`n" +
+        "[source.part2]`ntype = local`npath = part`n`n[source.after2]`ntype = git`nurl  = $url/ops.git`nref  = v1`n`n" +
+        (& $partJob 'part1' 'part.cmd') + (& $partJob 'after1' 'beside.cmd') + (& $partJob 'part2' 'part.cmd') + (& $partJob 'after2' 'checks/hello.cmd'))
+    # The files of the entry a source's state names, by name.
+    $entryFiles = {
+        param([string]$Source)
+        $dir = "$root\cache\$Source\$(Get-Field "$root\state\sources\$Source.state" 'entry')"
+        (@(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object) -join ' ')
+    }
+    $held = [System.IO.File]::Open("$root\part\part.cmd", 'Open', 'Read', 'None')
+    try { Invoke-FetchOnly } finally { $held.Dispose() }
+    Test-Equal 'staging: the copy of each source with a file held open fails' 'True' ([string]((Get-FetchStatus) -ceq 'failed' -and (Get-FetchReason) -cmatch 'source\.part1: cannot copy .*; source\.part2: cannot copy '))
+    Test-Equal 'staging: the local source checked after one holds its own file, and nothing the failed copy left' 'beside.cmd' (& $entryFiles 'after1')
+    Test-Equal 'staging: the git source checked after the other holds its commit, and nothing the failed copy left' 'hello.cmd' (& $entryFiles 'after2')
+    Invoke-FetchOnly
+    Test-Equal 'staging: once the file is let go, the fetch succeeds' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'staging: and the entry of that commit, used again, holds the commit alone' 'hello.cmd' (& $entryFiles 'after2')
+    Test-Equal 'staging: its job runs' 'after2: succeeded|metric hello 1' (Invoke-Run 'after2')
+
+    # Forgetting a source whose cache cannot be removed (backlog 85). A file
+    # of it open in another program is enough, on Windows. The source's
+    # state was deleted first, and the fetch then failed in the removing:
+    # nothing named the source any more, so no later fetch tried again, and
+    # its cache stayed. The cache goes first now, and the state only once it
+    # is gone: a cache that cannot be removed is said in the fetcher's log,
+    # the fetch succeeds all the same, and the next one tries again.
+    [void](New-Item -ItemType Directory -Force -Path "$root\held")
+    Write-Text "$root\held\held.cmd" "@echo off`necho metric held 1`n"
+    Write-Text $cfg ($keptConfig + "`n[source.held]`ntype = local`npath = held`n`n[job.held]`nsource    = held`nfile      = held.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $heldFile = "$root\cache\held\$(Get-Field "$root\state\sources\held.state" 'entry')\held.cmd"
+    Write-Text $cfg $keptConfig
+    $held = [System.IO.File]::Open($heldFile, 'Open', 'Read', 'None')
+    try { Invoke-FetchOnly } finally { $held.Dispose() }
+    Test-Equal 'forgotten source, a file of its cache held open: the fetch that forgets it succeeds' 'succeeded' (Get-FetchStatus)
+    Test-Equal 'forgotten source, a file of its cache held open: the cache stays, and so does its state' 'True True' "$(Test-Path -LiteralPath $heldFile) $(Test-Path -LiteralPath "$root\state\sources\held.state")"
+    $said = @(Get-ChildItem -LiteralPath "$root\logs\jobs\vigil_fetch" -Filter '*.log' | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName) } |
+            Where-Object { $_ -cmatch ' run WARN source\.held: no longer in the configuration, but its cache could not be removed \(.+\); the next fetch tries again$' })
+    Test-Equal 'forgotten source, a file of its cache held open: the fetcher says so, once, with the reason' '1' "$($said.Count)"
+    # The supervisor reports how long ago every source with a last
+    # successful check was checked (14.5): this one is no longer checked.
+    Test-Equal 'forgotten source, a file of its cache held open: its state no longer says when it was last checked' '' "$(Get-Field "$root\state\sources\held.state" 'ok_epoch')"
+    # A token marked concluded is no run in progress (4.3): a program a
+    # job left running holds such a token for as long as it lives, and
+    # the fetcher forgot nothing and removed nothing meanwhile. One is
+    # held here through the fetch that forgets.
+    $ghost = "$root\state\locks\ghost.20260101T000000Z-1-1.token"
+    [System.IO.File]::WriteAllText($ghost, '')
+    [System.IO.File]::WriteAllText(($ghost -replace '\.token$', '.resolved'), '')
+    $heldToken = [System.IO.File]::Open($ghost, 'Open', 'Read', 'None')
+    try { Invoke-FetchOnly } finally { $heldToken.Dispose() }
+    Test-Equal 'forgotten source, the file let go: the next fetch removes its cache, and then its state, a token marked concluded being held all the while' 'succeeded False False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\held") $(Test-Path -LiteralPath "$root\state\sources\held.state")"
+
+    # A fetcher that throws (backlog 85). What the fetcher does not expect
+    # ends it with an error, and it then left no fetch.next: the supervisor,
+    # finding none, started a fetch at every tick for as long as the cause
+    # lasted, where a fetch that fails in the ordinary way comes back at
+    # its sources' next check. It leaves fetch.next whatever happens now,
+    # with the time a failed fetch leaves. Here a cached script is open in
+    # another program, so that the fetcher cannot read it to verify it: its
+    # source is checked every seven minutes, and was a moment before. Then
+    # a file is open in cache\staging, which the fetcher empties before
+    # anything else: no source was looked at, and it comes back in five
+    # minutes.
+    [void](New-Item -ItemType Directory -Force -Path "$root\thrown")
+    Write-Text "$root\thrown\thrown.cmd" "@echo off`necho metric thrown 1`n"
+    Write-Text $cfg ($base + "[source.thrown]`ntype = local`npath = thrown`ncheck_every = 7m`n`n[job.thrown]`nsource    = thrown`nfile      = thrown.cmd`nrun_every = 3650d`n")
+    Invoke-FetchOnly
+    $thrownState = "$root\state\sources\thrown.state"
+    $fetchState = "$root\state\jobs\vigil_fetch.state"
+    $fetchNext = "$root\state\fetch.next"
+    $n = Get-Fetches
+    $held = [System.IO.File]::Open("$root\cache\thrown\$(Get-Field $thrownState 'entry')\thrown.cmd", 'Open', 'Read', 'None')
+    try {
+        Invoke-FetchOnly
+        Test-Equal 'a fetcher that throws: the fetch fails, and says what was thrown' 'failed True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^fetch error: .*thrown\.cmd')"
+        Test-Equal 'a fetcher that throws: it leaves fetch.next all the same' 'True' ([string](Test-Path -LiteralPath $fetchNext))
+        Test-Equal 'a fetcher that throws: with the time a failed fetch leaves, its source''s next check' "$([long](Get-Field $thrownState 'checked_epoch') + 420)" (Get-Field $fetchNext 'next_epoch')
+        Test-Equal 'a fetcher that throws: and the local file it read' (Get-Sha $cfg) (Get-Field $fetchNext 'local')
+        Invoke-Tick
+        Invoke-Tick
+        Test-Equal 'a fetcher that throws: the ticks that follow start no fetch before then' "$($n + 1)" "$(Get-Fetches)"
+    }
+    finally { $held.Dispose() }
+    [void](New-Item -ItemType Directory -Force -Path "$root\cache\staging")
+    $held = [System.IO.File]::Open("$root\cache\staging\held.txt", 'Create', 'ReadWrite', 'None')
+    try { Invoke-FetchOnly } finally { $held.Dispose() }
+    $after = { param([string]$Key) [long](Get-Field $fetchState $Key) + 300 }
+    $next = [long]$(if (Test-Path -LiteralPath $fetchNext) { Get-Field $fetchNext 'next_epoch' } else { 0 })
+    Test-Equal 'a fetcher that throws before it looks at a source: fetch.next all the same, five minutes on' 'failed True True' "$(Get-FetchStatus) $((Get-FetchReason) -cmatch '^fetch error: ') $($next -ge (& $after 'started_epoch') -and $next -le (& $after 'ended_epoch'))"
+    Invoke-FetchOnly
+    Test-Equal 'a fetcher that throws: once nothing is held, the next fetch succeeds, with nothing left in staging' 'succeeded False' "$(Get-FetchStatus) $(Test-Path -LiteralPath "$root\cache\staging")"
 
     if ($script:fail -gt 0) {
         Write-Host "`nfetch log:"
