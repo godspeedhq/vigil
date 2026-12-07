@@ -175,16 +175,18 @@ so these hold whatever it accepts.
 
 | Id | In plain English | Theorem | Status |
 | --- | --- | --- | --- |
-| C1 | A rejected configuration is never in force, nor kept to fall back to | `step_good` (with `fallback_good`, `fromRecord_good`) | Proven, as PowerShell does it |
-| C2 | A rejected edit changes nothing in force: only the reload is marked failed | `rejected_keeps` | Proven, as PowerShell does it |
+| C1 | A rejected configuration is never in force, nor kept to fall back to | `step_good` (with `fallback_good`, `fromRecord_good`) | Proven, as PowerShell does it; bash since 1.5.17 |
+| C2 | A rejected edit changes nothing in force: only the reload is marked failed | `rejected_keeps` | Proven, as PowerShell does it; bash since 1.5.17 |
 | C3 | At startup an invalid configuration stops Vigil | `startup_stops` | Proven |
 | C4 | Once a fetched configuration has been in force, jobs run only from a whole, valid activation record | `fetched_never_back` | Proven |
 | C5 | A damaged or missing stored copy is never loaded | `damaged_never_loaded` | Proven |
 
-**What reading for them found.** C1 and C2 do not hold for bash, in two
-places. Both are computed in `Reload.lean` (the `example`s at the end),
-over `stepBash`, which is the bash supervisor's decision written the same
-way.
+**What reading for them found.** C1 and C2 did not hold for bash before
+1.5.17, in two places. Both are computed in `Reload.lean` (the `example`s
+at the end), over `stepBash`, which is the bash supervisor's decision as
+it was, written the same way. Both are fixed in 1.5.17 (#349), with a
+test in each suite for the first and §16.5 saying whose settings apply
+while nothing runs.
 
 1. **A rejected pointer file's settings are applied while waiting for a
    fetch.** With sources, before any usable activation record and with no
@@ -206,6 +208,20 @@ way.
    otherwise. Runs are not affected: the bash worker validates the copy
    its launch names and refuses an invalid one, so the jobs of such a
    configuration fail instead of running.
+
+**How they were fixed.** For the first, bash keeps what the last valid
+local file said (in fetch mode, the pointer it read) and takes the
+settings from that, not from the file just rejected. For the second,
+bash copies the file to a temporary name, compares the copy's checksum
+with the one it validated, and moves it to `config.valid` only if they
+match; otherwise it keeps the old copy and reads the file again at the
+next tick, as PowerShell does. One difference stays, inside that window
+of milliseconds only: when the copy did not match and the next edit is
+rejected, bash falls back to the older valid copy on disk, PowerShell to
+the newer one it holds in memory. Both were validated; neither engine
+puts a rejected configuration in force. On Fedora the bash suite gave
+205 passed and 2 failed before the fix (the moved log directory, and
+`jobs.log`), 207 passed after.
 
 **Limits.**
 

@@ -21,8 +21,10 @@ At every tick the supervisor decides which configuration is in force:
   ever been in force; otherwise nothing runs.
 
 As app/lib/windows/Supervisor.ps1 does it (`$loadConfig`). Where
-app/lib/posix/supervisor.sh (`_vigil_sup_config`) differs, it is written
-apart at the end (`stepBash`), with what the difference allows.
+app/lib/posix/supervisor.sh (`_vigil_sup_config`) differed before 1.5.17,
+it is written apart at the end (`stepBash`), with what the difference
+allowed. Both differences are fixed in 1.5.17 (#349): bash now decides as
+`step` does.
 
 Validation is a pure function of the file's content (§16.3), so a
 configuration is modelled as its content, `C`, and validation as any
@@ -227,9 +229,10 @@ theorem damaged_never_loaded (s : State C) (rec : Record C)
     fromRecord ok src s rec = fallback ok src s := by
   rcases hr with hr | hr <;> subst hr <;> rfl
 
-/-! ## Where bash differs
+/-! ## Where bash differed, before 1.5.17
 
-Two places, both written as `stepBash` does them:
+Two places, both written as `stepBash` does them, and both fixed in
+1.5.17 (#349):
 
 1. **A rejected pointer file's settings are applied while waiting.** In
    fetch mode, with no usable activation record and no local configuration
