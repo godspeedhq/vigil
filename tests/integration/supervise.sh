@@ -619,6 +619,22 @@ check 'disabled: the held run is dropped, and it is said' 1 "$(vlog | grep -c 'j
 sleep 5; vtick; sleep 1; vtick
 check 'and it is never started' 1 "$(vlog | grep -c 'job q: run .* started')"
 
+printf 'A run held by queue_one, whose file then goes missing\n'
+# The held run was admitted when the active run ended, and not started,
+# its file being missing: dropped, and nothing said (Vigil-Lean,
+# Overlap.lean). FILE MISSING is reported; the run lost is said now.
+vnew 1s
+printf 'sleep 5\n' > "$vroot/scripts/q.sh"
+printf '\n[job.q]\nfile = scripts/q.sh\nrun_every = 2s\noverlap = queue_one\n' >> "$vcfg"
+vtick; sleep 2; vtick
+vwait_running q
+sleep 2; vtick
+check 'file missing: queue_one holds the next run' q "$(sed -n 's/^queued=//p' "$vroot/state/pending" 2> /dev/null | tr -d ' ')"
+rm -f "$vroot/scripts/q.sh"
+sleep 5; vtick; sleep 1; vtick
+check 'file missing: the held run is not started, and it is said' 1 "$(vlog | grep -c 'job q: its run is not started: its file is missing')"
+check 'file missing: and nothing else started' 1 "$(vlog | grep -c 'job q: run .* started')"
+
 printf 'Waiting for a first fetch, with a run in progress (V-04)\n'
 vnew 1s
 printf 'sleep 30\n' > "$vroot/scripts/long.sh"

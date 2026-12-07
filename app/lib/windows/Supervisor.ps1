@@ -1429,7 +1429,13 @@ function Invoke-VigilSupervisor {
         $sv.Pending = New-Object 'System.Collections.Generic.List[string]'
         foreach ($job in $due) {
             $sc = & $scriptOf $job
-            if (-not $sc.Ok) { continue }
+            # A held run admitted while its file is missing (FILE
+            # MISSING, above) is dropped. It went without a word
+            # (Vigil-Lean, Overlap.lean).
+            if (-not $sc.Ok) {
+                & $log 'INFO' "job ${job}: its run is not started: its file is missing"
+                continue
+            }
             try { & $start $job $sc.Path }
             catch {
                 & $log 'ERROR' "job ${job}: could not be launched: $($_.Exception.Message -replace '\s+', ' ')"
