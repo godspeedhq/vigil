@@ -138,3 +138,32 @@ schedule's decision, admission.
   active run's, and gives way (§8), counted as skipped. O1 is about the
   tick's decision; that last check is what stops a second run in every
   case, and is not modelled.
+
+## The spool's bounds (§4.5), `Vigil/Spool.lean`
+
+The age limit and the size cap, as both senders apply them before delivery
+(`sender.sh`, `Sender.ps1`).
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| — | What is dropped, then what is kept, is the queue as it was, in order | `cap_split` | Proven |
+| B1 | What is kept fits in `max_mb` | `kept_fits` | Proven |
+| B2 | Nothing is dropped from a spool that fits | `nothing_dropped_when_fits` | Proven |
+| B3 | No more is dropped than needed | `dropped_no_more_than_needed` | Proven |
+| B4 | With the files in order, every file dropped comes before every file kept | `dropped_before_kept` | Proven |
+| B5 | `max_age = 0s` drops nothing for its age | `no_age_limit` | Proven |
+| B6 | Otherwise a file is dropped for its age exactly when its epoch is more than `max_age` old | `too_old_iff` | Proven |
+
+**Limits, and what reading for them found.**
+
+- **The specification says one thing, both engines another.** §4.5: "when
+  a backend's queue pushes the spool past `max_mb`, that queue's oldest
+  files are dropped". Both senders drop the oldest files across *every*
+  backend's queue together, whichever queue they are in. The engines agree,
+  and dropping the oldest overall is the better rule; the specification's
+  sentence should say so. Not changed here.
+- "Oldest" is the order of the files' names, which start with their epoch:
+  ten digits from 2001 to 2286, so a name order is a time order there.
+  Assumed, not modelled.
+- The total is what the file system reports at that moment, and files can
+  arrive while the sender works: the cap is as of its start.
