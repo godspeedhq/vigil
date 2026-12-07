@@ -103,7 +103,7 @@ the cursor.
 
 The two engines agree on all of this as read: the same horizons (8 days,
 1,462 days), the same hash over ASCII bytes (job ids are `[a-z0-9_]`,
-§6.1), the same order of decisions and the same on-time rule. The 72 shared
+§6.3), the same order of decisions and the same on-time rule. The 72 shared
 rows check it, 19 of them at a UTC offset other than zero, among them both
 daylight saving changes of 2026.
 
