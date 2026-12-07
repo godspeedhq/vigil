@@ -715,6 +715,26 @@ check 'a run started after the edit claims its launch there' '1 0' "$(vtokens) $
 kill "$vsup" 2> /dev/null
 wait "$vsup" 2> /dev/null
 
+printf 'A rejected edit while waiting for a first fetch: none of its settings apply\n'
+# Nothing runs until the source answers, under the settings of the last
+# valid local file. bash read the file again for them, and it was the one
+# just rejected: its log directory was taken (Vigil-Lean, Reload.lean).
+vnew 1s
+printf '\n[source.extra]\ntype = local\npath = %s/nowhere\n\n[job.fromsource]\nsource = extra\nfile = check.sh\nrun_every = 1h\n' "$vroot" >> "$vcfg"
+"$BASH" "$vigil_cmd" --root "$vroot" supervise > /dev/null 2>&1 &
+vsup=$!
+vjobs=$vroot/logs/supervisor/jobs.log
+i=0; while ! grep -qx '  waiting for the first fetch' "$vjobs" 2> /dev/null && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+check 'rejected while waiting: the configuration waits for its first fetch' yes "$(grep -qx '  waiting for the first fetch' "$vjobs" 2> /dev/null && echo yes || echo no)"
+printf '\n[log]\ndir = %s/moved\nnot a line\n' "$vroot" >> "$vcfg"
+i=0; while [ "$(vlog | grep -c 'configuration rejected')" -lt 1 ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+sleep 3
+check 'rejected while waiting: it is said' 1 "$(vlog | grep -c 'configuration rejected')"
+check "rejected while waiting: the rejected file's log directory is not taken" no "$([ -e "$vroot/moved" ] && echo yes || echo no)"
+check 'rejected while waiting: jobs.log still says so where it was' yes "$(grep -q '^CONFIGURATION REJECTED' "$vjobs" 2> /dev/null && echo yes || echo no)"
+kill "$vsup" 2> /dev/null
+wait "$vsup" 2> /dev/null
+
 printf 'The sender waits for a batch (4.5)\n'
 # Without VIGIL_TEST_SENDER_BATCH: a sender starts once a file in the spool
 # has waited 30 seconds or three ticks, whichever is less.

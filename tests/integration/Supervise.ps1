@@ -903,6 +903,25 @@ Test-Equal 'and nothing was ever put in the other directory' 'False' ([string](T
 Stop-VRoot $vsup
 Start-Sleep -Seconds 2
 
+Write-Host 'A rejected edit while waiting for a first fetch: none of its settings apply'
+# Nothing runs until the source answers, under the settings of the last
+# valid local file. bash read the file again for them, and it was the one
+# just rejected: its log directory was taken (Vigil-Lean, Reload.lean).
+New-VRoot 'rejectwait' '1s'
+Add-VConfig "`n[source.extra]`ntype = local`npath = $root\nowhere`n`n[job.fromsource]`nsource = extra`nfile = check.cmd`nrun_every = 1h`n"
+$vsup = Start-VSupervisor
+$vwait = { (Get-VJobsLog) -match '(?m)^  waiting for the first fetch\r?$' }
+Wait-Until $vwait 240
+Test-Equal 'rejected while waiting: the configuration waits for its first fetch' 'True' ([string](& $vwait))
+Add-VConfig "`n[log]`ndir = $root\moved`nnot a line`n"
+Wait-Until { (Get-VCount 'configuration rejected') -ge 1 } 240
+Start-Sleep -Seconds 3
+Test-Equal 'rejected while waiting: it is said' '1' ([string](Get-VCount 'configuration rejected'))
+Test-Equal "rejected while waiting: the rejected file's log directory is not taken" 'False' ([string](Test-Path -LiteralPath (Join-Path $root 'moved')))
+Test-Equal 'rejected while waiting: jobs.log still says so where it was' 'True' ([string]((Get-VJobsLog) -match '(?m)^CONFIGURATION REJECTED'))
+Stop-VRoot $vsup
+Start-Sleep -Seconds 2
+
 Write-Host 'The sender waits for a batch (4.5)'
 # Without VIGIL_TEST_SENDER_BATCH: a sender starts once a file in the spool
 # has waited 30 seconds or three ticks, whichever is less.
