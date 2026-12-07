@@ -23,7 +23,7 @@
 # Server runs in.
 
 x-mssql: &mssql
-  image: ${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04}
+  image: ${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04}
   mem_limit: 2g
   environment:
     ACCEPT_EULA: "Y"

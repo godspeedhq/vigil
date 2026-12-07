@@ -119,7 +119,7 @@ _vigil_cron_field() {
     local field=$1 lo=$2 hi=$3 names=$4 item base step a b v n
     local -a items
     # read, not a for loop over $field: a lone * would be taken as a file pattern.
-    case $field in ,* | *,) _vc_error="has an empty item: '$field'"; return 1 ;; esac
+    case $field in ,* | *, | *,,*) _vc_error="has an empty item: '$field'"; return 1 ;; esac
     IFS=, read -r -a items <<< "$field"
     _vc_bits=$(printf "%0$((hi + 1))d" 0)
     for item in "${items[@]}"; do
@@ -130,7 +130,8 @@ _vigil_cron_field() {
                 step=${item#*/}
                 base=${item%%/*}
                 case $step in '' | *[!0-9]*) _vc_error="has a step that is not a number: '$item'"; return 1 ;; esac
-                step=$((10#$step))
+                _vigil_cron_number "$step" $((hi + 1))
+                step=$_vc_n
                 [ "$step" -ge 1 ] || { _vc_error="has a step below 1: '$item'"; return 1; }
                 ;;
         esac
@@ -152,7 +153,10 @@ _vigil_cron_field() {
                     _vigil_cron_name "$_vigil_lowered" "$lo" "$names" || { _vc_error="has something that is not a value: '$item'"; return 1; }
                     n=$_vc_n
                     ;;
-                *) n=$((10#$n)) ;;
+                *)
+                    _vigil_cron_number "$n" $((hi + 1))
+                    n=$_vc_n
+                    ;;
             esac
             eval "$v=\$n"
         done
@@ -165,6 +169,16 @@ _vigil_cron_field() {
             a=$((a + step))
         done
     done
+}
+
+# Digits $1 as a number, or $2 when they are more than nine without their
+# leading zeros: beyond any field's range, as a value, and as a step, one
+# that takes nothing past the first value. Read whole, a number too large
+# for 64 bits wrapped round (vigil-lean discovery, finding 1).
+# Result in _vc_n.
+_vigil_cron_number() {
+    local d=${1#"${1%%[!0]*}"}
+    if [ "${#d}" -gt 9 ]; then _vc_n=$2; else _vc_n=$((10#0$d)); fi
 }
 
 # The value of name $1 among names $3 counted from $2. Result in _vc_n.

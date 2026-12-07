@@ -77,7 +77,12 @@ function Get-Runs {
     param([string]$Job)
     $n = 0
     foreach ($f in Get-ChildItem -LiteralPath "$root\logs\jobs\$Job" -Filter '*.log' -ErrorAction SilentlyContinue) {
-        $n += @([System.IO.File]::ReadAllLines($f.FullName) | Where-Object { $_.Contains(' run start') }).Count
+        # Beside the job's workers, which may be writing to it: a plain open
+        # then fails, "being used by another process", which every suite
+        # counts as a failure since 1.5.14 (as Logs.ps1 reads its logs).
+        $fs = New-Object System.IO.FileStream -ArgumentList $f.FullName, ([System.IO.FileMode]::Open), ([System.IO.FileAccess]::Read), ([System.IO.FileShare]'ReadWrite, Delete')
+        try { $text = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+        $n += @($text -split "`n" | Where-Object { $_.Contains(' run start') }).Count
     }
     return $n
 }

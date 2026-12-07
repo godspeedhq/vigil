@@ -9,3 +9,8 @@ INVALID  job.both, line 34: use cron, run_every or run_at, not two of them (E_SC
 INVALID  job.days, line 39: cron takes its days in its fifth field, not in run_on_days (E_SCHEDULE_BOTH)
 WARN     line 47: 'cron' sets both the day of the month and the day of the week: it runs on either, not only when both match (W_CRON_DAYS)
 ERROR    line 50: 'cron' must be set on each job, not in [defaults] (E_KEY_NOT_DEFAULTABLE)
+INVALID  job.huge, line 56: 'cron' has a value outside 0-59: '99999999999' (E_CRON)
+INVALID  job.huger, line 60: 'cron' has a value outside 0-23: '99999999999999999999' (E_CRON)
+INVALID  job.lead, line 68: 'cron' has an empty item: ',5' (E_CRON)
+INVALID  job.trail, line 72: 'cron' has an empty item: '5,' (E_CRON)
+INVALID  job.inner, line 76: 'cron' has an empty item: '1,,2' (E_CRON)

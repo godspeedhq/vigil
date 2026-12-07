@@ -125,6 +125,15 @@ function ConvertFrom-VigilDuration {
 function ConvertFrom-VigilCronField {
     param([string]$Field, [int]$Lo, [int]$Hi, [string[]]$Names)
     $bits = ('0' * ($Hi + 1)).ToCharArray()
+    # Said as schedule.sh says it: it said "has something that is not a value:
+    # ''" (vigil-lean discovery, finding 2).
+    if ($Field.StartsWith(',') -or $Field.EndsWith(',') -or $Field.Contains(',,')) { return @{ Error = "has an empty item: '$Field'" } }
+    # Digits as a number, or Hi + 1 when they are more than nine without
+    # their leading zeros: beyond the range, as a value, and as a step,
+    # one that takes nothing past the first value. [int] threw on one too
+    # large for 32 bits, and pre-flight showed PowerShell's own error
+    # (vigil-lean discovery, finding 1).
+    $number = { param([string]$Digits) $d = $Digits.TrimStart('0'); if ($d.Length -gt 9) { $Hi + 1 } elseif ($d) { [int]$d } else { 0 } }
     foreach ($item in $Field.Split(',')) {
         $step = 1
         $base = $item
@@ -133,7 +142,7 @@ function ConvertFrom-VigilCronField {
             $s = $item.Substring($slash + 1)
             $base = $item.Substring(0, $slash)
             if ($s -cnotmatch '^[0-9]+$') { return @{ Error = "has a step that is not a number: '$item'" } }
-            $step = [int]$s
+            $step = & $number $s
             if ($step -lt 1) { return @{ Error = "has a step below 1: '$item'" } }
         }
         if ($base -ceq '*') { $ends = @("$Lo", "$Hi") }
@@ -142,7 +151,7 @@ function ConvertFrom-VigilCronField {
         else { $ends = @($base, $base) }
         $v = @()
         foreach ($n in $ends) {
-            if ($n -cmatch '^[0-9]+$') { $v += [int]$n }
+            if ($n -cmatch '^[0-9]+$') { $v += & $number $n }
             elseif ($n -cmatch '^[a-zA-Z]+$' -and $Names -and [Array]::IndexOf($Names, $n.ToLowerInvariant()) -ge 0) {
                 $v += $Lo + [Array]::IndexOf($Names, $n.ToLowerInvariant())
             }

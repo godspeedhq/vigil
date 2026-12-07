@@ -54,7 +54,7 @@ agpw=$(openssl rand -hex 16)Aa1
 trap 'dc down -v > /dev/null 2>&1; evidence_save "$MSSQL_SA_PASSWORD" "$MSSQL_MONITOR_PASSWORD" "$agpw"; rm -rf "$work"' EXIT
 
 # Each release's run is kept apart: pack-mssql-2022-replication.
-v=${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04}
+v=${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04}
 v=${v##*:}
 name=pack-mssql-${v%%-*}-replication
 [ "$replica" = yes ] || name=pack-mssql-${v%%-*}
