@@ -59,7 +59,11 @@ function Get-Runs {
     if (-not (Test-Path -LiteralPath $d)) { return 0 }
     $n = 0
     foreach ($f in Get-ChildItem -LiteralPath $d -Filter '*.log') {
-        $n += @([System.IO.File]::ReadAllLines($f.FullName) | Where-Object { $_.Contains(' run start') }).Count
+        # Beside the job's workers, which may be writing to it: a plain open
+        # then fails, "being used by another process" (as Version-Config.ps1).
+        $fs = New-Object System.IO.FileStream -ArgumentList $f.FullName, ([System.IO.FileMode]::Open), ([System.IO.FileAccess]::Read), ([System.IO.FileShare]'ReadWrite, Delete')
+        try { $text = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+        $n += @($text -split "`n" | Where-Object { $_.Contains(' run start') }).Count
     }
     return $n
 }
