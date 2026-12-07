@@ -98,7 +98,7 @@ theorem decided_slot_after_cursor (latest : Int → Option Int) (e q : Bool) (k 
     cases hl : latest k.now with
     | none => rw [hl] at h; simp at h
     | some s' =>
-      rw [hl] at h ⊢
+      rw [hl] at h
       dsimp only at h ⊢
       by_cases hle : s' ≤ c
       · rw [if_pos hle] at h; simp at h
