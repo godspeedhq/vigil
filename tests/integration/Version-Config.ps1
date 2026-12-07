@@ -105,7 +105,12 @@ function Set-ConfigVersion {
         [void]$out.Append("$l`n")
         if ($l -ceq '[vigil]' -and $Version -cne '-') { [void]$out.Append("version = $Version`n") }
     }
-    [System.IO.File]::WriteAllText($Path, $out.ToString())
+    # The fetcher may be copying the file from its source at that moment,
+    # and Windows then refuses the write: tried again, for up to ten seconds.
+    for ($i = 0; ; $i++) {
+        try { [System.IO.File]::WriteAllText($Path, $out.ToString()); break }
+        catch [System.IO.IOException] { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 500 }
+    }
 }
 function Show-Run {
     Write-Host "        app\VERSION $(Get-Version); update.state:"

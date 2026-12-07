@@ -978,6 +978,20 @@ EOF_REPORT
                 _su_mode=fetch
                 _su_local=$(_vigil_fetch_digest < "$_su_root/config/vigil.config")
                 _su_actsum=-
+                # Its settings apply while nothing runs (below), until a
+                # valid file replaces it: kept, as it was validated, so a
+                # rejected edit's never apply. They did: the file was read
+                # again for them, and it was the one just rejected
+                # (Vigil-Lean, Reload.lean).
+                mkdir -p "$_su_statedir"
+                if cp "$_su_root/config/vigil.config" "$_su_statedir/config.local.tmp.$$" 2> /dev/null &&
+                    [ "$({ cksum < "$_su_statedir/config.local.tmp.$$"; } 2> /dev/null)" = "$sum" ]; then
+                    _su_pointer=$(cat "$_su_statedir/config.local.tmp.$$")
+                else
+                    # Saved again since: read again at the next tick.
+                    _su_cfgsum=''
+                fi
+                rm -f "$_su_statedir/config.local.tmp.$$"
             else
                 _su_mode=local
                 _su_waiting=0
@@ -1000,7 +1014,20 @@ EOF_REPORT
                 vigil_config_history "$_su_statedir" "$_su_revision"
                 # Kept so a later bad edit falls back to this copy while the supervisor runs.
                 # At startup there is nothing to fall back to: a bad file stops it there.
-                cp "$_su_root/config/vigil.config" "$_su_valid.tmp.$$" && mv -f "$_su_valid.tmp.$$" "$_su_valid"
+                # Kept only when it is still what was validated: an edit
+                # saved in between was copied unvalidated, and a later
+                # rejected edit fell back to it, into force (Vigil-Lean,
+                # Reload.lean). Then the file is read again at the next
+                # tick, and runs launched meanwhile validate the local file
+                # themselves (4.3).
+                _su_validok=0
+                if cp "$_su_root/config/vigil.config" "$_su_valid.tmp.$$" &&
+                    [ "$({ cksum < "$_su_valid.tmp.$$"; } 2> /dev/null)" = "$sum" ]; then
+                    mv -f "$_su_valid.tmp.$$" "$_su_valid" && _su_validok=1
+                else
+                    rm -f "$_su_valid.tmp.$$"
+                    _su_cfgsum=''
+                fi
                 _vigil_sup_settings
                 _vigil_sup_log INFO "configuration loaded"
                 return 0
@@ -1079,7 +1106,16 @@ EOF_REPORT
         # present and verified.
         _su_waiting=1
         _su_first=0
-        vigil_config_parse "$_su_root/config/vigil.config"
+        # Under the settings of the last valid local file, as it was
+        # validated: never those of an edit since, rejected or not yet
+        # read (above).
+        if [ -n "${_su_pointer+set}" ] &&
+            printf '%s\n' "$_su_pointer" > "$_su_statedir/config.local.tmp.$$" 2> /dev/null; then
+            vigil_config_parse "$_su_statedir/config.local.tmp.$$"
+        else
+            vigil_config_parse "$_su_root/config/vigil.config"
+        fi
+        rm -f "$_su_statedir/config.local.tmp.$$"
         vigil_config_validate
         _vigil_sup_settings
         # A copy that cannot be used is not a first fetch awaited: what is
@@ -1263,7 +1299,7 @@ _vigil_sup_start() {
     elif [ "$_su_mode" = fetch ] && [ "$job" != vigil_fetch ]; then
         text="${text}config        = $VIGIL_ACT_CONFIG"$'\n'
         if [ -n "${2-}" ]; then text="${text}script        = $2"$'\n'; fi
-    elif [ "$_su_mode" = local ] && [ -f "$_su_valid" ]; then
+    elif [ "$_su_mode" = local ] && [ "${_su_validok-0}" = 1 ]; then
         text="${text}config        = $_su_valid"$'\n'
     fi
     # Whole or not at all. Written as a group of printfs, the group's status
@@ -1883,7 +1919,7 @@ vigil_supervise() {
     # Temporary files a killed supervisor left mid-write (12.3). The supervisor
     # writes these, and it now holds the lock. A launch record's may also be
     # vigil run's, which takes no lock, so one in flight could go with them.
-    rm -f "$_su_statedir"/schedule/*.tmp.* "$_su_statedir"/config.valid.tmp.* \
+    rm -f "$_su_statedir"/schedule/*.tmp.* "$_su_statedir"/config.valid.tmp.* "$_su_statedir"/config.local.tmp.* \
         "$_su_statedir"/locks/*.launch.tmp.* \
         "$_su_logdir"/supervisor/jobs.log.tmp.* "$_su_spooldir"/incoming/*-vigil_supervisor.events.tmp.*
     printf 'pid = %s\nstarted_epoch = %s\n' "$$" "$(date '+%s')" >&8
