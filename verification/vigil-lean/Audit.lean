@@ -1,0 +1,32 @@
+/-
+Copyright (c) Bankole Ogundero and the Vigil contributors
+SPDX-License-Identifier: Apache-2.0
+
+Provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, express or
+implied. See the LICENSE file for the full terms.
+
+The axioms each theorem rests on. CI accepts only Lean's own three
+(propext, Classical.choice, Quot.sound), or none.
+-/
+import Vigil
+
+#print axioms Vigil.Recovery.held_launch_is_alive
+#print axioms Vigil.Recovery.held_token_is_alive
+#print axioms Vigil.Recovery.maybe_alive_never_over
+#print axioms Vigil.Recovery.abandon_only_when_unclaimable
+#print axioms Vigil.Recovery.crashed_only_without_outcome
+#print axioms Vigil.Recovery.finished_only_with_outcome
+#print axioms Vigil.Recovery.uncertain_only_from_probe
+#print axioms Vigil.Recovery.idle_only_when_nothing_left
+#print axioms Vigil.Recovery.earlier_boot_is_over
+#print axioms Vigil.Schedule.new_job_runs_nothing
+#print axioms Vigil.Schedule.decided_slot_after_cursor
+#print axioms Vigil.Schedule.decided_slot_is_latest
+#print axioms Vigil.Schedule.cursor_never_moves_back
+#print axioms Vigil.Schedule.disabled_deletes_cursor
+#print axioms Vigil.Schedule.decided_increasing
+#print axioms Vigil.Schedule.no_slot_decided_twice
+#print axioms Vigil.Cron.mem_item
+#print axioms Vigil.Cron.monthLen_le
+#print axioms Vigil.Cron.refused_never_matches
+#print axioms Vigil.Cron.shift_lt

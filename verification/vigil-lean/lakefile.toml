@@ -1,0 +1,10 @@
+name = "vigil"
+version = "0.1.0"
+defaultTargets = ["Vigil", "cases"]
+
+[[lean_lib]]
+name = "Vigil"
+
+[[lean_exe]]
+name = "cases"
+root = "Cases"

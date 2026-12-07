@@ -1,0 +1,104 @@
+# Proof register
+
+What is proven, what is only checked, and what is not done, for the model
+in this folder. Source revision of Vigil: `main` at `bfb8cc12`, with the
+cron fixes of #342 (findings 1 and 2 of discovery.md) on their way.
+
+Statuses:
+
+- **Proven**: a Lean theorem, checked by Lean's kernel, resting on no
+  axioms beyond Lean's own (`propext`, `Classical.choice`, `Quot.sound`;
+  CI checks this with `#print axioms`).
+- **Checked by computation**: a program in this folder computed every case
+  in a stated range. Not a proof beyond that range.
+- **Held to both engines**: the model generated the cases, and both engines'
+  shared conformance suite must give the same answers.
+- **Not done**: written down so that nobody takes it for proven.
+
+The model is what the engines do, written in Lean: a proof is about the
+model. What ties the model to the code is reading (each definition names
+the engine functions it follows) and, where marked, the cases both engines
+are held to.
+
+## Recovery (§11.3), `Vigil/Recovery.lean`
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| R1a | A launch being claimed means the run is alive | `held_launch_is_alive` | Proven |
+| R1b | With no launch record, a held token means alive, whatever the boot | `held_token_is_alive` | Proven |
+| R1 | A run that may be alive is never concluded idle, finished, crashed or abandoned | `maybe_alive_never_over` | Proven |
+| R2 | A launch is abandoned only when nothing can claim it | `abandon_only_when_unclaimable` | Proven |
+| R3 | `crashed` only when there is no outcome anywhere | `crashed_only_without_outcome` | Proven |
+| R3b | `finished` only with an outcome | `finished_only_with_outcome` | Proven |
+| R4 | `uncertain` only from a failed or missing process search | `uncertain_only_from_probe` | Proven |
+| R5 | `idle` only with nothing left to account for | `idle_only_when_nothing_left` | Proven |
+| R6 | Nothing from an earlier boot is alive unless its token is held | `earlier_boot_is_over` | Proven |
+| — | The model and both engines conclude the same in all 960 cases | `tests/conformance/recovery/02-all.table` | Held to both engines |
+
+**Limits.** R1 is stated for what the supervisor can pass: it reads the
+token only when there is no launch record (Supervisor.ps1 and
+supervisor.sh), so "a launch record past its grace, and a held token" never
+reaches the function. Given those inputs, the function would say `abandon`.
+R4 allows `uncertain` for a launch past its grace with no process search;
+the supervisor always searches then. Whether the evidence is *read*
+correctly (a held token is a live process, §11.2) is assumed, not modelled.
+
+## Schedule (§7.9), `Vigil/Schedule.lean`
+
+The decision is modelled over any schedule, given as "the latest slot at or
+before a time". So these hold for `run_every`, `run_at` and cron alike, as
+long as the schedule answers that question correctly.
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| S9 | A new job decides nothing; its cursor becomes now | `new_job_runs_nothing` | Proven |
+| S5a | A slot is decided only when it is after the cursor, and becomes it | `decided_slot_after_cursor` | Proven |
+| S6 | The slot decided is the latest one due | `decided_slot_is_latest` | Proven |
+| S5b | While enabled, the cursor never moves back | `cursor_never_moves_back` | Proven |
+| S5c | Disabling deletes the cursor | `disabled_deletes_cursor` | Proven |
+| S5 | Over any run of ticks, slots are decided in increasing order, so none twice, whatever the clock does | `decided_increasing`, `no_slot_decided_twice` | Proven |
+
+**Limits.**
+
+- **Disabling, setting the clock back and enabling again runs a slot a
+  second time.** Computed in `Schedule.lean` (the `example` at the end):
+  slot 100 runs at 110; the job is disabled; the clock goes back to 90 and
+  the job is enabled (`new`, cursor 90); at 110 the slot runs again. §7.8
+  says a backwards clock change never re-runs a completed slot; §7.9 says
+  re-enabling makes a job new. Together they allow this. It needs an
+  operator to disable and re-enable a job across a clock set back. Not
+  changed; the specification should say it.
+- The on-time rule (`onTimeRule`) is written as the engines compute it,
+  but the decision is proven for *any* on-time rule, so nothing about it is
+  proven yet: that a slot skipped by a daylight saving change fires at the
+  next tick (S7) is not done.
+- The cursor is assumed to be what was last written (§12.3 writes it
+  atomically). A cursor file damaged or edited by hand is outside the
+  model; discovery.md finding 5.
+
+## Cron, calendar and shift (§7.2, §7.10), `Vigil/Cron.lean`
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| S1 | An item `a-b/n` selects exactly the values from a to b a whole number of steps from a | `mem_item` | Proven |
+| — | The two day fields combine by how they are written, not by what they hold | `example` after `dayMatches` | Proven (one case, computed) |
+| S2 | An expression refused for naming no real date never matches one | `refused_never_matches` | Proven, one direction |
+| S3 | The engines' calendar formulas give each day's date, day number and weekday | `checkCalendar`, `lake exe cases calendar` | Checked by computation, 1970 to 2400 (157,420 days) |
+| S8 | A job's shift is below its interval and below 5 minutes | `shift_lt` | Proven |
+| S4 | The cron searches find the next and latest slot | — | Not done |
+| S7 | Daylight saving: a skipped time fires once, a repeated one once | — | Not done |
+
+**Limits.**
+
+- **S1** is about one item as the engines walk it. That the engines' text
+  parsing turns `5,35 */2 jan-jun` into those items is read in the code
+  and covered by the shared validation cases, not proven.
+- **S2** proves only that what validation refuses never runs. The other
+  direction, that what it accepts runs on some date, is not done: for
+  29 February it depends on leap years, and around 2100, which is not one,
+  the engines' four-year search limit meets it (discovery.md finding 3).
+- **S3** is computation, not proof: beyond 2400 nothing is claimed. The
+  engines take no dates before 1970.
+- **S4** is not done: the searches walk minute by minute within a day, and
+  day by day for at most 1,462 days. A proof would need the calendar (S3)
+  proven, not computed. The shared schedule cases test the searches.

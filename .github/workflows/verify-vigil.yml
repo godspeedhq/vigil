@@ -1,0 +1,86 @@
+# Checks the Lean model of Vigil's core (verification/vigil-lean): every
+# proof, the axioms each rests on, the calendar check, and that the recovery
+# cases the model generates are the ones both engines are held to. Lean is
+# never needed to build, install or run Vigil; this is its only use.
+name: verify-vigil
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'verification/**'
+      - 'app/lib/posix/schedule.sh'
+      - 'app/lib/windows/Schedule.ps1'
+      - 'app/lib/posix/recovery.sh'
+      - 'app/lib/windows/Recovery.ps1'
+      - 'tests/conformance/recovery/**'
+      - 'tests/conformance/schedule/**'
+      - 'SPECIFICATION.md'
+      - '.github/workflows/verify-vigil.yml'
+  pull_request:
+    paths:
+      - 'verification/**'
+      - 'app/lib/posix/schedule.sh'
+      - 'app/lib/windows/Schedule.ps1'
+      - 'app/lib/posix/recovery.sh'
+      - 'app/lib/windows/Recovery.ps1'
+      - 'tests/conformance/recovery/**'
+      - 'tests/conformance/schedule/**'
+      - 'SPECIFICATION.md'
+      - '.github/workflows/verify-vigil.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: verification/vigil-lean
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Lean, at the version lean-toolchain names
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: no sorry, no admit, no axiom of our own
+        run: |
+          if grep -rnE '\b(sorry|admit)\b|^[[:space:]]*axiom[[:space:]]' --include='*.lean' .; then
+            echo 'a proof is missing, or assumed'
+            exit 1
+          fi
+
+      - name: every proof, checked
+        run: lake build
+
+      - name: the axioms each theorem rests on
+        run: |
+          lake env lean Audit.lean > "$RUNNER_TEMP/audit.txt" 2>&1 || { cat "$RUNNER_TEMP/audit.txt"; exit 1; }
+          cat "$RUNNER_TEMP/audit.txt"
+          bad=$(grep -o 'depends on axioms: \[[^]]*\]' "$RUNNER_TEMP/audit.txt" | sed 's/.*\[//; s/\]$//' | tr ',' '\n' | tr -d ' ' |
+            grep -vxE 'propext|Classical\.choice|Quot\.sound' || true)
+          if [ -n "$bad" ]; then echo "axioms beyond Lean's own: $bad"; exit 1; fi
+          want=$(grep -c '^#print axioms' Audit.lean)
+          got=$(grep -cE 'depends on axioms|does not depend on any axioms' "$RUNNER_TEMP/audit.txt")
+          if [ "$got" -ne "$want" ]; then echo "$want theorems listed, $got audited"; exit 1; fi
+
+      - name: the calendar, every day from 1970 to 2400
+        run: lake exe cases calendar
+
+      - name: the recovery cases both engines are held to
+        run: |
+          lake exe cases recovery > "$RUNNER_TEMP/02-all.table"
+          diff -u ../../tests/conformance/recovery/02-all.table "$RUNNER_TEMP/02-all.table"
+
+      - name: keep the generated cases
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-cases
+          path: ${{ runner.temp }}/02-all.table
+          if-no-files-found: ignore
