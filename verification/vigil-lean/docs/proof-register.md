@@ -102,3 +102,68 @@ long as the schedule answers that question correctly.
 - **S4** is not done: the searches walk minute by minute within a day, and
   day by day for at most 1,462 days. A proof would need the calendar (S3)
   proven, not computed. The shared schedule cases test the searches.
+
+## Overlapping runs (§8, §9), `Vigil/Overlap.lean`
+
+One tick for one job, as both supervisors handle a held run
+(`supervisor.sh` and `Supervisor.ps1`, the loop over jobs and the admission
+after it): accounting, admitting a held run once nothing is running, the
+schedule's decision, admission.
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| O1 | A run starts only when none of the job is active | `start_only_when_free` | Proven |
+| O2 | A run is held only behind another: one active, or the one the tick starts | `held_only_behind_a_run` | Proven |
+| O3 | A held run starts at the first tick nothing is running, unless the job is disabled or its file missing | `held_starts_when_free` | Proven |
+| O4 | A held run and a slot's run never both start in one tick | `held_and_slot_never_both` | Proven |
+| O5 | Disabling the job drops what was held for it | `disabled_drops_held` | Proven |
+| — | The schedule decides `run` only when nothing is active, `queue` only when a run is | `run_only_when_nothing_active`, `queue_only_when_running`, `fromSchedule_sound` | Proven |
+
+**Limits.**
+
+- "A run is active" is the accounting of §11.3, taken as given: O1 says no
+  second run is *started* while the accounting sees one. If the accounting
+  is wrong, so is the guarantee (the recovery proofs cover the decision,
+  not the reading of the evidence).
+- `vigil run`, which starts runs outside the tick, is not modelled: §8's
+  two launchers rest on the file system letting only one write win.
+- **A held run is dropped without a word when its job's file is missing at
+  the tick that admits it.** Computed in `Overlap.lean` (the `example` at
+  the end): the run is neither started nor kept, and `FILE MISSING` is
+  reported but the lost run is not. Both engines do this. Not changed.
+- A queue file from before backlog 58 has a `pending=` line, and the jobs
+  it names are admitted at the next tick even while a run of theirs is
+  active, past this model's O1. They still never run twice: the launch
+  looks for the job's other launch records and tokens first, sees the
+  active run's, and gives way (§8), counted as skipped. O1 is about the
+  tick's decision; that last check is what stops a second run in every
+  case, and is not modelled.
+
+## The spool's bounds (§4.5), `Vigil/Spool.lean`
+
+The age limit and the size cap, as both senders apply them before delivery
+(`sender.sh`, `Sender.ps1`).
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| — | What is dropped, then what is kept, is the queue as it was, in order | `cap_split` | Proven |
+| B1 | What is kept fits in `max_mb` | `kept_fits` | Proven |
+| B2 | Nothing is dropped from a spool that fits | `nothing_dropped_when_fits` | Proven |
+| B3 | No more is dropped than needed | `dropped_no_more_than_needed` | Proven |
+| B4 | With the files in order, every file dropped comes before every file kept | `dropped_before_kept` | Proven |
+| B5 | `max_age = 0s` drops nothing for its age | `no_age_limit` | Proven |
+| B6 | Otherwise a file is dropped for its age exactly when its epoch is more than `max_age` old | `too_old_iff` | Proven |
+
+**Limits, and what reading for them found.**
+
+- **The specification says one thing, both engines another.** §4.5: "when
+  a backend's queue pushes the spool past `max_mb`, that queue's oldest
+  files are dropped". Both senders drop the oldest files across *every*
+  backend's queue together, whichever queue they are in. The engines agree,
+  and dropping the oldest overall is the better rule; the specification's
+  sentence should say so. Not changed here.
+- "Oldest" is the order of the files' names, which start with their epoch:
+  ten digits from 2001 to 2286, so a name order is a time order there.
+  Assumed, not modelled.
+- The total is what the file system reports at that moment, and files can
+  arrive while the sender works: the cap is as of its start.
