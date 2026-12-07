@@ -20,7 +20,7 @@ Vigil runs the work, records the work, and forwards the evidence. Storage, dashb
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
-> **Status: 1.5 (1.5.15, released 2026-12-07).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook and an Atom feed (RSS readers open it too) that say when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
+> **Status: 1.5 (1.5.16, released 2026-12-07).** Every v1 acceptance criterion ([§25](SPECIFICATION.md#25-v1-acceptance-criteria)) is met and tested. Scheduling, supervision, recovery, service registration, the installers and packages, self-update, the `file`, Datadog, OTLP and Splunk metrics backends, a webhook and an Atom feed (RSS readers open it too) that say when a job starts failing or recovers, fetching configuration and scripts from git, https, sftp and local sources, secret stores, and forwarding Vigil's own logs work end to end on Linux, macOS and Windows 11. Windows Server 2016 to 2025 are tested, with caveats ([Windows](#windows)), and other metrics backends are planned, not built. [Packs](#packs) are released on their own: 58 of them, from the base pack to databases, message brokers, web servers and backups, each tested against the real product. See [What works today](#what-works-today) for what each is tested against.
 
 ---
 
@@ -313,7 +313,7 @@ Put the release a machine should run in its configuration, and Vigil updates or 
 [vigil]
 instance = db-windows
 # Change it to update or downgrade; remove it to go back to manual updates.
-version  = 1.5.15
+version  = 1.5.16
 ```
 
 - Vigil compares it with what is installed and moves only when they differ. Jobs keep running across the update.
