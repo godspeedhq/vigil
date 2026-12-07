@@ -131,9 +131,10 @@ schedule's decision, admission.
   the tick that admits it.** Computed in `Overlap.lean` (the `example` at
   the end): the run is neither started nor kept, and `FILE MISSING` is
   reported but the lost run is not. Both engines do this. Not changed.
-- **A queue file from before backlog 58 can start a run beside an active
-  one.** Read, not run: such a file has a `pending=` line naming jobs; on
-  loading it, those jobs are started at the next tick even while a run of
-  theirs is active. Files written since have that line empty, so only an
-  upgrade straight from a version before backlog 58 with a run held could
-  meet it. Not changed.
+- A queue file from before backlog 58 has a `pending=` line, and the jobs
+  it names are admitted at the next tick even while a run of theirs is
+  active, past this model's O1. They still never run twice: the launch
+  looks for the job's other launch records and tokens first, sees the
+  active run's, and gives way (§8), counted as skipped. O1 is about the
+  tick's decision; that last check is what stops a second run in every
+  case, and is not modelled.
