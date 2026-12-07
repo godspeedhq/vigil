@@ -355,7 +355,7 @@ jobs:
           ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_SA_PASSWORD="$ms_sa" docker run -d --name mssql -p 127.0.0.1:1433:1433 \
             -e ACCEPT_EULA -e MSSQL_PID -e MSSQL_SA_PASSWORD \
             -v "$PWD/tests/integration/backends/configs/services/mssql/mssql.conf:/var/opt/mssql/mssql.conf:ro" -v "$tls:/tls:ro" \
-            mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04
+            mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
           # A sqlcmd for the pack: the runner's own, or the Go one.
           if ! command -v sqlcmd > /dev/null 2>&1; then
             curl -fsSL -o "$RUNNER_TEMP/sqlcmd.tar.bz2" https://github.com/microsoft/go-sqlcmd/releases/download/v1.10.0/sqlcmd-linux-amd64.tar.bz2
