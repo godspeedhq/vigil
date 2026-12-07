@@ -9,3 +9,4 @@ import Vigil.Recovery
 import Vigil.Schedule
 import Vigil.Cron
 import Vigil.Overlap
+import Vigil.Spool

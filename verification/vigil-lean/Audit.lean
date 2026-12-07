@@ -38,3 +38,10 @@ import Vigil
 #print axioms Vigil.Overlap.held_and_slot_never_both
 #print axioms Vigil.Overlap.disabled_drops_held
 #print axioms Vigil.Overlap.fromSchedule_sound
+#print axioms Vigil.Spool.cap_split
+#print axioms Vigil.Spool.kept_fits
+#print axioms Vigil.Spool.nothing_dropped_when_fits
+#print axioms Vigil.Spool.dropped_no_more_than_needed
+#print axioms Vigil.Spool.dropped_before_kept
+#print axioms Vigil.Spool.no_age_limit
+#print axioms Vigil.Spool.too_old_iff
