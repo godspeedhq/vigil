@@ -155,6 +155,37 @@ theorem disabled_deletes_cursor (latest : Int → Option Int) (q : Bool) (k : Ti
     (c : Option Int) :
     decideTick latest false q k c = ⟨.disabled, none, none⟩ := rfl
 
+/-- `run` only when nothing of the job is active. -/
+theorem run_only_when_nothing_active (latest : Int → Option Int) (e q : Bool) (k : Tick)
+    (c : Option Int) (h : (decideTick latest e q k c).decision = .run) : k.active = .none := by
+  unfold decideTick at h
+  cases e <;> simp at h
+  cases c <;> simp at h
+  rename_i x
+  cases hl : latest k.now <;> simp [hl] at h
+  rename_i s
+  by_cases hle : s ≤ x <;> simp [hle] at h
+  cases ho : k.onTime s <;> simp [ho] at h
+  cases ha : k.active <;> simp [ha] at h
+  all_goals (try (cases q <;> simp at h))
+  all_goals rfl
+
+/-- `queue` only when a run of the job is active and none is held. -/
+theorem queue_only_when_running (latest : Int → Option Int) (e q : Bool) (k : Tick)
+    (c : Option Int) (h : (decideTick latest e q k c).decision = .queue) :
+    k.active = .running := by
+  unfold decideTick at h
+  cases e <;> simp at h
+  cases c <;> simp at h
+  rename_i x
+  cases hl : latest k.now <;> simp [hl] at h
+  rename_i s
+  by_cases hle : s ≤ x <;> simp [hle] at h
+  cases ho : k.onTime s <;> simp [ho] at h
+  cases ha : k.active <;> simp [ha] at h
+  all_goals (try (cases q <;> simp at h))
+  all_goals rfl
+
 /-! ## Many ticks
 
 A run of ticks: each one's cursor is the one the tick before left. -/

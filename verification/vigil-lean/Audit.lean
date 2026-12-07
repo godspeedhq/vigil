@@ -26,7 +26,15 @@ import Vigil
 #print axioms Vigil.Schedule.disabled_deletes_cursor
 #print axioms Vigil.Schedule.decided_increasing
 #print axioms Vigil.Schedule.no_slot_decided_twice
+#print axioms Vigil.Schedule.run_only_when_nothing_active
+#print axioms Vigil.Schedule.queue_only_when_running
 #print axioms Vigil.Cron.mem_item
 #print axioms Vigil.Cron.monthLen_le
 #print axioms Vigil.Cron.refused_never_matches
 #print axioms Vigil.Cron.shift_lt
+#print axioms Vigil.Overlap.start_only_when_free
+#print axioms Vigil.Overlap.held_only_behind_a_run
+#print axioms Vigil.Overlap.held_starts_when_free
+#print axioms Vigil.Overlap.held_and_slot_never_both
+#print axioms Vigil.Overlap.disabled_drops_held
+#print axioms Vigil.Overlap.fromSchedule_sound
