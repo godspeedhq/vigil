@@ -1500,7 +1500,13 @@ _vigil_sup_tick() {
     due=$_su_pending
     _su_pending=''
     for job in $due; do
-        _vigil_sup_script "$job" || continue
+        # A held run admitted while its file is missing (FILE MISSING,
+        # above) is dropped. It went without a word (Vigil-Lean,
+        # Overlap.lean).
+        if ! _vigil_sup_script "$job"; then
+            _vigil_sup_log INFO "job $job: its run is not started: its file is missing"
+            continue
+        fi
         _vigil_sup_start "$job" "$_su_script"
         case $? in
             0) _su_status_running="$_su_status_running$job: starting"$'\n' ;;

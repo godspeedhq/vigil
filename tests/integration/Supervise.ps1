@@ -792,6 +792,26 @@ Invoke-OnceAlone; Start-Sleep -Seconds 1; Invoke-OnceAlone
 Test-Equal 'and it is never started' '1' ([string](Get-VCount 'job q: run .* started'))
 Stop-VRoot $null
 
+Write-Host 'A run held by queue_one, whose file then goes missing'
+# The held run was admitted when the active run ended, and not started,
+# its file being missing: dropped, and nothing said (Vigil-Lean,
+# Overlap.lean). FILE MISSING is reported; the run lost is said now.
+New-VRoot 'heldmissing' '1s'
+Set-VLoop 'q'
+Add-VConfig "`n[job.q]`nfile = scripts\q.cmd`nrun_every = 2s`noverlap = queue_one`n"
+Invoke-TickUntil { (Get-VCount 'job q: run .* started') -ge 1 }
+$vpending = Join-Path $root 'state\pending'
+$vheld = { (Test-Path -LiteralPath $vpending) -and ([System.IO.File]::ReadAllText($vpending) -match '(?m)^queued=\s*q\s*$') }
+Invoke-TickUntil $vheld
+Test-Equal 'file missing: queue_one holds the next run' 'True' ([string](& $vheld))
+Stop-VLoop 'q'
+Wait-Until { (Get-VLocks 'q.*.token') -eq 0 } 120
+Remove-Item -LiteralPath (Join-Path $root 'scripts\q.cmd')
+Invoke-OnceAlone; Start-Sleep -Seconds 1; Invoke-OnceAlone
+Test-Equal 'file missing: the held run is not started, and it is said' '1' ([string](Get-VCount 'job q: its run is not started: its file is missing'))
+Test-Equal 'file missing: and nothing else started' '1' ([string](Get-VCount 'job q: run .* started'))
+Stop-VRoot $null
+
 Write-Host 'Waiting for a first fetch, with a run in progress (V-04)'
 New-VRoot 'waiting' '1s'
 Set-VLoop 'long'

@@ -222,7 +222,7 @@ So a dead Datadog delays only Datadog's queue; Splunk and the local file still r
 - **Delay:** normally at most 30 seconds or three ticks, whichever is less, plus a tick (§4.5): about 40 seconds at a 10-second tick, and at most one tick at the default 60 seconds. Every event carries the time it was taken, so the delay moves only when it arrives. (An event of Vigil's own in a file named by a later second than its own carries that second, above: a second later, as a rule.)
 - **At-least-once delivery:** a crash between "sent" and "deleted" can resend a batch. Gauges are unaffected; a count may occasionally be duplicated.
 - **Age limit:** queued files older than `[spool] max_age` (a duration, default `6h`; `0s` is no limit) are dropped before delivery and counted in `vigil.spool.dropped` with `reason=too_old`, tagged by backend. The age is the epoch the file's name starts with. Most backends refuse samples that old anyway (Prometheus beyond its out-of-order window, Datadog beyond an hour), so after a long outage the sender does not spend hours on them before current metrics.
-- **Size cap:** when a backend's queue pushes the spool past `max_mb`, that queue's oldest (or newest, per `when_full`) files are dropped and counted in `vigil.spool.dropped`, tagged by backend.
+- **Size cap:** while the backends' queues together are over `max_mb`, their oldest (or newest, per `when_full`) files are dropped, whichever queue they are in, and counted in `vigil.spool.dropped`, tagged by backend.
 - **Removed or disabled backends:** their queues are discarded on the next sender run and counted as dropped.
 - **Old timestamps:** backends limit how old an accepted timestamp may be. Events older than a backend accepts are rejected; they are then dropped and counted, never retried forever.
 - **Supervisor down:** workers keep writing to `spool/incoming/`, and delivery resumes when the supervisor returns. The missing `vigil.supervisor.up` heartbeat is how the backend learns of the outage.
@@ -894,7 +894,7 @@ Runs that `queue_one` holds (§9) survive a supervisor restart, in `state/pendin
 Each job has an overlap policy:
 
 - **`skip`** (default): if the previous run is still active when the next is due, the new run is skipped and recorded as skipped.
-- **`queue_one`**: at most one run is held pending until the active run finishes.
+- **`queue_one`**: at most one run is held pending until the active run finishes. A held run whose job's file is missing when the active run finishes is not started, and the supervisor's log says so (`its run is not started: its file is missing`).
 
 A skipped run is never reported as a failure. Queued runs survive a supervisor restart (§8).
 
