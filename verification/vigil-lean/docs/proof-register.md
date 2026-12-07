@@ -102,3 +102,38 @@ long as the schedule answers that question correctly.
 - **S4** is not done: the searches walk minute by minute within a day, and
   day by day for at most 1,462 days. A proof would need the calendar (S3)
   proven, not computed. The shared schedule cases test the searches.
+
+## Overlapping runs (§8, §9), `Vigil/Overlap.lean`
+
+One tick for one job, as both supervisors handle a held run
+(`supervisor.sh` and `Supervisor.ps1`, the loop over jobs and the admission
+after it): accounting, admitting a held run once nothing is running, the
+schedule's decision, admission.
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| O1 | A run starts only when none of the job is active | `start_only_when_free` | Proven |
+| O2 | A run is held only behind another: one active, or the one the tick starts | `held_only_behind_a_run` | Proven |
+| O3 | A held run starts at the first tick nothing is running, unless the job is disabled or its file missing | `held_starts_when_free` | Proven |
+| O4 | A held run and a slot's run never both start in one tick | `held_and_slot_never_both` | Proven |
+| O5 | Disabling the job drops what was held for it | `disabled_drops_held` | Proven |
+| — | The schedule decides `run` only when nothing is active, `queue` only when a run is | `run_only_when_nothing_active`, `queue_only_when_running`, `fromSchedule_sound` | Proven |
+
+**Limits.**
+
+- "A run is active" is the accounting of §11.3, taken as given: O1 says no
+  second run is *started* while the accounting sees one. If the accounting
+  is wrong, so is the guarantee (the recovery proofs cover the decision,
+  not the reading of the evidence).
+- `vigil run`, which starts runs outside the tick, is not modelled: §8's
+  two launchers rest on the file system letting only one write win.
+- **A held run is dropped without a word when its job's file is missing at
+  the tick that admits it.** Computed in `Overlap.lean` (the `example` at
+  the end): the run is neither started nor kept, and `FILE MISSING` is
+  reported but the lost run is not. Both engines do this. Not changed.
+- **A queue file from before backlog 58 can start a run beside an active
+  one.** Read, not run: such a file has a `pending=` line naming jobs; on
+  loading it, those jobs are started at the next tick even while a run of
+  theirs is active. Files written since have that line empty, so only an
+  upgrade straight from a version before backlog 58 with a run held could
+  meet it. Not changed.
