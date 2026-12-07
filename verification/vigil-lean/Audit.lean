@@ -45,3 +45,10 @@ import Vigil
 #print axioms Vigil.Spool.dropped_before_kept
 #print axioms Vigil.Spool.no_age_limit
 #print axioms Vigil.Spool.too_old_iff
+#print axioms Vigil.Reload.fallback_good
+#print axioms Vigil.Reload.fromRecord_good
+#print axioms Vigil.Reload.step_good
+#print axioms Vigil.Reload.rejected_keeps
+#print axioms Vigil.Reload.startup_stops
+#print axioms Vigil.Reload.fetched_never_back
+#print axioms Vigil.Reload.damaged_never_loaded

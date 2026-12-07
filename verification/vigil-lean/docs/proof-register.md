@@ -164,3 +164,75 @@ The age limit and the size cap, as both senders apply them before delivery
   Assumed, not modelled.
 - The total is what the file system reports at that moment, and files can
   arrive while the sender works: the cap is as of its start.
+
+## Reloading the configuration (§16.1, §16.3, §16.5), `Vigil/Reload.lean`
+
+The supervisor's decision, at each tick, of which configuration is in
+force: the local file read again when it changed, `state/config.valid`
+to fall back to, and in fetch mode the activation record. Validation is
+taken as any pure function of the file's content (§16.3 says it is one),
+so these hold whatever it accepts.
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| C1 | A rejected configuration is never in force, nor kept to fall back to | `step_good` (with `fallback_good`, `fromRecord_good`) | Proven, as PowerShell does it; bash since 1.5.17 |
+| C2 | A rejected edit changes nothing in force: only the reload is marked failed | `rejected_keeps` | Proven, as PowerShell does it; bash since 1.5.17 |
+| C3 | At startup an invalid configuration stops Vigil | `startup_stops` | Proven |
+| C4 | Once a fetched configuration has been in force, jobs run only from a whole, valid activation record | `fetched_never_back` | Proven |
+| C5 | A damaged or missing stored copy is never loaded | `damaged_never_loaded` | Proven |
+
+**What reading for them found.** C1 and C2 did not hold for bash before
+1.5.17, in two places. Both are computed in `Reload.lean` (the `example`s
+at the end), over `stepBash`, which is the bash supervisor's decision as
+it was, written the same way. Both are fixed in 1.5.17 (#349), with a
+test in each suite for the first and §16.5 saying whose settings apply
+while nothing runs.
+
+1. **A rejected pointer file's settings are applied while waiting for a
+   fetch.** With sources, before any usable activation record and with no
+   local configuration to fall back to, nothing runs, under the settings
+   of the local file: log and spool directories, instance, tick, tags.
+   After an invalid edit of that file, bash takes them from the file just
+   rejected (`_vigil_sup_config` parses it again, for the settings).
+   PowerShell keeps the last valid one's. No job runs either way. Seen on
+   Fedora: a pointer file given a `[log] dir` (refused, `E_POINTER_ONLY`)
+   is logged as rejected, "the last valid one stays active", and the
+   supervisor's log and `jobs.log` move to that directory at the same tick.
+2. **`state/config.valid` can hold an edit that was never validated.**
+   bash validates the local file, then copies it; an edit saved in
+   between (a window of milliseconds) is what is copied. At the next tick
+   that edit is read, and rejected if it is invalid, and bash falls back
+   to the copy, which is the same edit, without validating it again: the
+   rejected configuration is in force. PowerShell copies only what it
+   validated, by digest, and reads the file again at the next tick
+   otherwise. Runs are not affected: the bash worker validates the copy
+   its launch names and refuses an invalid one, so the jobs of such a
+   configuration fail instead of running.
+
+**How they were fixed.** For the first, bash keeps what the last valid
+local file said (in fetch mode, the pointer it read) and takes the
+settings from that, not from the file just rejected. For the second,
+bash copies the file to a temporary name, compares the copy's checksum
+with the one it validated, and moves it to `config.valid` only if they
+match; otherwise it keeps the old copy and reads the file again at the
+next tick, as PowerShell does. One difference stays, inside that window
+of milliseconds only: when the copy did not match and the next edit is
+rejected, bash falls back to the older valid copy on disk, PowerShell to
+the newer one it holds in memory. Both were validated; neither engine
+puts a rejected configuration in force. On Fedora the bash suite gave
+205 passed and 2 failed before the fix (the moved log directory, and
+`jobs.log`), 207 passed after.
+
+**Limits.**
+
+- Each engine keeps the last activation record it read and reads it
+  again only when it changes; the model reads it at every tick. The
+  outcome is the same: an unchanged record gives the same answer.
+- The fetcher's own validation, and what it writes, are not modelled:
+  a record is taken as whatever it is, and C1 holds because the
+  supervisor validates the copy it names again. §16.5 says it does.
+- `state_dir`, which a reload does not apply (§16.1), is outside the
+  model, as are the files deleted when the configuration goes local
+  again.
+- A `config.valid` edited by hand is outside the model, as for the
+  cursor (discovery.md finding 5).

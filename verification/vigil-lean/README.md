@@ -83,6 +83,17 @@ any rung to the next, reach every rung.
 run twice: disable a job, set the clock back, enable it again. The theorem
 says "while the job stays enabled" for this reason.
 
+**A guarantee can hold for one engine and not the other.** In
+`Vigil/Reload.lean` the theorem that a rejected configuration is never
+in force (`step_good`) is proven for the supervisor's decision as
+PowerShell makes it, written as `step`. Its proof is an *invariant*:
+something true of the supervisor's state before a tick, here "everything
+it holds passed validation", is shown to be true after any tick, whatever
+the files hold. bash's decision before 1.5.17, written as `stepBash`,
+differed in two places, and the `example`s at the end of the file compute
+a tick after which bash held a configuration it rejected. Both are fixed
+in 1.5.17. The register says what each one did.
+
 ## What is assumed
 
 That the clock and its UTC offset are what the system says; that the

@@ -10,3 +10,4 @@ import Vigil.Schedule
 import Vigil.Cron
 import Vigil.Overlap
 import Vigil.Spool
+import Vigil.Reload
