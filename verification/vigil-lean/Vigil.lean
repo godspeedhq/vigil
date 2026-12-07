@@ -8,3 +8,5 @@ implied. See the LICENSE file for the full terms.
 import Vigil.Recovery
 import Vigil.Schedule
 import Vigil.Cron
+import Vigil.Overlap
+import Vigil.Spool
