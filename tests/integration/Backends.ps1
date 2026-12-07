@@ -370,7 +370,10 @@ run_every   = 3650d
     # secret store, and never in a URL.
     $leaks = foreach ($d in @('logs', 'state', 'spool', 'metrics')) {
         Get-ChildItem -LiteralPath (Join-Path $root $d) -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-            $t = [System.IO.File]::ReadAllText($_.FullName)
+            # Read as the jobs still running write them: a log being
+            # written refused a plain read, and failed the suite.
+            $fs = [System.IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+            try { $t = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
             $t.Contains($ddKey) -or $t.Contains($otelToken) -or $t.Contains($hecToken)
         } | ForEach-Object { $_.FullName }
     }
