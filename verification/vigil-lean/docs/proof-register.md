@@ -127,10 +127,10 @@ schedule's decision, admission.
   not the reading of the evidence).
 - `vigil run`, which starts runs outside the tick, is not modelled: §8's
   two launchers rest on the file system letting only one write win.
-- **A held run is dropped without a word when its job's file is missing at
-  the tick that admits it.** Computed in `Overlap.lean` (the `example` at
-  the end): the run is neither started nor kept, and `FILE MISSING` is
-  reported but the lost run is not. Both engines do this. Not changed.
+- A held run is dropped when its job's file is missing at the tick that
+  admits it: computed in `Overlap.lean` (the `example` at the end). It
+  went without a word; since #346 both supervisors log it, and §9 says
+  so.
 - A queue file from before backlog 58 has a `pending=` line, and the jobs
   it names are admitted at the next tick even while a run of theirs is
   active, past this model's O1. They still never run twice: the launch
@@ -156,12 +156,9 @@ The age limit and the size cap, as both senders apply them before delivery
 
 **Limits, and what reading for them found.**
 
-- **The specification says one thing, both engines another.** §4.5: "when
-  a backend's queue pushes the spool past `max_mb`, that queue's oldest
-  files are dropped". Both senders drop the oldest files across *every*
-  backend's queue together, whichever queue they are in. The engines agree,
-  and dropping the oldest overall is the better rule; the specification's
-  sentence should say so. Not changed here.
+- §4.5 said the size cap drops "that queue's oldest files"; both senders
+  drop the oldest across every backend's queue together. Since #346 the
+  specification says what they do.
 - "Oldest" is the order of the files' names, which start with their epoch:
   ten digits from 2001 to 2286, so a name order is a time order there.
   Assumed, not modelled.

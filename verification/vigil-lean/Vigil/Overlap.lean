@@ -135,8 +135,9 @@ theorem fromSchedule_sound (latest : Int → Option Int) (e q : Bool) (now : Int
    fun _ h => Schedule.queue_only_when_running latest e q _ c h⟩
 
 /-- **O6, where it stops.** A held run whose job's file is missing at the
-tick that admits it is dropped, not started, and not kept: nothing logs it
-(FILE MISSING is reported, the lost run is not). -/
+tick that admits it is dropped, not started, and not kept. Both
+supervisors log it (`its run is not started: its file is missing`); before
+#346 they said nothing. -/
 example : step true ⟨false, true, fun _ => .skip⟩ = ⟨false, false, true⟩ := by decide
 
 end Vigil.Overlap
