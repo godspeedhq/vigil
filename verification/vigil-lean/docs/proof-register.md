@@ -192,7 +192,10 @@ way.
    of the local file: log and spool directories, instance, tick, tags.
    After an invalid edit of that file, bash takes them from the file just
    rejected (`_vigil_sup_config` parses it again, for the settings).
-   PowerShell keeps the last valid one's. No job runs either way.
+   PowerShell keeps the last valid one's. No job runs either way. Seen on
+   Fedora: a pointer file given a `[log] dir` (refused, `E_POINTER_ONLY`)
+   is logged as rejected, "the last valid one stays active", and the
+   supervisor's log and `jobs.log` move to that directory at the same tick.
 2. **`state/config.valid` can hold an edit that was never validated.**
    bash validates the local file, then copies it; an edit saved in
    between (a window of milliseconds) is what is copied. At the next tick
