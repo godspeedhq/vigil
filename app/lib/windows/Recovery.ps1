@@ -23,6 +23,13 @@
         -State <running|final|unreadable|missing> -Spool <yes|no>
     returns idle, alive, launching, abandon, finished, crashed or
     uncertain; recovery.sh documents each.
+
+    Core: what a run was, after a crash or a restart (11.3), is modelled in
+    verification/vigil-lean/Vigil/Recovery.lean; its 960 cases in
+    tests/conformance/recovery are the model's, and both engines run them. A
+    change to it is checked against the model by hand; a change to what it
+    promises changes the model in the same pull request (CONTRIBUTING.md, "The
+    core").
 #>
 
 function Get-VigilRecoveryConclusion {

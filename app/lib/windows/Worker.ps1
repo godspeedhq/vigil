@@ -34,6 +34,11 @@
 
     Requires Config.ps1, Validate.ps1, Effective.ps1, Command.ps1,
     Outcome.ps1, Metrics.ps1, Events.ps1, Secrets.ps1 and Fetch.ps1.
+
+    Core: the launch and its claim, giving way to another launcher (8), are
+    modelled in verification/vigil-lean/Vigil/Launch.lean. A change to them is
+    checked against the model by hand; a change to what they promise changes
+    the model in the same pull request (CONTRIBUTING.md, "The core").
 #>
 
 # Single-line, at most 500 characters (12.2).

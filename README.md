@@ -1358,6 +1358,7 @@ tests/
   integration/          end-to-end tests that run real jobs and a real supervisor
   integration/backends/ real services in Docker for the backends, sources, stores and packs, and their reports
   mocks/                annotated example configurations, also tested
+verification/vigil-lean/ Vigil-Lean: the core's decisions modelled in Lean, their proofs, and the proof register
 tools/new-pack.sh       starts a pack; check-pack.sh and Check-Pack.ps1 check one against CONTRIBUTING.md
 tools/<family>/         the generators (gen.py) that write some packs' scripts, and their Java clients
 tools/docs/             the documentation site generator (build.sh) and publisher (publish.sh)
@@ -1405,6 +1406,8 @@ powershell -File tests\Run-Conformance.ps1 # Windows PowerShell 5.1
 - service registration in system and user mode, with a running job that must outlive `vigil stop` and `vigil service remove`.
 
 CI runs both layers for every pull request on Ubuntu, on macOS with the system bash 3.2 (GitHub's Apple Silicon runner), and on Windows (GitHub's Server 2025 runner) with Windows PowerShell 5.1 and PowerShell 7. Every pack is checked against [CONTRIBUTING.md](CONTRIBUTING.md) and its scripts run, on each platform. Some service packs run against the real thing in CI: PostgreSQL, MySQL, MariaDB, Valkey, Redis, nginx and SQL Server on Ubuntu, and PostgreSQL on Windows. The `.deb` and `.rpm` are installed, upgraded and removed in containers, and the Homebrew formula on macOS. Real metrics backends, secret stores, sources and the services behind the other packs run outside CI, in Docker on a Fedora test machine, with Vigil on Linux, an Intel Mac (macOS 12) and Windows 11: [their reports](tests/integration/backends/reports/). The [Test evidence](https://godspeedhq.github.io/vigil/evidence/) page shows the console output of the newest passing run on `main`, for each platform.
+
+**Proofs.** A few decisions carry Vigil's promise: when a job is due, cron, what a run was after a crash, overlapping runs, what the spool keeps, which configuration is in force, and how a run is started. Each is written again in [Lean](https://lean-lang.org), a language whose proofs a computer checks, beside the bash and PowerShell code it follows, and what the specification promises about it is proven: 51 theorems over seven models, resting on Lean's own axioms alone. The proofs are about the model, not the code; recovery is also held to both engines by test, through 960 cases the model computes. [`verification/vigil-lean`](verification/vigil-lean) has the model, and its [proof register](verification/vigil-lean/docs/proof-register.md) says what is proven, what is only checked, and what is left out for now. None of it is needed to build, install or run Vigil.
 
 ---
 

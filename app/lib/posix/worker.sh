@@ -31,6 +31,11 @@
 #
 # Requires config.sh, validate.sh, effective.sh, command.sh, outcome.sh,
 # metrics.sh, events.sh, secrets.sh and fetch.sh.
+#
+# Core: the launch and its claim, giving way to another launcher (8), are
+# modelled in verification/vigil-lean/Vigil/Launch.lean. A change to them is
+# checked against the model by hand; a change to what they promise changes the
+# model in the same pull request (CONTRIBUTING.md, "The core").
 
 # Single-line, at most 500 characters (12.2). Result in _vw_value.
 _vigil_wk_clean() {

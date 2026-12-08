@@ -30,6 +30,11 @@
 #
 # Requires config.sh. bash 3.2: no associative arrays - name sets are
 # newline-delimited strings, matched with case.
+#
+# Core: what a cron expression may be (7.10, E_CRON) is part of the cron
+# model, verification/vigil-lean/Vigil/Cron.lean. A change to it is checked
+# against the model by hand; a change to what it promises changes the model in
+# the same pull request (CONTRIBUTING.md, "The core").
 
 # Every backend type the specification names (15.3), sent to yet or not: a
 # configuration naming one Vigil cannot send to yet is still valid, and its

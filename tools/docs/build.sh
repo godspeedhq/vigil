@@ -35,6 +35,10 @@
 #   Packages        packaging/README.md: the package managers, with their
 #                   console output on real machines
 #   Logs and output a tour of Vigil on each system, from CI (tour-page.sh)
+#   Proofs          verification/vigil-lean/README.md, with its proof
+#                   register and discovery report (docs/)
+#   Contributing    CONTRIBUTING.md: scripts, packs, Vigil itself, and the
+#                   core, the decisions with proofs behind them
 #
 # The output is Markdown with front matter for Jekyll and the Just the Docs
 # theme; tools/docs/publish.sh, through .github/workflows/pages.yml, turns
@@ -70,7 +74,7 @@ page() {
 # Rewrites links for the site: the specification to its pages, other
 # repository files to GitHub, and drops the document's own title line. A
 # link into a section of a document at the top (SPECIFICATION.md#710-cron),
-# or to one with no page here (CONTRIBUTING.md), goes to GitHub.
+# or to one with no page here (LICENSE), goes to GitHub.
 relink() {
     sed -E \
         -e 's#\]\(SPECIFICATION\.md\)#](/vigil/spec/)#g' \
@@ -80,6 +84,11 @@ relink() {
         -e 's#\]\(README\.md\)#](/vigil/)#g' \
         -e 's#\]\(README\.md(\#[^)]*)\)#](/vigil/\1)#g' \
         -e 's#\]\(packaging/README\.md\)#](/vigil/packages/)#g' \
+        -e 's#\]\(CONTRIBUTING\.md\)#](/vigil/contributing/)#g' \
+        -e 's#\]\(CONTRIBUTING\.md(\#[^)]*)\)#](/vigil/contributing/\1)#g' \
+        -e 's#\]\(verification/vigil-lean/?\)#](/vigil/proofs/)#g' \
+        -e 's#\]\(verification/vigil-lean/docs/proof-register\.md\)#](/vigil/proofs/register/)#g' \
+        -e 's#\]\(verification/vigil-lean/docs/discovery\.md\)#](/vigil/proofs/discovery/)#g' \
         -e 's#\]\(([A-Za-z0-9_-]+\.md(\#[^)]*)?)\)#]('"$blob"'/\1)#g' \
         -e 's#\]\(LICENSE\)#]('"$blob"'/LICENSE)#g' \
         -e 's#\]\(([A-Za-z0-9_.-]+/)([^):]*)\)#]('"$tree"'/\1\2)#g'
@@ -259,6 +268,29 @@ if command -v gh > /dev/null 2>&1 && bash "$here/tour-page.sh" "$tours" 2> /dev/
     page output/windows.md 'title: Windows' 'parent: Logs and output' 'nav_order: 3' 'permalink: /output/windows/' < "$tours/windows.md"
 fi
 rm -rf "$tours"
+
+# --- Proofs, Contributing ------------------------------------------------------------
+
+# Vigil-Lean: the model's README, with its own links to the register and
+# the discovery report made the site's; its other relative links (the
+# model's files) go to the folder on GitHub.
+lean=$repo/verification/vigil-lean
+leanlink() {
+    sed -E \
+        -e 's#\]\(docs/proof-register\.md\)#](/vigil/proofs/register/)#g' \
+        -e 's#\]\(docs/discovery\.md\)#](/vigil/proofs/discovery/)#g' \
+        -e 's#\]\(\.\./\.\./CONTRIBUTING\.md(\#[^)]*)?\)#](/vigil/contributing/\1)#g' \
+        -e 's#\]\(([A-Za-z0-9_.-]+/[^):]*|[A-Za-z0-9_-]+\.lean)\)#]('"$tree"'/verification/vigil-lean/\1)#g'
+}
+sed '1{/^# /d;}' "$lean/README.md" | leanlink |
+    page proofs.md 'title: Proofs' 'nav_order: 5.5' 'has_children: true' 'permalink: /proofs/'
+sed '1{/^# /d;}' "$lean/docs/proof-register.md" | leanlink | relink |
+    page proofs-register.md 'title: Proof register' 'parent: Proofs' 'nav_order: 1' 'permalink: /proofs/register/'
+sed '1{/^# /d;}' "$lean/docs/discovery.md" | leanlink | relink |
+    page proofs-discovery.md 'title: Discovery' 'parent: Proofs' 'nav_order: 2' 'permalink: /proofs/discovery/'
+
+sed '1{/^# /d;}' "$repo/CONTRIBUTING.md" | relink |
+    page contributing.md 'title: Contributing' 'nav_order: 8' 'permalink: /contributing/'
 
 # --- Status ------------------------------------------------------------------------
 

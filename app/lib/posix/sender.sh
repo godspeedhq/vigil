@@ -28,6 +28,11 @@
 #
 # Requires config.sh, effective.sh, schedule.sh, worker.sh, prom.sh and
 # backends.sh.
+#
+# Core: the spool's limits, what is kept and what is dropped (4.5), are
+# modelled in verification/vigil-lean/Vigil/Spool.lean. A change to them is
+# checked against the model by hand; a change to what they promise changes the
+# model in the same pull request (CONTRIBUTING.md, "The core").
 
 VIGIL_SEND_BATCH=500
 VIGIL_SEND_TYPES=' file datadog otel splunk webhook feed '

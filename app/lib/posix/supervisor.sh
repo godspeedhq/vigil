@@ -27,6 +27,13 @@
 # Requires config.sh, validate.sh, effective.sh, command.sh, schedule.sh,
 # outcome.sh, metrics.sh, events.sh, recovery.sh, worker.sh, precheck.sh,
 # fetch.sh, logs.sh, format.sh and selfupdate.sh.
+#
+# Core: three decisions here are modelled in verification/vigil-lean:
+# admitting a held run (8, 9) in Vigil/Overlap.lean, which configuration is in
+# force (16.1, 16.3, 16.5) in Vigil/Reload.lean, and the launch, which gives
+# way to another launcher (8), in Vigil/Launch.lean. A change to them is
+# checked against the model by hand; a change to what they promise changes the
+# model in the same pull request (CONTRIBUTING.md, "The core").
 
 # How long, in seconds, a launch record may wait for its worker to claim it
 # before the supervisor goes looking for the worker's process (11.3). A worker

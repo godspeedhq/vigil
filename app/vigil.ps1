@@ -180,6 +180,9 @@ function Exit-Usage {
 switch ($Command) {
     'run' {
         if (-not $Job -or $Rest) { Exit-Usage }
+        # Core: vigil run is one of the two launchers of 8, modelled in
+        # verification/vigil-lean/Vigil/Launch.lean (CONTRIBUTING.md, "The
+        # core"), with its second look after giving way.
         # Refuse while any run of the job may be in progress.
         $ctx = Get-VigilWorkerContext -Root $Root -Job $Job
         $locks = if ($ctx.Error) { Join-Path $Root 'state\locks' } else { Join-Path $ctx.State 'locks' }
