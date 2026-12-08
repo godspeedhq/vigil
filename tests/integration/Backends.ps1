@@ -99,6 +99,14 @@ function Get-StateValue {
     return ''
 }
 
+# A file read as the jobs still running write it: a log being written
+# refuses a plain read, and failed the suite.
+function Read-VShared {
+    param([string]$Path)
+    $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
+    try { return (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+}
+
 function Test-Prom {
     param([string]$Pattern)
     $f = Join-Path $root 'metrics\vigil.prom'
@@ -354,8 +362,8 @@ run_every   = 3650d
     Start-Sleep -Seconds 30
     if (-not $beatSup.HasExited) { Stop-Process -Id $beatSup.Id -Force }
     $beatSup.WaitForExit()
-    $beatRuns = ([regex]::Matches(((Get-ChildItem -LiteralPath "$root\logs\jobs\beat" -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''), ' run start')).Count
-    $beatLog = (Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+    $beatRuns = ([regex]::Matches(((Get-ChildItem -LiteralPath "$root\logs\jobs\beat" -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Read-VShared $_.FullName }) -join ''), ' run start')).Count
+    $beatLog = (Get-ChildItem -LiteralPath "$root\logs\supervisor" -Filter '2*.log' | ForEach-Object { Read-VShared $_.FullName }) -join ''
     $beatSlots = ([regex]::Matches($beatLog, 'job beat: (slot \S+ skipped|run \S+ started)')).Count
     Write-Host "        outage: $beatRuns runs, $beatSlots slots decided in 30 s"
     Test-Equal 'outage: jobs still run' 'True' "$($beatRuns -ge 1)"
@@ -370,10 +378,7 @@ run_every   = 3650d
     # secret store, and never in a URL.
     $leaks = foreach ($d in @('logs', 'state', 'spool', 'metrics')) {
         Get-ChildItem -LiteralPath (Join-Path $root $d) -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-            # Read as the jobs still running write them: a log being
-            # written refused a plain read, and failed the suite.
-            $fs = [System.IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete')
-            try { $t = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+            $t = Read-VShared $_.FullName
             $t.Contains($ddKey) -or $t.Contains($otelToken) -or $t.Contains($hecToken)
         } | ForEach-Object { $_.FullName }
     }
