@@ -1253,18 +1253,15 @@ Test-Equal 'once it can be written, a run is started beside it' 'True' ([string]
 Test-Equal 'and the record names the uncertain run' $xrid (Get-StateValue (Join-Path $root 'state\recovery\x.recovery') 'run_id')
 foreach ($xp in @($xholder, $xunrelated)) { if (-not $xp.HasExited) { Stop-Process -Id $xp.Id -Force -ErrorAction SilentlyContinue } }
 
-Remove-Item Env:\VIGIL_TEST_WRITE_FAIL
-Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
-
 Write-Host 'Beside an uncertain run, a run started by hand is seen (8)'
 # Under on_uncertain = replace the supervisor passes over the uncertain
 # run's token, which is there on purpose, and only its: a run vigil run
 # started after the tick looked at the job has a token too, and the slot's
 # run gives way to it. Before 1.5.18 every token was passed over then, and
 # the two ran side by side (Vigil-Lean, Launch.lean). x's uncertain run is
-# set up as above; the tick pauses before x's launch record
-# (launch.before_record), and a second token, held, appears meanwhile: the
-# run by hand.
+# set up as above, its record refused until a slot of x is due. Then a tick
+# pauses before x's launch record (launch.before_record), and a second
+# token, held, appears meanwhile: the run by hand.
 New-VRoot 'byhand' '1s'
 Set-VScript 'quick.cmd' @('ping -n 2 127.0.0.1 >nul')
 Add-VConfig "`n[job.x]`nfile = scripts\quick.cmd`nrun_every = 2s`non_uncertain = replace`n"
@@ -1287,6 +1284,10 @@ Start-VTokenHolder $xtoken
 [System.IO.File]::WriteAllText((Join-Path $root 'state\jobs\x.state'),
     "[state]`nschema_version = 1`njob = x`nrun_id = $xrid`nstatus = running`nboot_id = $(Get-VigilBootId)`nstarted_epoch = $(& $vepoch)`n" +
     "deadline_epoch = 1`njob_pid = $($xunrelated.Id)`njob_name = cmd.exe`n")
+Set-VRefused '*\recovery\x.recovery'
+[void](Invoke-Once); Start-Sleep -Seconds 3; [void](Invoke-Once)
+Clear-VRefused
+Start-Sleep -Seconds 3
 $env:VIGIL_FAULT = 'launch.before_record'
 $env:VIGIL_FAULT_SLEEP = '10'
 $xtick = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
@@ -1299,6 +1300,10 @@ $xtick.WaitForExit()
 Test-Equal 'beside an uncertain run: the run by hand is seen, and the slot gives way' 'True' ([string]((Get-VCount 'job x: not started: another run of it is being started') -ge 1))
 Test-Equal 'beside an uncertain run: nothing is started beside the run by hand' '0' ([string](Get-VCount 'job x: run \S+ started'))
 foreach ($xp in @($xholders) + $xunrelated) { if (-not $xp.HasExited) { Stop-Process -Id $xp.Id -Force -ErrorAction SilentlyContinue } }
+
+Remove-Item Env:\VIGIL_TEST_WRITE_FAIL
+Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
+
 
 Write-Host 'A reader of the lock file is not another supervisor (backlog 83)'
 # On Linux and macOS a supervisor that started took a program reading
