@@ -1,10 +1,10 @@
 # Vigil
 
-**A job scheduler, supervisor and metrics forwarder for Windows, Linux and macOS, written only in the shells that ship with each one.**
+**Vigil keeps watch over your scripts.**
 
 **Documentation:** [godspeedhq.github.io/vigil](https://godspeedhq.github.io/vigil/): the specification, command reference, error codes and examples, generated from this repository.
 
-Vigil runs your scripts on a schedule, watches every run from start to finish, and sends what happened to the monitoring system you already use. There is nothing to compile and no runtime to install: Windows PowerShell 5.1 on Windows, and bash 3.2 or later on Linux and macOS. The only binary in the project is NSSM, used on Windows to register a service.
+Vigil runs your scripts on a schedule, like cron or Task Scheduler, on Windows, Linux and macOS alike. It sees every run through to the end, keeps an honest record of each, and sends what happened to the tools you already use. There is nothing to compile and no runtime to install: Windows PowerShell 5.1 on Windows, and bash 3.2 or later on Linux and macOS. The only binary in the project is NSSM, used on Windows to register a service.
 
 ```text
    your scripts            Vigil                         your observability stack
@@ -16,7 +16,9 @@ Vigil runs your scripts on a schedule, watches every run from start to finish, a
  +-------------+    +--------------------+          +------------------------------+
 ```
 
-Vigil runs the work, records the work, and forwards the evidence. Storage, dashboards and alerting stay with the tools built for them.
+Vigil runs the work, records the work, and forwards the evidence.
+
+It isn't a monitoring system: it doesn't store metrics, draw graphs or decide what's wrong. But most scripts people schedule are checks, so Vigil ships with tested ones, its [packs](#packs), and sends what they find to the monitoring you already have. Storage, dashboards and alerting stay with the tools built for them. ([Why so many packs, then?](WHY.md#why-so-many-monitoring-packs-then))
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 

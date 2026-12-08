@@ -314,7 +314,7 @@ sed '1{/^# /d;}' "$repo/CONTRIBUTING.md" | relink |
 
 cat > "$out/_config.yml" <<EOF
 title: Vigil
-description: A lightweight cross-platform job scheduler, supervisor and metrics forwarder, built only from OS-native scripts.
+description: Vigil keeps watch over your scripts. It runs them on a schedule on Windows, Linux and macOS, sees every run through, keeps an honest record, and sends what happened to the tools you already use.
 baseurl: /vigil
 remote_theme: just-the-docs/just-the-docs@v0.10.1
 # Just the Docs' built-in dark scheme.

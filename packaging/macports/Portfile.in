@@ -13,7 +13,7 @@ supported_archs         noarch
 license                 Apache-2
 maintainers             @bjo004 openmaintainer
 
-description             Job scheduler, supervisor and metrics forwarder in each OS's own shells
+description             Keeps watch over your scripts: schedules, supervises and records every run
 long_description        Vigil runs scheduled jobs, supervises them and forwards their \
                         metrics and logs to Datadog, OpenTelemetry, Splunk or a file. \
                         It is written in the shells that ship with each OS (bash on \

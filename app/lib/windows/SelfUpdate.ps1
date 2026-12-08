@@ -94,8 +94,8 @@ function Get-VigilVersion {
 function Get-VigilAbout {
     param([string]$Root, [string]$App)
     Get-VigilVersion -App $App
-    'A job scheduler, supervisor and metrics forwarder for Windows, Linux and macOS,'
-    'written only in the shells that ship with each one.'
+    'Keeps watch over your scripts on Windows, Linux and macOS, written only in'
+    'the shells that ship with each one.'
     ''
     '{0,-11} {1}' -f 'Created by', 'Bankole Ogundero and the Vigil contributors'
     '{0,-11} {1}' -f 'Licence', 'Apache-2.0'

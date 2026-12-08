@@ -6,6 +6,7 @@
 - [Vigil isn't here to replace your existing tools](#vigil-isnt-here-to-replace-your-existing-tools)
 - [It doesn't have to be zero-sum](#it-doesnt-have-to-be-zero-sum)
 - [Why not just use cron, Telegraf or OpenTelemetry?](#why-not-just-use-cron-telegraf-or-opentelemetry)
+- [Why so many monitoring packs, then?](#why-so-many-monitoring-packs-then)
 - [More open source, more choice](#more-open-source-more-choice)
 - [An invitation, not a prescription](#an-invitation-not-a-prescription)
 
@@ -77,6 +78,14 @@ Vigil focuses on the lifecycle of operational scripts and programs: scheduling, 
 None of these ideas is unique to Vigil. Other tools implement some or many of them, often in different ways. Vigil brings them together in one cross-platform supervisor, written in PowerShell and bash.
 
 Whether that combination is useful depends entirely on your requirements. You don't need to justify using something else.
+
+## Why so many monitoring packs, then?
+
+Because checking things is the most common job anyone gives a scheduler. Disk space, backups, replication lag, a certificate about to expire: most scripts that run every few minutes are checks. And Vigil started as a way to run checks on database servers where a new agent wasn't welcome.
+
+The packs are scripts, written and tested against the real services so you don't have to. Vigil runs them like any other script. It has no idea what a metric means: it records the lines a script prints and passes them on. There's no threshold engine, no time series storage and no dashboard, and its one alert, the webhook, only says a job started failing or recovered. Remove every pack and nothing about Vigil changes.
+
+So Vigil keeps watch over your scripts, many of those scripts are checks, and the checks report to the monitoring you already have.
 
 ## More open source, more choice
 

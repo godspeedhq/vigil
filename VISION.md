@@ -8,7 +8,9 @@
 
 ## 1. Vision
 
-Vigil is a lightweight, host-native script supervision and metrics delivery system for Windows, Linux and macOS.
+Vigil keeps watch over scripts. It is a lightweight, host-native scheduler and supervisor for Windows, Linux and macOS: it runs existing scripts on a schedule, sees every run through to the end, keeps an honest record of each, and delivers what happened to the tools an organisation already uses.
+
+Vigil is not a monitoring system. It stores no metrics, draws no graphs and decides nothing about a service's health. Many of the scripts it runs are checks, and its packs are tested checks for common services, but storage, dashboards and alerting stay with the monitoring an organisation already has.
 
 Its purpose is simple:
 
