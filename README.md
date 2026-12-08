@@ -492,28 +492,34 @@ Vigil is a handful of cooperating processes that talk **only through files**. Th
                          |                                                         |
   config/vigil.config -->|  SUPERVISOR  (long-running; the OS service runs it)     |
                          |   every tick:                                           |
-                         |     reload config if changed                            |
-                         |     account for every job's last run   <-- reads ----+  |
-                         |     decide each job's schedule                      |  |
-                         |     start every due run                             |  |
-                         |     write launch record, start worker (detached)    |  |
-                         |     stop runs past max_runtime (if proven theirs)   |  |
-                         |     write jobs.log and its own metrics              |  |
-                         |        |                                            |  |
-                         |        | spawns, detached                           |  |
-                         |        v                                            |  |
-                         |  WORKER  (one process per run)                      |  |
-                         |     claims the launch, holds the run token ---------+  |
-                         |     runs the job through its runner                  |  |
-                         |     captures stdout/stderr to the job log            |  |
-                         |     parses metrics, classifies the outcome           |  |
-                         |     writes events --> spool/incoming/                |  |
-                         |     writes final state --> state/jobs/<job>.state ---+  |
+                         | [P] reload config if changed                            |
+                         | [P] account for every job's last run   <-- reads ---+   |
+                         | [P] decide each job's schedule                      |   |
+                         | [P] start every due run                             |   |
+                         | [P] write launch record, start worker (detached)    |   |
+                         |     stop runs past max_runtime (if proven theirs)   |   |
+                         |     write jobs.log and its own metrics              |   |
+                         |        |                                            |   |
+                         |        | spawns, detached                           |   |
+                         |        v                                            |   |
+  vigil run (by hand) -->|  WORKER  (one process per run)                      |   |
+                         | [P] claims the launch, holds the run token ---------+   |
+                         |     runs the job through its runner                 |   |
+                         |     captures stdout/stderr to the job log           |   |
+                         |     parses metrics, classifies the outcome          |   |
+                         |     writes events --> spool/incoming/               |   |
+                         |     writes final state --> state/jobs/<job>.state --+   |
                          |                                                         |
                          |  SENDER  (vigil_sender, a worker like any other)        |
+                         | [P] keeps the spool within max_mb and max_age           |
                          |     fans spool files out to one queue per backend       |
                          |     delivers each queue, backing off a failing backend --+--> backends
                          +---------------------------------------------------------+
+
+  [P] a core decision: modelled and proven in Lean (see Testing, "Proofs")
+  vigil run starts a run by hand: it writes its own launch record, and gives
+  way to a run the supervisor is starting at that moment, as the supervisor
+  gives way to it (SPECIFICATION.md 8)
 ```
 
 | Component | Lives | Owns |
@@ -1428,6 +1434,26 @@ These hold everywhere in the code and are spelled out in [`SPECIFICATION.md`](SP
 ## Contributing
 
 Vigil is built to make adding checks easy: a check is just a script that prints `metric` lines, or an existing Nagios plugin. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the rules for a contributed script, how it is reviewed and tested, and how it reaches a signed release.
+
+Review is closest at the middle:
+
+```text
++-----------------------------------------------------------------+
+| Packs: scripts that read a service                              |
+|   reviewed against the checklist, with evidence from the real   |
+|   service                                                       |
+|   +---------------------------------------------------------+   |
+|   | Vigil itself: both engines and the specification, with  |   |
+|   |   tests that both engines must pass                     |   |
+|   |   +-------------------------------------------------+   |   |
+|   |   | The core: seven decisions, modelled and         |   |   |
+|   |   |   proven in Lean, and checked against the       |   |   |
+|   |   |   model by hand                                 |   |   |
+|   |   +-------------------------------------------------+   |   |
+|   +---------------------------------------------------------+   |
++-----------------------------------------------------------------+
+  Review takes longer, and is held to more, towards the middle.
+```
 
 **A pack** never touches Vigil itself: `tools/new-pack.sh <name>` starts one, `tools/check-pack.sh --run <name>` checks and runs it, and [Your first pack](CONTRIBUTING.md#your-first-pack) walks through the rest.
 
