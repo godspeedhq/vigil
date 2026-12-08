@@ -1286,6 +1286,9 @@ _vigil_sup_invalid() {
 # (8): nothing is started in either case.
 _vigil_sup_start() {
     local job=$1 rid text only=''
+    # Between the tick's look at the job and its launch record: where a run
+    # vigil run starts meanwhile is seen only by the launch (8).
+    case $job in vigil_*) ;; *) vigil_fault launch.before_record ;; esac
     _su_seq=$((_su_seq + 1))
     # The time, this process and a counter: unique even for two launches in the
     # same second.

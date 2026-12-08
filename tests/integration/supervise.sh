@@ -1044,10 +1044,12 @@ rm -f "$vfail"
 printf 'Beside an uncertain run, a run started by hand is seen (8)\n'
 # Under on_uncertain = replace the supervisor passes over the uncertain
 # run's token, which is there on purpose, and only its: a run vigil run
-# started since the tick looked has a token too, and the slot's run gives
-# way to it. Before 1.5.18 every token was passed over then, and the two
-# would have run side by side (Vigil-Lean, Launch.lean). x's uncertain run
-# is set up as above; a second token, held, stands for the run by hand.
+# started after the tick looked at the job has a token too, and the slot's
+# run gives way to it. Before 1.5.18 every token was passed over then, and
+# the two ran side by side (Vigil-Lean, Launch.lean). x's uncertain run is
+# set up as above; the tick pauses before x's launch record
+# (launch.before_record), and a second token, held, appears meanwhile: the
+# run by hand.
 vnew 1s
 printf 'sleep 1\n' > "$vroot/scripts/quick.sh"
 printf '\n[job.x]\nfile = scripts/quick.sh\nrun_every = 2s\non_uncertain = replace\n' >> "$vcfg"
@@ -1058,13 +1060,18 @@ xrid=20260101T000000Z-9-x
 : > "$vroot/state/locks/x.$xrid.token"
 ( exec 9< "$vroot/state/locks/x.$xrid.token"; exec sleep 300 ) &
 vholder=$!
+printf '[state]\nschema_version = 1\njob = x\nrun_id = %s\nstatus = running\nboot_id = %s\nstarted_epoch = %s\ndeadline_epoch = 1\njob_pid = %s\njob_name = sleep\n' \
+    "$xrid" "$vboot" "$(date '+%s')" "$vunrelated" > "$vroot/state/jobs/x.state"
+VIGIL_FAULT=launch.before_record VIGIL_FAULT_SLEEP=6 vv supervise --once > /dev/null 2>&1 &
+vtk=$!
+# Until the tick has looked at x: its recovery record is written then.
+i=0
+while [ "$i" -lt 100 ] && [ ! -f "$vroot/state/recovery/x.recovery" ]; do sleep 0.2; i=$((i + 1)); done
 hrid=20260101T000001Z-8
 : > "$vroot/state/locks/x.$hrid.token"
 ( exec 9< "$vroot/state/locks/x.$hrid.token"; exec sleep 300 ) &
 vhand=$!
-printf '[state]\nschema_version = 1\njob = x\nrun_id = %s\nstatus = running\nboot_id = %s\nstarted_epoch = %s\ndeadline_epoch = 1\njob_pid = %s\njob_name = sleep\n' \
-    "$xrid" "$vboot" "$(date '+%s')" "$vunrelated" > "$vroot/state/jobs/x.state"
-vtick; sleep 3; vtick; sleep 3; vtick
+wait "$vtk"
 check 'beside an uncertain run: the run by hand is seen, and the slot gives way' yes "$([ "$(vsaid 'job x: not started: another run of it is being started')" -ge 1 ] && echo yes || echo no)"
 check 'beside an uncertain run: nothing is started beside the run by hand' 0 "$(vstarted x)"
 kill "$vholder" "$vhand" "$vunrelated" 2> /dev/null

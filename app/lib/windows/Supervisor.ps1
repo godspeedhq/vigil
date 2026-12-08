@@ -1028,6 +1028,9 @@ function Invoke-VigilSupervisor {
     $start = {
         param([string]$Job, [string]$Script)
         $sv.GaveWay = $false
+        # Between the tick's look at the job and its launch record: where a
+        # run vigil run starts meanwhile is seen only by the launch (8).
+        if (-not $Job.StartsWith('vigil_', [System.StringComparison]::Ordinal)) { Invoke-VigilFault 'launch.before_record' }
         $sv.Seq++
         $rid = "$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ', [System.Globalization.CultureInfo]::InvariantCulture))-$PID-$($sv.Seq)"
         $locks = Join-Path $sv.State 'locks'
