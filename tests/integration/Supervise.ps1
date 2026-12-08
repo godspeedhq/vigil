@@ -1299,7 +1299,8 @@ Start-VTokenHolder $htoken
 $xtick.WaitForExit()
 Test-Equal 'beside an uncertain run: the run by hand is seen, and the slot gives way' 'True' ([string]((Get-VCount 'job x: not started: another run of it is being started') -ge 1))
 Test-Equal 'beside an uncertain run: nothing is started beside the run by hand' '0' ([string](Get-VCount 'job x: run \S+ started'))
-foreach ($xp in @($xholders) + $xunrelated) { if (-not $xp.HasExited) { Stop-Process -Id $xp.Id -Force -ErrorAction SilentlyContinue } }
+$xholders.Add($xunrelated)
+foreach ($xp in $xholders) { if (-not $xp.HasExited) { Stop-Process -Id $xp.Id -Force -ErrorAction SilentlyContinue } }
 
 Remove-Item Env:\VIGIL_TEST_WRITE_FAIL
 Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
