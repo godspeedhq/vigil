@@ -260,21 +260,31 @@ the records listing has its token there for the whole tokens listing that
 follows. Listed the other way round, tokens first, a claim between the
 two listings would be in neither.
 
-**What reading for them found.** Both engines, in two places.
+**What reading for them found.** Both engines, in two places, before
+1.5.18. Both are settled in #353.
 
-1. **Under `on_uncertain = replace`, the supervisor passes over every
+1. **Under `on_uncertain = replace`, the supervisor passed over every
    token, not only the uncertain run's.** A `vigil run` that wrote and was
    claimed between the tick's look at the job and the supervisor's own
-   launch record is in no listing the supervisor makes, and the two run
+   launch record was in no listing the supervisor made, and the two ran
    side by side, beside the uncertain one (the `example`s under "launch
    records only"). It needs the uncertain run to end in that moment:
-   while its token is there, `vigil run` refuses to start.
+   while its token is there, `vigil run` refuses to start. Now the
+   supervisor passes over the uncertain run's token alone, so L1 and L2
+   hold for every other run. A new fault point, `launch.before_record`,
+   pauses a tick just there, and both suites put a run by hand in that
+   pause. On Fedora, over `main`'s engine with only the fault point
+   added, the check failed (207 passed, 2 failed: the slot's run started
+   beside the run by hand); with the fix, 209 passed.
 2. **Two `vigil run`s that gave way to each other can both stay away.**
    Each waits `1 + (process id mod 10)/10` seconds before its second look.
    Where the two ids end in the same digit, one pair in ten, they write
    again at the same moment, see each other again, and both exit 4 saying
    another run is being started, though none is (the last `example`). §8
-   says that two that gave way to each other "do not both stay away".
+   said that two that gave way to each other "do not both stay away"; it
+   now says when they can. The code is unchanged: any wait two processes
+   choose can be the same, and L3 says what a difference in the waits
+   buys.
 
 **Limits.**
 

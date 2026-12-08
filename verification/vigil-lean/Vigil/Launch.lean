@@ -128,10 +128,12 @@ theorem never_side_by_side (a b : Attempt) (A B : Run)
 /-! ## Under `on_uncertain = replace`, launch records only
 
 When a run is uncertain and the job says `replace` (§11.4), the supervisor
-starts a run beside it on purpose. Its token is there, so the supervisor
-counts launch records only. That passes over every token, not only the
-uncertain run's: a run another launcher started and claimed before the
-supervisor wrote is not seen. -/
+starts a run beside it on purpose. Its token is there, so before 1.5.18
+the supervisor counted launch records only. That passed over every token,
+not only the uncertain run's: a run another launcher started and claimed
+before the supervisor wrote was not seen. Since 1.5.18 (#353) only the
+uncertain run's token is passed over, and every other run is as
+`second_sees_first` has it. -/
 
 /-- A `vigil run`: written at 0, claimed at 2, active until 100. -/
 def byHand : Run := { record := ⟨0, 2⟩, token := ⟨2, 100⟩ }
