@@ -170,16 +170,18 @@ vigil_run_unconcluded() {
 # that is not in the first list is in the second. A name that was listed
 # counts whether or not it is still there: one that has gone since is a run
 # that ended or a launcher that gave way, and giving way to it costs a run
-# that was not needed, never a second one. With $4 set, only launch records
-# count: a run started on purpose beside an uncertain one, whose token is
-# there (on_uncertain = replace, 11.4).
+# that was not needed, never a second one. With $4 set, the token of run $4
+# does not count: an uncertain run, beside which this one is started on
+# purpose (on_uncertain = replace, 11.4). Every other token does: one that
+# vigil run claimed since the tick looked is a run (before 1.5.18, every
+# token was passed over then).
 vigil_launch_alone() {
     local f
     for f in "$1/locks/$2".*.launch "$1/locks/$2".*.token; do
         # A pattern nothing matched stays as it was written.
         case $f in *'*'*) continue ;; esac
         case ${f##*/} in "$2.$3.launch" | "$2.$3.token") continue ;; esac
-        case $f in *.token) [ -z "${4-}" ] || continue ;; esac
+        if [ -n "${4-}" ] && [ "${f##*/}" = "$2.$4.token" ]; then continue; fi
         return 1
     done
     return 0

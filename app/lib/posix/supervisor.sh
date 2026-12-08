@@ -571,6 +571,7 @@ _vigil_sup_account() {
         # beside this one, the record is all that tells the two apart.
         if [ "$_su_policy" = replace ] && [ -n "$recorded" ]; then
             _su_replacing="$_su_replacing $job"
+            _su_asides="$_su_asides $job/$rid"
         else
             _su_active=running
             _su_heldrun=uncertain
@@ -754,6 +755,7 @@ _vigil_sup_aside() {
         _vigil_sup_event "$job" uncertain 1 gauge
         if [ "$_su_policy" = replace ]; then
             _su_replacing="$_su_replacing $job"
+            _su_asides="$_su_asides $job/$rid"
         else
             _su_active=running
             _su_heldrun=uncertain
@@ -1314,7 +1316,14 @@ _vigil_sup_start() {
     case $job in
         vigil_*) ;;
         *)
-            _vigil_sup_contains "$_su_replacing" "$job" && only=launch
+            # Beside an uncertain run (11.4): its token, and only its, is
+            # passed over.
+            if _vigil_sup_contains "$_su_replacing" "$job"; then
+                for only in $_su_asides; do
+                    case $only in "$job/"*) only=${only#"$job/"}; break ;; esac
+                    only=''
+                done
+            fi
             if ! vigil_launch_alone "$_su_statedir" "$job" "$rid" "$only"; then
                 rm -f "$_su_statedir/locks/$job.$rid.launch"
                 return 2
@@ -1383,6 +1392,7 @@ _vigil_sup_tick() {
     _su_running=0
     _su_uncertain=''
     _su_replacing=''
+    _su_asides=''
     _su_crashed=''
     _su_orphaned=''
     _su_status_running=''

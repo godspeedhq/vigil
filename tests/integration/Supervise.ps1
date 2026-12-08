@@ -1256,6 +1256,39 @@ foreach ($xp in @($xholder, $xunrelated)) { if (-not $xp.HasExited) { Stop-Proce
 Remove-Item Env:\VIGIL_TEST_WRITE_FAIL
 Remove-Item -LiteralPath $vfail -ErrorAction SilentlyContinue
 
+Write-Host 'Beside an uncertain run, a run started by hand is seen (8)'
+# Under on_uncertain = replace the supervisor passes over the uncertain
+# run's token, which is there on purpose, and only its: a run vigil run
+# started since the tick looked has a token too, and the slot's run gives
+# way to it. Before 1.5.18 every token was passed over then, and the two
+# would have run side by side (Vigil-Lean, Launch.lean). x's uncertain run
+# is set up as above; a second token, held, stands for the run by hand.
+New-VRoot 'byhand' '1s'
+Set-VScript 'quick.cmd' @('ping -n 2 127.0.0.1 >nul')
+Add-VConfig "`n[job.x]`nfile = scripts\quick.cmd`nrun_every = 2s`non_uncertain = replace`n"
+$xlocks = Join-Path $root 'state\locks'
+[void](New-Item -ItemType Directory -Force -Path $xlocks, (Join-Path $root 'state\jobs'))
+$xunrelated = Start-Process -FilePath 'ping.exe' -ArgumentList '-n', '3600', '127.0.0.1' -PassThru -WindowStyle Hidden
+$xrid = '20260101T000000Z-9-x'
+$xtoken = Join-Path $xlocks "x.$xrid.token"
+$htoken = Join-Path $xlocks 'x.20260101T000001Z-8.token'
+$xholders = @(foreach ($t in @($xtoken, $htoken)) {
+        [System.IO.File]::WriteAllText($t, '')
+        Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
+            "`$f = [System.IO.File]::Open('$t', 'Open', 'Read', 'None'); Start-Sleep -Seconds 600")
+    })
+[System.IO.File]::WriteAllText((Join-Path $root 'state\jobs\x.state'),
+    "[state]`nschema_version = 1`njob = x`nrun_id = $xrid`nstatus = running`nboot_id = $(Get-VigilBootId)`nstarted_epoch = $(& $vepoch)`n" +
+    "deadline_epoch = 1`njob_pid = $($xunrelated.Id)`njob_name = cmd.exe`n")
+# Until the stand-ins have their tokens open.
+foreach ($t in @($xtoken, $htoken)) {
+    Wait-Until { try { $s = [System.IO.File]::Open($t, 'Open', 'Read', 'None'); $s.Dispose(); $false } catch { $true } } 60
+}
+[void](Invoke-Once); Start-Sleep -Seconds 3; [void](Invoke-Once); Start-Sleep -Seconds 3; [void](Invoke-Once)
+Test-Equal 'beside an uncertain run: the run by hand is seen, and the slot gives way' 'True' ([string]((Get-VCount 'job x: not started: another run of it is being started') -ge 1))
+Test-Equal 'beside an uncertain run: nothing is started beside the run by hand' '0' ([string](Get-VCount 'job x: run \S+ started'))
+foreach ($xp in @($xholders + $xunrelated)) { if (-not $xp.HasExited) { Stop-Process -Id $xp.Id -Force -ErrorAction SilentlyContinue } }
+
 Write-Host 'A reader of the lock file is not another supervisor (backlog 83)'
 # On Linux and macOS a supervisor that started took a program reading
 # state\supervisor.lock for another supervisor, and exited (12.4). Windows

@@ -661,7 +661,7 @@ function Invoke-VigilSupervisor {
             [void](& $recWrite $Job $RunId 'uncertain' $Rec.Reason 'replace' $Rec)
             $sv.Uncertain.Add("${Job}: $($Rec.Reason)")
             & $event $Job 'uncertain' '1' 'gauge'
-            if ($policy -ceq 'replace') { [void]$sv.Replacing.Add($Job) } else { $sv.AsideHeld = $true }
+            if ($policy -ceq 'replace') { [void]$sv.Replacing.Add($Job); $sv.Asides[$Job] = $RunId } else { $sv.AsideHeld = $true }
             return $true
         }
         $spool = Find-VigilSpoolOutcome $sv.Spool $Job $RunId
@@ -893,7 +893,7 @@ function Invoke-VigilSupervisor {
             # Not recorded, not replaced (21): once a run has been started
             # beside this one, the record is all that tells the two apart.
             $replace = $policy -ceq 'replace' -and $recorded
-            if ($replace) { [void]$sv.Replacing.Add($Job) } else { $active = 'running' }
+            if ($replace) { [void]$sv.Replacing.Add($Job); $sv.Asides[$Job] = $rid } else { $active = 'running' }
             return @{ Active = $active; State = $st; Held = (-not $replace) }
         }
         if ($rec.RunId) {
@@ -1055,7 +1055,7 @@ function Invoke-VigilSupervisor {
         # for it. Whoever writes second sees the first, and gives way.
         # Vigil's own workers are started by the supervisor alone.
         if (-not $Job.StartsWith('vigil_', [System.StringComparison]::Ordinal) -and
-            -not (Test-VigilLaunchAlone -StateDir $sv.State -Job $Job -RunId $rid -LaunchOnly:($sv.Replacing.Contains($Job)))) {
+            -not (Test-VigilLaunchAlone -StateDir $sv.State -Job $Job -RunId $rid -Aside $(if ($sv.Replacing.Contains($Job)) { [string]$sv.Asides[$Job] } else { '' }))) {
             try { [System.IO.File]::Delete((Join-Path $locks "$Job.$rid.launch")) } catch { }
             $sv.GaveWay = $true
             return
@@ -1243,6 +1243,9 @@ function Invoke-VigilSupervisor {
         $sv.Running = 0
         $sv.Uncertain = New-Object 'System.Collections.Generic.List[string]'
         $sv.Replacing = New-Object 'System.Collections.Generic.HashSet[string]'
+        # The uncertain run each of those is started beside: its token, and
+        # only its, is passed over at the launch (8).
+        $sv.Asides = New-Object 'System.Collections.Generic.Dictionary[string,string]'
         $sv.Crashed = New-Object 'System.Collections.Generic.List[string]'
         $sv.Orphaned = New-Object 'System.Collections.Generic.List[string]'
         $status = @{ Running = @(); Waiting = @(); Disabled = @(); Invalid = @(); Last = @(); Missing = @() }
