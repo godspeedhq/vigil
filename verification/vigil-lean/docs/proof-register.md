@@ -125,8 +125,9 @@ schedule's decision, admission.
   second run is *started* while the accounting sees one. If the accounting
   is wrong, so is the guarantee (the recovery proofs cover the decision,
   not the reading of the evidence).
-- `vigil run`, which starts runs outside the tick, is not modelled: §8's
-  two launchers rest on the file system letting only one write win.
+- `vigil run`, which starts runs outside the tick, is not in this model:
+  it is in `Launch.lean` (L1 to L3 below), which proves that two launches
+  that both go ahead are never active together.
 - A held run is dropped when its job's file is missing at the tick that
   admits it: computed in `Overlap.lean` (the `example` at the end). It
   went without a word; since #346 both supervisors log it, and §9 says
@@ -236,3 +237,54 @@ puts a rejected configuration in force. On Fedora the bash suite gave
   again.
 - A `config.valid` edited by hand is outside the model, as for the
   cursor (discovery.md finding 5).
+
+## Two launchers (§8), `Vigil/Launch.lean`
+
+How a run is started when the supervisor and `vigil run` may start one of
+the same job at the same moment: each writes its own launch record, lists
+the job's launch records and then its tokens, and gives way if it saw
+another (`vigil_launch_alone` and `Test-VigilLaunchAlone`, and their
+callers). Time is a number, a file is there over an interval of it, and a
+listing takes time too. All that is assumed of a listing is that it returns
+a name there for the whole of it, and no name never there while it ran.
+
+| Id | In plain English | Theorem | Status |
+| --- | --- | --- | --- |
+| L1 | Of two launchers, the second to write sees the first, or the first's run is over before the second's is claimed | `second_sees_first` | Proven |
+| L2 | Two launches that both go ahead are never active at the same moment, whoever wrote first | `never_side_by_side` | Proven |
+| L3 | Of two `vigil run`s that gave way to each other, one whose second look falls between the other's two records goes ahead | `earlier_sees_nothing` | Proven |
+
+L1 rests on the order of the two listings: a worker's token is there
+before its launch record goes, so a run whose record was renamed during
+the records listing has its token there for the whole tokens listing that
+follows. Listed the other way round, tokens first, a claim between the
+two listings would be in neither.
+
+**What reading for them found.** Both engines, in two places.
+
+1. **Under `on_uncertain = replace`, the supervisor passes over every
+   token, not only the uncertain run's.** A `vigil run` that wrote and was
+   claimed between the tick's look at the job and the supervisor's own
+   launch record is in no listing the supervisor makes, and the two run
+   side by side, beside the uncertain one (the `example`s under "launch
+   records only"). It needs the uncertain run to end in that moment:
+   while its token is there, `vigil run` refuses to start.
+2. **Two `vigil run`s that gave way to each other can both stay away.**
+   Each waits `1 + (process id mod 10)/10` seconds before its second look.
+   Where the two ids end in the same digit, one pair in ten, they write
+   again at the same moment, see each other again, and both exit 4 saying
+   another run is being started, though none is (the last `example`). §8
+   says that two that gave way to each other "do not both stay away".
+
+**Limits.**
+
+- "A run is active while its token is there" is §4.3 and §11.2, taken as
+  given. A token marked concluded (Windows, §4.3, §11.4) counts as gone:
+  every launcher passes over it, by design, though what holds it may live
+  on.
+- A launch record that cannot be deleted when its launcher gives way (it
+  is held for a moment, by a scan) stays until the supervisor abandons
+  it: other launchers give way to it meanwhile. That costs runs, never
+  doubles one, and is not modelled.
+- The supervisor never looks again: a slot whose launch gave way is
+  counted `skipped`.
