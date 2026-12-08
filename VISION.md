@@ -285,7 +285,7 @@ Vigil supervises host-level scripts and delivers their outputs. Kubernetes, appl
 
 ## 13. Extensibility
 
-Vigil's core should eventually become stable and change relatively infrequently. New monitoring capabilities should ordinarily be introduced through scripts, not modifications to the supervisor.
+Vigil's core is kept small on purpose, and changes rarely. Its decisions are written down in the specification and proven in Lean ([`verification/vigil-lean`](verification/vigil-lean)), so a change to them is slow and careful by design. Vigil grows through packs and backends instead: new monitoring capabilities come as scripts, and new destinations as backends, not as changes to the supervisor.
 
 A contributor should be able to add a useful monitoring script without understanding Vigil's internal scheduling, recovery or telemetry implementation: a script, its job configuration file, and nothing else.
 

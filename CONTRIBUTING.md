@@ -112,7 +112,7 @@ The maintainer merging a script checks:
 
 ## Vigil itself
 
-Changes to Vigil are welcome too, and follow the same path. How long review takes depends on what a change touches. A pack is reviewed against the checklist above. A change to Vigil itself is held to more, because every machine running Vigil runs it. A change to Vigil's core takes longest of all, for the reasons below.
+Changes to Vigil are welcome too, and follow the same path. The core is kept small on purpose and changes rarely; Vigil grows through packs and backends. How long review takes depends on what a change touches. A pack is reviewed against the checklist above. A change to Vigil itself is held to more, because every machine running Vigil runs it. A change to Vigil's core takes longest of all, for the reasons below.
 
 ```text
 +-----------------------------------------------------------------+
