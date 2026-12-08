@@ -123,20 +123,22 @@ function Remove-VigilRunToken {
 # before tokens, in two listings: a worker makes its token before it
 # deletes its launch record, so a record that is not in the first listing
 # has its token in the second. A name that was listed counts whether or
-# not it is still there. With -LaunchOnly, only launch records count: a run
-# started on purpose beside an uncertain one, whose token is there
-# (on_uncertain = replace, 11.4).
+# not it is still there. With -Aside, the token of that run does not count:
+# an uncertain run, beside which this one is started on purpose
+# (on_uncertain = replace, 11.4). Every other token does: one that vigil run
+# claimed since the tick looked is a run (before 1.5.18, every token was
+# passed over then).
 function Test-VigilLaunchAlone {
-    param([string]$StateDir, [string]$Job, [string]$RunId, [switch]$LaunchOnly)
+    param([string]$StateDir, [string]$Job, [string]$RunId, [string]$Aside = '')
     $locks = Join-Path $StateDir 'locks'
     if (-not [System.IO.Directory]::Exists($locks)) { return $true }
     foreach ($ext in @('.launch', '.token')) {
-        if ($LaunchOnly -and $ext -ceq '.token') { break }
         foreach ($f in [System.IO.Directory]::GetFiles($locks, "$Job.*$ext")) {
             $name = [System.IO.Path]::GetFileName($f)
             # The pattern is Windows's, which also matches by short names.
             if (-not $name.StartsWith("$Job.", [System.StringComparison]::Ordinal) -or -not $name.EndsWith($ext, [System.StringComparison]::Ordinal)) { continue }
             if ($name -ceq "$Job.$RunId$ext") { continue }
+            if ($Aside -and $name -ceq "$Job.$Aside.token") { continue }
             # The token of a run vigil resolve concluded while its worker
             # still held it (11.4) is not a run's any more: it has its mark
             # beside it, and goes once it is let go.
