@@ -11,3 +11,4 @@ import Vigil.Cron
 import Vigil.Overlap
 import Vigil.Spool
 import Vigil.Reload
+import Vigil.Launch

@@ -52,3 +52,6 @@ import Vigil
 #print axioms Vigil.Reload.startup_stops
 #print axioms Vigil.Reload.fetched_never_back
 #print axioms Vigil.Reload.damaged_never_loaded
+#print axioms Vigil.Launch.second_sees_first
+#print axioms Vigil.Launch.never_side_by_side
+#print axioms Vigil.Launch.earlier_sees_nothing
