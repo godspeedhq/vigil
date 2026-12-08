@@ -138,7 +138,7 @@ schedule's decision, admission.
   looks for the job's other launch records and tokens first, sees the
   active run's, and gives way (§8), counted as skipped. O1 is about the
   tick's decision; that last check is what stops a second run in every
-  case, and is not modelled.
+  case, and is modelled in `Launch.lean`.
 
 ## The spool's bounds (§4.5), `Vigil/Spool.lean`
 
