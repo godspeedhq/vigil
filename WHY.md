@@ -81,11 +81,13 @@ Whether that combination is useful depends entirely on your requirements. You do
 
 ## Why so many monitoring packs, then?
 
-Because checking things is the most common job anyone gives a scheduler. Disk space, backups, replication lag, a certificate about to expire: most scripts that run every few minutes are checks. And Vigil started as a way to run checks on database servers where a new agent wasn't welcome.
+Because watching is only half the job; the other half is seeing what's being watched. Vigil knew whether a script ran, finished or failed, but not what it found: the disk that was filling, the replica falling behind, the certificate about to expire. The metrics and the packs were added to give that insight. Each pack is a set of scripts, written and tested against the real service, that reports what it sees, and Vigil sends that on to the monitoring you already have.
 
-The packs are scripts, written and tested against the real services so you don't have to. Vigil runs them like any other script. It has no idea what a metric means: it records the lines a script prints and passes them on. There's no threshold engine, no time series storage and no dashboard, and its one alert, the webhook, only says a job started failing or recovered. Remove every pack and nothing about Vigil changes.
+Vigil itself has no idea what a metric means: it records the lines a script prints and passes them on. There's no threshold engine, no time series storage and no dashboard, and its one alert, the webhook, only says a job started failing or recovered. Remove every pack and nothing about Vigil changes.
 
-So Vigil keeps watch over your scripts, many of those scripts are checks, and the checks report to the monitoring you already have.
+You could run the same checks from cron or Task Scheduler, and that works. But then each script has to send its own metrics: format them for the backend, hold them when the network is down, retry, and keep the API keys somewhere. Nothing records a check that hung, overlapped itself or died with the machine. With Vigil a check just prints what it found; delivery, and the guarantees around every run, are Vigil's job.
+
+And if a binary agent is welcome where you work, Telegraf is a fine choice. Vigil is for the places where binaries are restricted but shell scripts are already trusted. With one confession: on Windows, the system service is registered with NSSM, a small public-domain binary that Vigil ships with its source and hashes. User mode needs no binary at all.
 
 ## More open source, more choice
 

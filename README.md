@@ -18,7 +18,7 @@ Vigil runs your scripts on a schedule, like cron or Task Scheduler, on Windows, 
 
 Vigil runs the work, records the work, and forwards the evidence.
 
-It isn't a monitoring system: it doesn't store metrics, draw graphs or decide what's wrong. But most scripts people schedule are checks, so Vigil ships with tested ones, its [packs](#packs), and sends what they find to the monitoring you already have. Storage, dashboards and alerting stay with the tools built for them. ([Why so many packs, then?](WHY.md#why-so-many-monitoring-packs-then))
+It isn't a monitoring system: it doesn't store metrics, draw graphs or decide what's wrong. But it can tell you what your scripts found, not just that they ran: its [packs](#packs) are tested checks for common services, and what they find goes to the monitoring you already have. Storage, dashboards and alerting stay with the tools built for them. ([Why so many packs, then?](WHY.md#why-so-many-monitoring-packs-then))
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
