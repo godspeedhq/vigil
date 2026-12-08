@@ -1368,7 +1368,7 @@ SPECIFICATION.md        the full design: what Vigil does and why
 VISION.md               the product vision
 WHY.md                  why Vigil exists, and where it fits beside other tools
 FAILURES.md             a failing job, from the alert to the rerun
-CONTRIBUTING.md         how to contribute a script or a pack
+CONTRIBUTING.md         how to contribute a script, a pack or a change to Vigil
 ```
 
 Every file in `lib/posix/` has a twin of the same name in `lib/windows/` (`config.sh` and `Config.ps1`). Each follows its own platform's naming convention, and the two must behave identically.
@@ -1433,6 +1433,7 @@ Vigil is built to make adding checks easy: a check is just a script that prints 
 - Read the relevant section of [`SPECIFICATION.md`](SPECIFICATION.md) first. The spec leads, and code follows it.
 - Change both implementations together, and add or update a conformance case that proves they agree.
 - Run the conformance suite in bash and both PowerShells before opening a pull request.
+- A change to the core, the few decisions with proofs behind them (when a job is due, cron, recovery after a crash, overlapping runs, the spool, reload, starting a run), takes longer to review: it is checked against its model by hand. [The core](CONTRIBUTING.md#the-core-the-decisions-with-proofs-behind-them) lists them, and says why. You don't need to know Lean.
 
 ---
 

@@ -112,12 +112,38 @@ The maintainer merging a script checks:
 
 ## Vigil itself
 
-Changes to Vigil are welcome too, and follow the same path. Vigil is written twice, in bash (`app/lib/posix/`) and PowerShell (`app/lib/windows/`), and the two must behave the same:
+Changes to Vigil are welcome too, and follow the same path. How long review takes depends on what a change touches. A pack is reviewed against the checklist above. A change to Vigil itself is held to more, because every machine running Vigil runs it. A change to Vigil's core takes longest of all, for the reasons below.
+
+Vigil is written twice, in bash (`app/lib/posix/`) and PowerShell (`app/lib/windows/`), and the two must behave the same. For any change to Vigil:
 
 - A change is made in both twins, or says why it applies to one.
 - `tests/run-conformance.sh` and `tests/Run-Conformance.ps1` run the same cases through both, and must pass.
 - Behaviour follows [SPECIFICATION.md](SPECIFICATION.md); a change of behaviour changes the specification in the same pull request.
 - Secrets never appear in configuration, logs, state, the spool, command lines, temporary files or URLs.
+
+### The core: the decisions with proofs behind them
+
+A few decisions carry Vigil's promise. A mistake in one of them means a run lost, a run started twice, or a run reported as something it was not. Those decisions are written again as a mathematical model, in [`verification/vigil-lean`](verification/vigil-lean), and what the specification promises about them is proven there. The [proof register](verification/vigil-lean/docs/proof-register.md) says what is proven, and what is not.
+
+| The decision | Specification | bash | PowerShell | Model |
+| --- | --- | --- | --- | --- |
+| When a job is due | §7.9 | `schedule.sh` | `Schedule.ps1` | `Schedule.lean` |
+| Cron, the calendar and the shift | §7.2, §7.10 | `schedule.sh`, `validate.sh` | `Schedule.ps1`, `Validate.ps1` | `Cron.lean` |
+| What a run was, after a crash or a restart | §11.3 | `recovery.sh` | `Recovery.ps1` | `Recovery.lean` |
+| Overlapping runs | §8, §9 | `supervisor.sh` | `Supervisor.ps1` | `Overlap.lean` |
+| What the spool keeps | §4.5 | `sender.sh` | `Sender.ps1` | `Spool.lean` |
+| Which configuration is in force | §16.1, §16.3, §16.5 | `supervisor.sh` | `Supervisor.ps1` | `Reload.lean` |
+| Starting a run: the supervisor and `vigil run` | §8 | `supervisor.sh`, `worker.sh`, `app/vigil` | `Supervisor.ps1`, `Worker.ps1`, `app/vigil.ps1` | `Launch.lean` |
+
+A change to one of these decisions takes longer to review, and is held to more:
+
+- **Say which decision it touches**, in the pull request.
+- **It is checked against its model by hand.** The proofs are about the model, not the code: a change that moves the code away from the model leaves every proof standing, and no check can tell. So a maintainer reads the change beside the model, as the model was first written beside the code. Only recovery is also held by a test: the model's 960 cases run on both engines.
+- **A change to what a model promises changes the model in the same pull request:** its definitions, its proofs and the proof register, with the specification.
+- **You don't need to know Lean.** If you do, update the model yourself. If not, a maintainer updates it before the change is merged.
+- **The Lean checks run on every pull request that touches these files**, so the model and its proofs are checked alongside your change.
+
+A change elsewhere in these files, one that touches none of the decisions, is reviewed as any change to Vigil is.
 
 ## Licence
 
