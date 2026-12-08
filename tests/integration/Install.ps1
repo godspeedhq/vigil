@@ -56,6 +56,15 @@ function Invoke-Script {
     return $LASTEXITCODE
 }
 
+# An uninstall that fails says why: its output is shown, as service.sh
+# does for its own.
+function Test-Uninstall {
+    param([string]$Name, [string]$Vigil)
+    $rc = "$(Invoke-Script $Vigil @('uninstall', '--yes'))"
+    Test-Equal $Name '0' $rc
+    if ($rc -ne '0') { ($script:lastOut -split "`n") | ForEach-Object { Write-Host "        $_" } }
+}
+
 function Get-Version { param([string]$Root) $f = Join-Path $Root 'app\VERSION'; if (Test-Path -LiteralPath $f) { ([System.IO.File]::ReadAllText($f)).Trim() } }
 function Test-OnPath { param([string]$Dir, [string]$Scope) return "$([bool](@("$([Environment]::GetEnvironmentVariable('Path', $Scope))".Split(';') | Where-Object { $_ -ieq $Dir }).Count))" }
 
@@ -163,7 +172,7 @@ Test-Equal 'the configuration is untouched' 'True' "$($cfg -ceq [System.IO.File]
 Test-Equal 'scripts are untouched' 'True' "$(Test-Path -LiteralPath (Join-Path $root 'scripts\mine.ps1'))"
 Test-Equal 'no app.old is left' 'False' "$(Test-Path -LiteralPath (Join-Path $root 'app.old'))"
 
-Test-Equal 'uninstall succeeds' '0' "$(Invoke-Script (Join-Path $root 'app\vigil.ps1') @('uninstall', '--yes'))"
+Test-Uninstall 'uninstall succeeds' (Join-Path $root 'app\vigil.ps1')
 for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $root); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'the root is gone' 'False' "$(Test-Path -LiteralPath $root)"
 Test-Equal 'the PATH entry is gone' 'False' (Test-OnPath (Join-Path $root 'app\bin') 'User')
@@ -182,7 +191,7 @@ Test-Equal 'one-liner: a fresh install with -Key succeeds' '0.0.1-it' (Get-Versi
 Test-Equal 'one-liner: the signature was checked' 'True' ([string]($script:lastOut -match '(?m)^verified SHA256SUMS [(]signed by '))
 Test-Equal 'one-liner: it returns to its caller, never exits' 'True' ([string]($script:lastOut -match '(?m)^the caller carries on$'))
 if (-not (Get-Version $root)) { Write-Host $script:lastOut }
-Test-Equal 'one-liner: uninstall succeeds' '0' "$(Invoke-Script (Join-Path $root 'app\vigil.ps1') @('uninstall', '--yes'))"
+Test-Uninstall 'one-liner: uninstall succeeds' (Join-Path $root 'app\vigil.ps1')
 for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $root); $i++) { Start-Sleep -Milliseconds 500 }
 Test-Equal 'one-liner: the PATH entry is gone' 'False' (Test-OnPath (Join-Path $root 'app\bin') 'User')
 
@@ -204,7 +213,7 @@ else {
     [void](Invoke-Script $vigil @('status'))
     Test-Equal 'system: the service is active after the upgrade' 'True' "$($script:lastOut -match '^service: active')"
     Test-Equal 'system: app is the new version' '0.0.2-it' (Get-Version $root)
-    Test-Equal 'system: uninstall succeeds' '0' "$(Invoke-Script $vigil @('uninstall', '--yes'))"
+    Test-Uninstall 'system: uninstall succeeds' $vigil
     for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $root); $i++) { Start-Sleep -Milliseconds 500 }
     Test-Equal 'system: the root is gone' 'False' "$(Test-Path -LiteralPath $root)"
     Test-Equal 'system: the service is gone' 'False' "$([bool](Get-Service -Name Vigil -ErrorAction SilentlyContinue))"
