@@ -24,6 +24,11 @@
 
     Requires Config.ps1, Effective.ps1, Schedule.ps1, Worker.ps1, Prom.ps1
     and Backends.ps1.
+
+    Core: the spool's limits, what is kept and what is dropped (4.5), are
+    modelled in verification/vigil-lean/Vigil/Spool.lean. A change to them is
+    checked against the model by hand; a change to what they promise changes
+    the model in the same pull request (CONTRIBUTING.md, "The core").
 #>
 
 $Script:VigilSendBatch = 500

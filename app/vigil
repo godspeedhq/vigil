@@ -136,6 +136,9 @@ case ${1-} in
     run)
         [ "$#" -eq 2 ] || usage
         job=$2
+        # Core: vigil run is one of the two launchers of 8, modelled in
+        # verification/vigil-lean/Vigil/Launch.lean (CONTRIBUTING.md, "The
+        # core"), with its second look after giving way.
         # Refuse while any run of the job may be in progress.
         state=$root/state
         if _vw_root=$root _vw_job=$job _vigil_wk_config 2>/dev/null; then state=$_vw_statedir; fi

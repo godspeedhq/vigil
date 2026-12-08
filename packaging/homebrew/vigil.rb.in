@@ -3,7 +3,7 @@
 # tools/release/tap-bucket.sh, from a release's signed SHA256SUMS: change it
 # there, not in the tap.
 class Vigil < Formula
-  desc "Job scheduler, supervisor and metrics forwarder in each OS's own shells"
+  desc "Keeps watch over your scripts: schedules, supervises and records every run"
   homepage "https://github.com/godspeedhq/vigil"
   url "https://github.com/godspeedhq/vigil/releases/download/v@VERSION@/vigil-@VERSION@.tar.gz"
   sha256 "@SHA256@"

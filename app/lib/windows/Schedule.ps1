@@ -39,6 +39,12 @@
     were UTC), so a time that occurs twice is one slot.
 
     Requires Config.ps1 and Effective.ps1.
+
+    Core: the schedule's decision at each tick (7.9) is modelled in
+    verification/vigil-lean/Vigil/Schedule.lean, and cron, the calendar and
+    the shift (7.2, 7.10) in Cron.lean. A change to them is checked against
+    the model by hand; a change to what they promise changes the model in the
+    same pull request (CONTRIBUTING.md, "The core").
 #>
 
 $Script:VigilScheduleTimePattern = '^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(Z|[+-][0-9]{4})?$'

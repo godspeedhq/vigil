@@ -1,7 +1,7 @@
 {
     "##": "Vigil's Scoop manifest, for the godspeedhq/scoop-vigil bucket. Written from packaging/scoop/vigil.json.in in the Vigil repository by tools/release/tap-bucket.sh, from a release's signed SHA256SUMS: change it there, not in the bucket.",
     "version": "@VERSION@",
-    "description": "Job scheduler, supervisor and metrics forwarder, written only in the shells that ship with each OS.",
+    "description": "Keeps watch over your scripts: runs them on a schedule, sees every run through, and sends what happened to the tools you already use. Written only in the shells that ship with each OS.",
     "homepage": "https://github.com/godspeedhq/vigil",
     "license": "Apache-2.0",
     "url": "https://github.com/godspeedhq/vigil/releases/download/v@VERSION@/vigil-@VERSION@.zip",

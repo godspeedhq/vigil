@@ -38,6 +38,13 @@
 #
 # The order matters: a launch record is checked before anything else, and
 # nothing is concluded over while any evidence says the run may be alive.
+#
+# Core: what a run was, after a crash or a restart (11.3), is modelled in
+# verification/vigil-lean/Vigil/Recovery.lean; its 960 cases in
+# tests/conformance/recovery are the model's, and both engines run them. A
+# change to it is checked against the model by hand; a change to what it
+# promises changes the model in the same pull request (CONTRIBUTING.md, "The
+# core").
 
 vigil_recovery_conclude() {
     local launch=$1 token=$2 process=$3 boot=$4 state=$5 spool=$6

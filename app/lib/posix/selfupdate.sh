@@ -105,8 +105,8 @@ vigil_about() {
         *) os=$(uname -s) ;;
     esac
     vigil_version "$2"
-    printf 'A job scheduler, supervisor and metrics forwarder for Windows, Linux and macOS,\n'
-    printf 'written only in the shells that ship with each one.\n\n'
+    printf 'Keeps watch over your scripts on Windows, Linux and macOS, written only in\n'
+    printf 'the shells that ship with each one.\n\n'
     printf '%-11s %s\n' 'Created by' 'Bankole Ogundero and the Vigil contributors'
     printf '%-11s %s\n' Licence Apache-2.0
     printf '%-11s %s\n' Source "$VIGIL_RELEASES"

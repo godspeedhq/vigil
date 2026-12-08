@@ -6,6 +6,7 @@
 - [Vigil isn't here to replace your existing tools](#vigil-isnt-here-to-replace-your-existing-tools)
 - [It doesn't have to be zero-sum](#it-doesnt-have-to-be-zero-sum)
 - [Why not just use cron, Telegraf or OpenTelemetry?](#why-not-just-use-cron-telegraf-or-opentelemetry)
+- [Why so many monitoring packs, then?](#why-so-many-monitoring-packs-then)
 - [More open source, more choice](#more-open-source-more-choice)
 - [An invitation, not a prescription](#an-invitation-not-a-prescription)
 
@@ -77,6 +78,16 @@ Vigil focuses on the lifecycle of operational scripts and programs: scheduling, 
 None of these ideas is unique to Vigil. Other tools implement some or many of them, often in different ways. Vigil brings them together in one cross-platform supervisor, written in PowerShell and bash.
 
 Whether that combination is useful depends entirely on your requirements. You don't need to justify using something else.
+
+## Why so many monitoring packs, then?
+
+Because watching is only half the job; the other half is seeing what's being watched. Vigil knew whether a script ran, finished or failed, but not what it found: the disk that was filling, the replica falling behind, the certificate about to expire. The metrics and the packs were added to give that insight. Each pack is a set of scripts, written and tested against the real service, that reports what it sees, and Vigil sends that on to the monitoring you already have.
+
+Vigil itself has no idea what a metric means: it records the lines a script prints and passes them on. There's no threshold engine, no time series storage and no dashboard, and its one alert, the webhook, only says a job started failing or recovered. Remove every pack and nothing about Vigil changes.
+
+You could run the same checks from cron or Task Scheduler, and that works. But then each script has to send its own metrics: format them for the backend, hold them when the network is down, retry, and keep the API keys somewhere. Nothing records a check that hung, overlapped itself or died with the machine. With Vigil a check just prints what it found; delivery, and the guarantees around every run, are Vigil's job.
+
+And if a binary agent is welcome where you work, Telegraf is a fine choice. Vigil is for the places where binaries are restricted but shell scripts are already trusted. With one confession: on Windows, the system service is registered with NSSM, a small public-domain binary. It does one thing: it lets Windows start, stop and restart Vigil as a service, which a PowerShell script can't do on its own, and it's the cleanest way we've found. Everything else is PowerShell. Many Windows estates already run NSSM from their provisioning, as the servers Vigil was first built for did. Vigil still uses its own copy, the 2.24-101 build, shipped with its source and hashes and tested with Vigil, because NSSM 2.24, the version often installed, fails to start services on Windows 10 Creators Update and later. User mode needs no binary at all.
 
 ## More open source, more choice
 

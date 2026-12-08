@@ -1035,6 +1035,11 @@ vallow
 sleep 3; vtick; sleep 3; vtick
 check 'once it can be written, a run is started beside it' yes "$([ "$(vsaid 'job x: run .* started beside an uncertain run')" -ge 1 ] && echo yes || echo no)"
 check 'and the record names the uncertain run' "$xrid" "$(state_value "$vroot/state/recovery/x.recovery" run_id)"
+# The run started beside it is detached, and still writing to the root: the
+# next block's vnew would race it, and keep its recovery record. So it ends
+# first.
+i=0
+while [ "$i" -lt 40 ] && { [ "$(state_value "$vroot/state/jobs/x.state" run_id)" = "$xrid" ] || [ "$(vstatus x)" = running ] || ls "$vroot/state/locks" 2> /dev/null | grep -q '^x\..*\.launch$'; }; do sleep 0.5; i=$((i + 1)); done
 kill "$vholder" "$vunrelated" 2> /dev/null
 wait "$vholder" "$vunrelated" 2> /dev/null
 

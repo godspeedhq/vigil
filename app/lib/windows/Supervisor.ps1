@@ -31,6 +31,13 @@
     Schedule.ps1, Outcome.ps1, Metrics.ps1, Events.ps1, Recovery.ps1,
     Worker.ps1, Precheck.ps1, Fetch.ps1, Logs.ps1, Format.ps1 and
     SelfUpdate.ps1.
+
+    Core: three decisions here are modelled in verification/vigil-lean:
+    admitting a held run (8, 9) in Vigil/Overlap.lean, which configuration is
+    in force (16.1, 16.3, 16.5) in Vigil/Reload.lean, and the launch, which
+    gives way to another launcher (8), in Vigil/Launch.lean. A change to them
+    is checked against the model by hand; a change to what they promise
+    changes the model in the same pull request (CONTRIBUTING.md, "The core").
 #>
 
 # How long, in seconds, a launch record may wait for its worker to claim it

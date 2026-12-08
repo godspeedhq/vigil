@@ -1,10 +1,10 @@
 # Vigil
 
-**A job scheduler, supervisor and metrics forwarder for Windows, Linux and macOS, written only in the shells that ship with each one.**
+**Vigil keeps watch over your scripts.**
 
 **Documentation:** [godspeedhq.github.io/vigil](https://godspeedhq.github.io/vigil/): the specification, command reference, error codes and examples, generated from this repository.
 
-Vigil runs your scripts on a schedule, watches every run from start to finish, and sends what happened to the monitoring system you already use. There is nothing to compile and no runtime to install: Windows PowerShell 5.1 on Windows, and bash 3.2 or later on Linux and macOS. The only binary in the project is NSSM, used on Windows to register a service.
+Vigil runs your scripts on a schedule, like cron or Task Scheduler, on Windows, Linux and macOS alike. It sees every run through to the end, keeps an honest record of each, and sends what happened to the tools you already use. There is nothing to compile and no runtime to install: Windows PowerShell 5.1 on Windows, and bash 3.2 or later on Linux and macOS. The only binary in the project is NSSM, used on Windows to register a service.
 
 ```text
    your scripts            Vigil                         your observability stack
@@ -16,7 +16,9 @@ Vigil runs your scripts on a schedule, watches every run from start to finish, a
  +-------------+    +--------------------+          +------------------------------+
 ```
 
-Vigil runs the work, records the work, and forwards the evidence. Storage, dashboards and alerting stay with the tools built for them.
+Vigil runs the work, records the work, and forwards the evidence.
+
+It isn't a monitoring system: it doesn't store metrics, draw graphs or decide what's wrong. But it can tell you what your scripts found, not just that they ran: its [packs](#packs) are tested checks for common services, and what they find goes to the monitoring you already have. Storage, dashboards and alerting stay with the tools built for them. ([Why so many packs, then?](WHY.md#why-so-many-monitoring-packs-then))
 
 **When a job fails:** [a walkthrough](FAILURES.md) follows a job that fails at 3 AM, from the failure through the investigation to the rerun, then shows what Vigil does when a script hangs, crashes, is orphaned or never runs, all with real console output.
 
@@ -492,28 +494,34 @@ Vigil is a handful of cooperating processes that talk **only through files**. Th
                          |                                                         |
   config/vigil.config -->|  SUPERVISOR  (long-running; the OS service runs it)     |
                          |   every tick:                                           |
-                         |     reload config if changed                            |
-                         |     account for every job's last run   <-- reads ----+  |
-                         |     decide each job's schedule                      |  |
-                         |     start every due run                             |  |
-                         |     write launch record, start worker (detached)    |  |
-                         |     stop runs past max_runtime (if proven theirs)   |  |
-                         |     write jobs.log and its own metrics              |  |
-                         |        |                                            |  |
-                         |        | spawns, detached                           |  |
-                         |        v                                            |  |
-                         |  WORKER  (one process per run)                      |  |
-                         |     claims the launch, holds the run token ---------+  |
-                         |     runs the job through its runner                  |  |
-                         |     captures stdout/stderr to the job log            |  |
-                         |     parses metrics, classifies the outcome           |  |
-                         |     writes events --> spool/incoming/                |  |
-                         |     writes final state --> state/jobs/<job>.state ---+  |
+                         | [P] reload config if changed                            |
+                         | [P] account for every job's last run   <-- reads ---+   |
+                         | [P] decide each job's schedule                      |   |
+                         | [P] start every due run                             |   |
+                         | [P] write launch record, start worker (detached)    |   |
+                         |     stop runs past max_runtime (if proven theirs)   |   |
+                         |     write jobs.log and its own metrics              |   |
+                         |        |                                            |   |
+                         |        | spawns, detached                           |   |
+                         |        v                                            |   |
+  vigil run (by hand) -->|  WORKER  (one process per run)                      |   |
+                         | [P] claims the launch, holds the run token ---------+   |
+                         |     runs the job through its runner                 |   |
+                         |     captures stdout/stderr to the job log           |   |
+                         |     parses metrics, classifies the outcome          |   |
+                         |     writes events --> spool/incoming/               |   |
+                         |     writes final state --> state/jobs/<job>.state --+   |
                          |                                                         |
                          |  SENDER  (vigil_sender, a worker like any other)        |
+                         | [P] keeps the spool within max_mb and max_age           |
                          |     fans spool files out to one queue per backend       |
                          |     delivers each queue, backing off a failing backend --+--> backends
                          +---------------------------------------------------------+
+
+  [P] a core decision: modelled and proven in Lean (see Testing, "Proofs")
+  vigil run starts a run by hand: it writes its own launch record, and gives
+  way to a run the supervisor is starting at that moment, as the supervisor
+  gives way to it (SPECIFICATION.md 8)
 ```
 
 | Component | Lives | Owns |
@@ -1358,6 +1366,7 @@ tests/
   integration/          end-to-end tests that run real jobs and a real supervisor
   integration/backends/ real services in Docker for the backends, sources, stores and packs, and their reports
   mocks/                annotated example configurations, also tested
+verification/vigil-lean/ Vigil-Lean: the core's decisions modelled in Lean, their proofs, and the proof register
 tools/new-pack.sh       starts a pack; check-pack.sh and Check-Pack.ps1 check one against CONTRIBUTING.md
 tools/<family>/         the generators (gen.py) that write some packs' scripts, and their Java clients
 tools/docs/             the documentation site generator (build.sh) and publisher (publish.sh)
@@ -1368,7 +1377,7 @@ SPECIFICATION.md        the full design: what Vigil does and why
 VISION.md               the product vision
 WHY.md                  why Vigil exists, and where it fits beside other tools
 FAILURES.md             a failing job, from the alert to the rerun
-CONTRIBUTING.md         how to contribute a script or a pack
+CONTRIBUTING.md         how to contribute a script, a pack or a change to Vigil
 ```
 
 Every file in `lib/posix/` has a twin of the same name in `lib/windows/` (`config.sh` and `Config.ps1`). Each follows its own platform's naming convention, and the two must behave identically.
@@ -1406,6 +1415,8 @@ powershell -File tests\Run-Conformance.ps1 # Windows PowerShell 5.1
 
 CI runs both layers for every pull request on Ubuntu, on macOS with the system bash 3.2 (GitHub's Apple Silicon runner), and on Windows (GitHub's Server 2025 runner) with Windows PowerShell 5.1 and PowerShell 7. Every pack is checked against [CONTRIBUTING.md](CONTRIBUTING.md) and its scripts run, on each platform. Some service packs run against the real thing in CI: PostgreSQL, MySQL, MariaDB, Valkey, Redis, nginx and SQL Server on Ubuntu, and PostgreSQL on Windows. The `.deb` and `.rpm` are installed, upgraded and removed in containers, and the Homebrew formula on macOS. Real metrics backends, secret stores, sources and the services behind the other packs run outside CI, in Docker on a Fedora test machine, with Vigil on Linux, an Intel Mac (macOS 12) and Windows 11: [their reports](tests/integration/backends/reports/). The [Test evidence](https://godspeedhq.github.io/vigil/evidence/) page shows the console output of the newest passing run on `main`, for each platform.
 
+**Proofs.** A few decisions carry Vigil's promise: when a job is due, cron, what a run was after a crash, overlapping runs, what the spool keeps, which configuration is in force, and how a run is started. Each is written again in [Lean](https://lean-lang.org), a language whose proofs a computer checks, beside the bash and PowerShell code it follows, and what the specification promises about it is proven: 51 theorems over seven models, resting on Lean's own axioms alone. The proofs are about the model, not the code; recovery is also held to both engines by test, through 960 cases the model computes. [`verification/vigil-lean`](verification/vigil-lean) has the model, and its [proof register](verification/vigil-lean/docs/proof-register.md) says what is proven, what is only checked, and what is left out for now. None of it is needed to build, install or run Vigil.
+
 ---
 
 ## Design rules
@@ -1426,6 +1437,26 @@ These hold everywhere in the code and are spelled out in [`SPECIFICATION.md`](SP
 
 Vigil is built to make adding checks easy: a check is just a script that prints `metric` lines, or an existing Nagios plugin. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the rules for a contributed script, how it is reviewed and tested, and how it reaches a signed release.
 
+Review is closest at the middle:
+
+```text
++-----------------------------------------------------------------+
+| Packs: scripts that read a service                              |
+|   reviewed against the checklist, with evidence from the real   |
+|   service                                                       |
+|   +---------------------------------------------------------+   |
+|   | Vigil itself: both engines and the specification, with  |   |
+|   |   tests that both engines must pass                     |   |
+|   |   +-------------------------------------------------+   |   |
+|   |   | The core: seven decisions, modelled and         |   |   |
+|   |   |   proven in Lean, and checked against the       |   |   |
+|   |   |   model by hand                                 |   |   |
+|   |   +-------------------------------------------------+   |   |
+|   +---------------------------------------------------------+   |
++-----------------------------------------------------------------+
+  Review takes longer, and is held to more, towards the middle.
+```
+
 **A pack** never touches Vigil itself: `tools/new-pack.sh <name>` starts one, `tools/check-pack.sh --run <name>` checks and runs it, and [Your first pack](CONTRIBUTING.md#your-first-pack) walks through the rest.
 
 **Vigil itself:**
@@ -1433,6 +1464,7 @@ Vigil is built to make adding checks easy: a check is just a script that prints 
 - Read the relevant section of [`SPECIFICATION.md`](SPECIFICATION.md) first. The spec leads, and code follows it.
 - Change both implementations together, and add or update a conformance case that proves they agree.
 - Run the conformance suite in bash and both PowerShells before opening a pull request.
+- A change to the core, the few decisions with proofs behind them (when a job is due, cron, recovery after a crash, overlapping runs, the spool, reload, starting a run), takes longer to review: it is checked against its model by hand. [The core](CONTRIBUTING.md#the-core-the-decisions-with-proofs-behind-them) lists them, and says why. You don't need to know Lean.
 
 ---
 

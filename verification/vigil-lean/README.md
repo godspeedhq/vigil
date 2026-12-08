@@ -100,3 +100,16 @@ That the clock and its UTC offset are what the system says; that the
 cursor read is the one last written; that a held token is a live process.
 None of these is modelled: they are what the engines and the operating
 system are trusted for. The register lists them per theorem.
+
+## When the code changes
+
+The proofs are about the model, not the code. A change to the engines
+that moved away from the model would leave every proof standing, and no
+check here can tell: only recovery is also held by test, through the
+cases the model computes, which both engines run. So a change to one of
+the decisions modelled here is checked against its model by hand, and a
+change to what one promises changes the model, its proofs and the
+register in the same pull request.
+[CONTRIBUTING.md](../../CONTRIBUTING.md#the-core-the-decisions-with-proofs-behind-them)
+lists the decisions and their files, and says what that means for a
+contributor, who need not know Lean.

@@ -31,6 +31,11 @@
 
     PS 5.1 notes: all matching is case-sensitive (-cmatch, -ceq, ordinal
     sets) to agree with bash; requires Config.ps1.
+
+    Core: what a cron expression may be (7.10, E_CRON) is part of the cron
+    model, verification/vigil-lean/Vigil/Cron.lean. A change to it is checked
+    against the model by hand; a change to what it promises changes the model
+    in the same pull request (CONTRIBUTING.md, "The core").
 #>
 
 # Every backend type the specification names (15.3), sent to yet or not: a
