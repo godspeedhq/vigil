@@ -87,7 +87,7 @@ Vigil itself has no idea what a metric means: it records the lines a script prin
 
 You could run the same checks from cron or Task Scheduler, and that works. But then each script has to send its own metrics: format them for the backend, hold them when the network is down, retry, and keep the API keys somewhere. Nothing records a check that hung, overlapped itself or died with the machine. With Vigil a check just prints what it found; delivery, and the guarantees around every run, are Vigil's job.
 
-And if a binary agent is welcome where you work, Telegraf is a fine choice. Vigil is for the places where binaries are restricted but shell scripts are already trusted. With one confession: on Windows, the system service is registered with NSSM, a small public-domain binary that Vigil ships with its source and hashes. User mode needs no binary at all.
+And if a binary agent is welcome where you work, Telegraf is a fine choice. Vigil is for the places where binaries are restricted but shell scripts are already trusted. With one confession: on Windows, the system service is registered with NSSM, a small public-domain binary. It does one thing: it lets Windows start, stop and restart Vigil as a service, which a PowerShell script can't do on its own, and it's the cleanest way we've found. Everything else is PowerShell. Many Windows estates already run NSSM from their provisioning, as the servers Vigil was first built for did. Vigil still uses its own copy, the 2.24-101 build, shipped with its source and hashes and tested with Vigil, because NSSM 2.24, the version often installed, fails to start services on Windows 10 Creators Update and later. User mode needs no binary at all.
 
 ## More open source, more choice
 
